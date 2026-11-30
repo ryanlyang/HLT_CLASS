@@ -1,20 +1,41 @@
 # Full D20 targeted input recovery contract
 
-The owned `LUKA_D20_INPUT_RECOVERY_*/v1` namespace is an execution-only adapter
+The owned `LUKA_D20_INPUT_RECOVERY_*` namespace is an execution-only adapter
 for the immutable `d20_full_5af66449_r1` study. It preserves original science
 source, runtime, recipe, population, starts, teachers, target normalization,
 selection, batch256, FP32 and restart state. Deployable inference remains
 HLT-only and final-test inference stays sealed.
 
-SPEC/v1 binds exact clean pushed repair source, original spec/qualification/task
+Current SPEC/v2 binds exact clean pushed repair source, original spec/qualification/task
 references, the successful qualification job, explicit failed root task/job IDs
-and POLICY/v1. It never mutates an old spec or source. A completed qualification
-can be reused only after a real CPU READER_PARITY/v1 job finishes successfully.
-The probe replays authenticated original scalar membership and compares both
-reader paths on authorized TRAIN/validation spans in the timed-out QCD file
-and a signal file: D000, OFFLINE and U100, with TRAIN-only reconstruction targets.
+and POLICY/v2, including PROBE_POLICY/v2. It never mutates an old spec or source.
+A completed qualification can be reused only after a real CPU READER_PARITY/v2
+job finishes successfully. Journal and EXECUTION_OVERRIDE schemas remain v1;
+their parent hashes bind the current execution version. v1 input-recovery specs/proofs are
+rejected by v2 source, and the failed c09f3f92 probe remains immutable evidence.
+
+The probe first completes authenticated full scalar population replay, then
+compares both readers on all four previously stalled QCD files' authorized
+TRAIN spans. It fills any remaining QCD/signal TRAIN/validation coverage from
+other files. Roles are selected independently: no individual file must contain
+both roles. Contiguous spans contain at most four authorized retained rows and
+never cross into test, unused or reduced-out rows. Each span covers D000,
+OFFLINE and U100, with TRAIN-only D000 reconstruction targets:21--30 cases.
+Missing global family/role coverage or a missing required QCD TRAIN span fails
+before any particle-source read/hash. READER_PARITY/v2 binds the authenticated
+population and exact probe policy; each file/role group has all three views.
 Native arrays, identities, mixed targets, validity, frames and aggregates must
 match exactly; no model is updated. Source bytes are hashed before and after.
+
+Default failure roots are M0HLT_s20_p03, U100_s20_p03, OFFLINE_s21_p03,
+M0HLT_s22_p01 and U100_s22_p03. The November30 snapshot contains5 failed and67
+downstream-cancelled science segments. Their union schedules72 replacement
+segments plus a report, preserving20 completed science segments and setup.
+Three newly inspected failures are input-worker timeouts; U100_s22_p03 passed
+early GPU checks, then terminated with SIGSEGV during scalar identity replay. Its underlying
+cause is unresolved. CPU replay acceptance and per-allocation startup gates
+remain mandatory; passing this repair's local tests does not diagnose that
+segmentation fault. Core dumps are disabled in the CLI; fatal traces remain.
 
 The replacement Reader changes only construction of the physical ROOT source:
 one native Uproot local file handle with threads disabled. Original bounded

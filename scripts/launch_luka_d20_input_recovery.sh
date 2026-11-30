@@ -3,7 +3,7 @@ set -euo pipefail
 [[ $# -ge 2 ]]
 COMMIT="$1"; ROOT="$2"; shift 2
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
-[[ $# -gt 0 ]] || set -- M0HLT_s22_p01
+[[ $# -gt 0 ]] || set -- M0HLT_s20_p03 U100_s20_p03 OFFLINE_s21_p03 M0HLT_s22_p01 U100_s22_p03
 BASE=/cs/home/rlyang/hlt_u100_pairs
 REPO="$BASE/code_65952ed3"
 git -C "$REPO" fetch origin main
@@ -26,8 +26,10 @@ CLI="$REPAIR_PROJECT/scripts/recover_luka_d20_inputs.py"
 "$ENV_DIR/bin/python" -I -u -B "$CLI" create --commit "$COMMIT" --root "$ROOT" --tasks "$@"
 "$ENV_DIR/bin/python" -I -u -B "$CLI" queue --repair-spec "$ROOT/repair_spec.json"
 "$ENV_DIR/bin/python" -I -u -B "$CLI" queue --repair-spec "$ROOT/repair_spec.json" \
-    --execute --authorize AUTHORIZE_D20_TARGETED_INPUT_RECOVERY_V1
+    --execute --authorize AUTHORIZE_D20_TARGETED_INPUT_RECOVERY_V2
 WORK
 printf 'DETACHED targeted D20 input recovery PID %s\nLog: %s.launch/launcher.log\n' "$!" "$ROOT"
 printf 'Running science jobs are preserved. CPU reader parity precedes targeted replacements. Run once.\n'
+printf 'After CPU probe starts: tail -n 60 -f "%s"/probe-*.out\n' "$ROOT"
+printf 'LAUNCHER_EXIT=0 means bootstrap submitted. D20_INPUT_PROBE PASSED is required before science release.\n'
 exec tail -n 60 -f "$ROOT.launch/launcher.log"

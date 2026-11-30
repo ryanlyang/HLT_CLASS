@@ -9,8 +9,16 @@ PREFIX='LUKA_D20_INPUT_RECOVERY'
 PARENT_COMMIT='5af66449d2b56ae37b01a642c7246027db94b097'
 BASE=Path('/cs/home/rlyang/hlt_u100_pairs')
 PARENT=BASE/'runs/d20_full_5af66449_r1'
-AUTH='AUTHORIZE_D20_TARGETED_INPUT_RECOVERY_V1'
-BAD_FILE='raw/qcd/jetclass2sb/QCD_PT-2400to3200/261028_082640/0000/ntuple_382.root'
+AUTH='AUTHORIZE_D20_TARGETED_INPUT_RECOVERY_V2'
+VERSIONS={'SPEC':2,'POLICY':2,'PROBE_POLICY':2,'READER_PARITY':2}
+BAD_FILES=(
+    'raw/qcd/jetclass2sb/QCD_PT-2400to3200/261028_082640/0000/ntuple_382.root',
+    'raw/qcd/jetclass2sb/QCD_PT-600to800/261028_081756/0000/ntuple_18.root',
+    'raw/qcd/jetclass2sb/QCD_PT-1400to1800/261028_082321/0000/ntuple_487.root',
+    'raw/qcd/jetclass2sb/QCD_PT-470to600/261028_081612/0000/ntuple_490.root',
+)
+BAD_FILE=BAD_FILES[0]
+RECOVERY_TASKS=('M0HLT_s20_p03','U100_s20_p03','OFFLINE_s21_p03','M0HLT_s22_p01','U100_s22_p03')
 FLAGS=dict(final_test_accessed=False,final_test_sealed=True,evaluation_scope='development_validation')
 
 
@@ -30,7 +38,8 @@ def digest(path):
 
 
 def artifact(kind,*,parents=None,**fields):
-    value=dict(contract=PREFIX+'_'+kind+'/v1',schema_version=1,parents=dict(parents or {}),**FLAGS,**fields)
+    version=VERSIONS.get(kind,1)
+    value=dict(contract=PREFIX+'_'+kind+'/v'+str(version),schema_version=version,parents=dict(parents or {}),**FLAGS,**fields)
     return dict(value,content_hash=hashlib.sha256(canonical(value)).hexdigest())
 
 
@@ -41,7 +50,8 @@ def read(path):
 
 
 def validate(value,kind):
-    require(value.get('contract')==PREFIX+'_'+kind+'/v1' and value.get('schema_version')==1
+    version=VERSIONS.get(kind,1)
+    require(value.get('contract')==PREFIX+'_'+kind+'/v'+str(version) and value.get('schema_version')==version
         and all(value.get(k)==v for k,v in FLAGS.items()),'Unexpected repair schema/scope')
     require(value.get('content_hash')==hashlib.sha256(canonical({k:v for k,v in value.items() if k!='content_hash'})).hexdigest(),
         'Repair content hash differs')
@@ -101,4 +111,14 @@ def policy():
         qualification='reuse_only_after_actual_reader_equivalence_probe',
         running_jobs='preserve',completed_segments='preserve',
         cancel='exact_bound_pending_descendants_only_with_state_filter',
-        restart_state='original_authenticated_last_committed_epoch',persistent_particle_cache=False)
+        restart_state='original_authenticated_last_committed_epoch',persistent_particle_cache=False,
+        probe=probe_policy())
+
+
+def probe_policy():
+    return artifact('PROBE_POLICY',required_qcd_train_files=list(BAD_FILES),
+        coverage='QCD_and_signal_each_TRAIN_and_validation',
+        role_selection='independent_files_allowed_preserve_original_role_spans',
+        coordinates=['D000','OFFLINE','U100'],maximum_rows_per_span=4,
+        reconstruction_targets='D000_TRAIN_only',full_scalar_population_replay=True,
+        missing_required_role='fail_globally_without_particle_reads',minimum_cases=21,maximum_cases=30)

@@ -10,10 +10,15 @@ sys.path.insert(0,str(PROJECT/'src'))
 
 
 def main():
+    if os.name=='posix':
+        import resource
+        resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+    import faulthandler
+    faulthandler.enable()
     from hlt_classification.luka_d20_input_recovery import contracts as c,controller,runtime,probe
     parser=argparse.ArgumentParser(description=__doc__);sub=parser.add_subparsers(dest='mode',required=True)
     p=sub.add_parser('create');p.add_argument('--commit',required=True);p.add_argument('--root',required=True)
-    p.add_argument('--tasks',nargs='+',default=['M0HLT_s22_p01'])
+    p.add_argument('--tasks',nargs='+',default=list(c.RECOVERY_TASKS))
     for name in ('queue','probe','release','run','rank'):
         p=sub.add_parser(name);p.add_argument('--repair-spec',required=True)
         if name=='queue':p.add_argument('--execute',action='store_true');p.add_argument('--authorize')

@@ -5,6 +5,29 @@ supersedes the 600k/150k population and undecided hardware in the earlier
 miniature follow-up proposal. Historical execution
 specifications and the separate scaling benchmark remain unchanged.
 
+## 2026-11-30 execution amendment: complete the interrupted branches
+
+The user's diagnostics show24 completed jobs,5 failed science segments and67
+downstream cancellations in5af66449. Four failures occurred during ROOT input
+preparation. U100_s22_p03 passed GPU startup, then terminated with SIGSEGV during scalar
+identity replay; its underlying cause is unresolved. The c09f3f92 recovery
+released no science because its CPU probe incorrectly required both authorized
+roles in every selected file.
+
+The ongoing repair now uses SPEC/POLICY/PROBE_POLICY/READER_PARITY v2. It selects
+TRAIN and validation spans independently across files, requires global QCD and
+signal coverage, includes all four stalled QCD TRAIN sources and proves exact
+reader equality in all three views with TRAIN-only reconstruction targets.
+Full scalar population replay must pass in the CPU probe before release.
+Original source, qualification, science, starts, target normalization and
+epoch-state parents remain immutable. v1 execution specs/proofs are not reused.
+
+Explicit roots: M0HLT_s20_p03, U100_s20_p03, OFFLINE_s21_p03, M0HLT_s22_p01 and
+U100_s22_p03. Their union replaces72 unfinished science segments plus the
+report, preserving20 completed science segments and setup. No completed model
+is retrained and the full GPU qualification is not repeated. Per-allocation
+GPU/startup checks and all invalid-data/source guards remain mandatory.
+
 ## 2026-11-28 execution amendment: targeted input recovery
 
 Qualification239597 and release239598 succeeded for the immutable5af66449

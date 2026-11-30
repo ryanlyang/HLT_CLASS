@@ -83,20 +83,31 @@ def check(spec,*,light=False):
 def parity(spec,old):
     record=c.read(Path(spec['root'])/'reader_parity.json');c.validate(record,'READER_PARITY')
     c.require(record['parents']==dict(repair=spec['content_hash'],qualification=spec['qualification_hash'])
-        and record['passed'] is True and record['cases']==len(record['records'])==12 and record['models_updated'] is False,
+        and record['passed'] is True and record['cases']==len(record['records'])
+        and 21<=record['cases']<=30 and record['models_updated'] is False
+        and record['population_sha256']==old.spec['population']['content_hash']
+        and record['probe_policy']==c.probe_policy(),
         'Reader equivalence proof differs')
     files={r['path'] for r in record['records']}
-    c.require(len(files)==2 and c.BAD_FILE in files and any(p.startswith('raw/') and not p.startswith('raw/qcd/') for p in files),
-        'Reader proof must cover the timed-out file and a signal file')
+    c.require(set(c.BAD_FILES)<=files and all(p.startswith('raw/') and '..' not in Path(p).parts for p in files),
+        'Reader proof must cover every previously stalled file')
+    cells=set()
     for path in files:
         rows=[r for r in record['records'] if r['path']==path]
-        c.require(len(rows)==6 and {(r['role'],r['coordinate']) for r in rows}==
-            {(role,coordinate) for role in (0,1) for coordinate in ('D000','OFFLINE','U100')}
-            and len({r['sha256'] for r in rows})==1
-            and all(re.fullmatch('[0-9a-f]{64}',r['sha256']) and r['byte_equal'] is True
-                and type(r['start']) is int and type(r['stop']) is int and 0<=r['start']<r['stop']<=r['start']+4
-                and r['targets'] is (r['role']==0 and r['coordinate']=='D000') for r in rows),
-            'Reader proof role/view/target coverage differs')
+        c.require(len({r['sha256'] for r in rows})==1,'Reader proof file hash differs across roles')
+        roles={r['role'] for r in rows}
+        c.require(roles<={0,1} and (path not in c.BAD_FILES or 0 in roles),'Reader proof authorized role differs')
+        for role in roles:
+            group=[r for r in rows if r['role']==role]
+            c.require(len(group)==3 and {r['coordinate'] for r in group}=={'D000','OFFLINE','U100'}
+                and len({(r['start'],r['stop']) for r in group})==1
+                and all(re.fullmatch('[0-9a-f]{64}',r['sha256']) and r['byte_equal'] is True
+                    and type(r['start']) is int and type(r['stop']) is int and 0<=r['start']<r['stop']<=r['start']+4
+                    and r['targets'] is (role==0 and r['coordinate']=='D000') for r in group),
+                'Reader proof role/view/target coverage differs')
+            cells.add(('qcd' if path.startswith('raw/qcd/') else 'signal',role))
+    c.require(cells=={(family,role) for family in ('qcd','signal') for role in (0,1)},
+        'Reader proof lacks global QCD/signal TRAIN/validation coverage')
     accepted=c.bootstrap_receipt(spec,'probe')
     c.require(record['job']==accepted['job'],'Reader probe job binding differs')
     return record

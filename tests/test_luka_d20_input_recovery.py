@@ -150,7 +150,7 @@ def _owned_reader(cls,path):
 def fixture_old(tmp_path,monkeypatch):
     root=tmp_path/'original';project=tmp_path/'old_code';root.mkdir();script=project/'sbatch/run_luka_d20_full_hydra.sh'
     script.parent.mkdir(parents=True);script.write_bytes(b'#!/usr/bin/env bash\nexit 0\n')
-    spec=dict(root=str(root),project=str(project),content_hash='a'*64)
+    spec=dict(root=str(root),project=str(project),content_hash='a'*64,population=dict(content_hash='e'*64))
     records=[dict(task=t,job=str(300000+i)) for i,t in enumerate(science.tasks())]
     latest={r['task']:r for r in records};latest['M0HLT_s22_p01']['job']='243576';latest['report']['job']='243624'
     states={r['job']:('PENDING','0:0') for r in records}
@@ -354,9 +354,10 @@ def test_bootstrap_journals_are_bound_to_exact_cpu_commands(tmp_path,monkeypatch
 @pytest.mark.parametrize('damage',[None,'missing_view','test_role','missing_bad_file','wrong_job'])
 def test_reader_probe_requires_complete_authorized_matrix_and_job_binding(tmp_path,monkeypatch,damage):
     spec,old,*_=fixture_old(tmp_path,monkeypatch)
+    spans=[(path,0) for path in c.BAD_FILES]+[(c.BAD_FILE,1),('raw/signal/train.root',0),('raw/signal/validation.root',1)]
     records=[dict(path=path,sha256='a'*64,role=role,start=role,stop=role+1,
         coordinate=coordinate,targets=role==0 and coordinate=='D000',byte_equal=True)
-        for path in (c.BAD_FILE,'raw/signal/a.root') for role in (0,1)
+        for path,role in spans
         for coordinate in ('D000','OFFLINE','U100')]
     if damage=='missing_view':records.pop()
     elif damage=='test_role':records[0]['role']=2
@@ -364,9 +365,123 @@ def test_reader_probe_requires_complete_authorized_matrix_and_job_binding(tmp_pa
         for row in records:
             if row['path']==c.BAD_FILE:row['path']='raw/qcd/another.root'
     proof=c.artifact('READER_PARITY',parents=dict(repair=spec['content_hash'],qualification=spec['qualification_hash']),
-        job='404' if damage=='wrong_job' else '303',records=records,cases=len(records),passed=True,models_updated=False)
+        job='404' if damage=='wrong_job' else '303',records=records,cases=len(records),passed=True,models_updated=False,
+        population_sha256=old.spec['population']['content_hash'],probe_policy=c.probe_policy())
     c.publish(Path(spec['root'])/'reader_parity.json',proof)
     monkeypatch.setattr(c,'bootstrap_receipt',lambda *a:dict(job='303'))
     if damage is None:assert runtime.parity(spec,old)==proof
     else:
         with pytest.raises(ValueError):runtime.parity(spec,old)
+
+
+def probe_population(tmp_path,*,real_root=False):
+    """Regression population: each ROOT file has only one authorized role."""
+    p=dict(content_hash='e'*64);members=[]
+    paths=[(path,0) for path in c.BAD_FILES]+[
+        ('raw/qcd/validation.root',1),('raw/signal/train.root',0),('raw/signal/validation.root',1)]
+    for index,(name,role) in enumerate(paths):
+        path=tmp_path/name;path.parent.mkdir(parents=True,exist_ok=True)
+        if real_root:write_root(path,[1]*6)
+        else:path.write_bytes(('fixture '+name).encode())
+        record=dict(path=name,sha256=c.digest(path),tree_key='tree',entries=6)
+        codes=np.array([255,role,role,255,role,255],np.uint8);keep=codes!=255
+        a=dict(hlt_jet_nparticles=np.full(6,2),jet_nparticles=np.full(6,3))
+        members.append((index,record,a,codes,keep))
+    old=SimpleNamespace(spec=dict(dataset=str(tmp_path),root=str(tmp_path/'parent'),population=p),
+        population=SimpleNamespace(load=lambda *a:(p,(p,),{}),selections=lambda *a:iter(members)))
+    return old,members
+
+
+def test_role_split_files_select_independent_authorized_spans_without_crossing_roles(tmp_path):
+    old,members=probe_population(tmp_path)
+    samples=probe.samples(old)
+    assert len(samples)==21
+    assert set(c.BAD_FILES)<={arg[1]['path'] for arg in samples}
+    assert {('qcd' if arg[1]['path'].startswith('raw/qcd/') else 'signal',arg[5]) for arg in samples}=={
+        (family,role) for family in ('qcd','signal') for role in (0,1)}
+    for arg in samples:
+        codes=members[arg[2]][3];lo,hi,role=arg[3:6]
+        assert 0<hi-lo<=4 and np.all(codes[lo:hi]==role) and np.all(arg[6])
+        assert arg[8] is (role==0 and arg[7]=='D000')
+
+
+@pytest.mark.parametrize('missing',['qcd_validation','signal_train','signal_validation','stalled_train','all_roles'])
+def test_missing_global_coverage_fails_before_any_particle_source_hash(tmp_path,monkeypatch,missing):
+    old,members=probe_population(tmp_path)
+    positions=dict(qcd_validation=4,signal_train=5,signal_validation=6,stalled_train=0)
+    for position in (range(len(members)) if missing=='all_roles' else (positions[missing],)):
+        members[position][3][:]=255;members[position][4][:]=False
+    monkeypatch.setattr(c,'digest',lambda *a:pytest.fail('Particle source touched without global role coverage'))
+    with pytest.raises(ValueError,match='Probe'):probe.samples(old)
+
+
+def test_full_numeric_reader_probe_publishes_v2_for_single_role_root_files(tmp_path,monkeypatch):
+    old,members=probe_population(tmp_path,real_root=True)
+    spec=dict(root=str(tmp_path/'repair'),content_hash='b'*64,qualification_hash='c'*64)
+    original=original_reader.Reader
+    original_reader.close_reader()
+    monkeypatch.setattr(original_reader,'_d20_original_reader',original,raising=False)
+    monkeypatch.setattr(original_reader,'Reader',reader.make_reader(original))
+    monkeypatch.setattr(runtime,'install',lambda *a:old)
+    def local_decoded(args,*,function=None,**kw):
+        function=inputs.work_batch if function is None else function
+        for batch in inputs.batches(args):yield from zip(batch,function(batch),strict=True)
+    monkeypatch.setattr(decode,'decoded',local_decoded)
+    monkeypatch.setattr(c,'bootstrap_receipt',lambda *a:dict(job='303'))
+    try:
+        proof=probe.run(spec,'303')
+        assert proof['contract'].endswith('READER_PARITY/v2') and proof['cases']==21
+        assert proof['population_sha256']==old.spec['population']['content_hash']
+        assert runtime.parity(spec,old)==proof
+    finally:original_reader.close_reader()
+
+
+@pytest.mark.parametrize('kind',['SPEC','POLICY','PROBE_POLICY','READER_PARITY'])
+def test_v1_probe_and_execution_records_are_not_interchangeable_with_v2(kind):
+    record=c.artifact(kind)
+    assert c.validate(record,kind)==record
+    body={k:v for k,v in record.items() if k!='content_hash'}
+    body['contract']=c.PREFIX+'_'+kind+'/v1';body['schema_version']=1
+    import hashlib
+    old=dict(body,content_hash=hashlib.sha256(c.canonical(body)).hexdigest())
+    with pytest.raises(ValueError,match='schema'):c.validate(old,kind)
+
+
+def test_all_five_failed_branches_requeue_72_segments_and_preserve_completed_epochs(tmp_path,monkeypatch):
+    spec,old,records,latest,status=fixture_old(tmp_path,monkeypatch)
+    failures=dict(zip(c.RECOVERY_TASKS,('243538','243542','243554','243576','243582')))
+    for task,job in failures.items():latest[task]['job']=job
+    closure=controller.descendants(science.tasks(),failures)
+    for row in records:
+        status[row['job']]=('FAILED','1:0') if row['task'] in failures else (
+            ('CANCELLED','0:0') if row['task'] in closure-{'report'} else ('COMPLETED','0:0'))
+    spec['requested_tasks']=failures
+    preserved=Path(old.spec['root'])/'fits/U100_s20/epochs'
+    preserved.mkdir(parents=True)
+    for epoch in range(1,11):(preserved/f'{epoch:02d}.json').write_bytes(b'original committed epoch')
+    before={p:p.read_bytes() for p in preserved.iterdir()}
+    result=controller.replacements(spec,old)
+    assert len(result['commands'])==73 and not result['cancel']
+    assert {r['task'] for r in result['commands']}==closure
+    assert len(closure-set(failures)-{'report'})==67
+    assert len(result['preserved'])==23
+    first=next(r for r in result['commands'] if r['task']=='U100_s20_p03')
+    assert '--dependency=afterok:'+latest['U100_s20_p02']['job'] in first['command']
+    student=next(r for r in result['commands'] if r['task']=='D20_s20_p01')
+    assert '--dependency=afterok:{U100_s20_p04}' in student['command']
+    report=result['commands'][-1]
+    assert report['task']=='report' and '{OFFLINE_s21_p04}' in ' '.join(report['command'])
+    assert before=={p:p.read_bytes() for p in preserved.iterdir()}
+    commands=[]
+    def submitted(command,**kw):
+        commands.append(command)
+        return SimpleNamespace(returncode=0,stdout=str(900000+len(commands))+'\n',stderr='')
+    monkeypatch.setattr(controller.subprocess,'run',submitted)
+    jobs=controller.submit(spec,result['commands'],Path(old.spec['root'])/'submission/attempt_001',old=old)
+    assert len(campaign.accepted_jobs(old.spec))==len(jobs)==73
+    row=next(command for command in commands if '--job-name=lukadfull_D20_s20_p01' in command)
+    assert '--dependency=afterok:'+jobs['U100_s20_p04'] in row
+    final=next(arg for arg in commands[-1] if arg.startswith('--dependency='))
+    assert final.count('afterany:')==92
+    assert all('{' not in arg for command in commands for arg in command)
+    assert before=={p:p.read_bytes() for p in preserved.iterdir()}

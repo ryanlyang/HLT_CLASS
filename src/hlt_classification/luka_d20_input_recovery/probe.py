@@ -1,6 +1,7 @@
 """Actual authorized-row equality gate before reusing GPU qualification."""
 from pathlib import Path
 import sys
+import time
 import numpy as np
 from . import contracts as c,decode,runtime
 
@@ -16,25 +17,40 @@ def baseline(batch):
 
 
 def samples(old):
+    begun=time.monotonic()
+    print('D20_INPUT_PROBE BEGIN authenticated full scalar population replay',flush=True)
     p,parent,arrays=old.population.load(old.spec['dataset'],Path(old.spec['root'])/'population')
     c.require(p==old.spec['population'],'Original membership replay differs')
-    selected=[];signal=False;bad=False
+    print(f'D20_INPUT_PROBE END scalar population replay elapsed_s={time.monotonic()-begun:.1f} population={p["content_hash"]}',flush=True)
+    cells={};required={}
     for index,record,a,codes,keep in old.population.selections(parent,arrays):
-        is_bad=record['path']==BAD_FILE
-        is_signal=not signal and not record['path'].startswith('raw/qcd/')
-        if not (is_bad or is_signal):continue
-        if is_bad:bad=True
-        if is_signal:signal=True
-        c.require(c.digest(Path(old.spec['dataset'])/record['path'])==record['sha256'],'Probe source hash differs')
+        family='qcd' if record['path'].startswith('raw/qcd/') else 'signal'
+        is_bad=record['path'] in c.BAD_FILES
         for role in (0,1):
-            entries=np.flatnonzero(codes==role)
-            c.require(len(entries)>0,'Probe file lacks an authorized role')
+            if not is_bad and (family,role) in cells:continue
+            entries=np.flatnonzero((codes==role)&keep)
+            if not len(entries):continue
             lo=int(entries[0]);hi=lo+1
-            while hi<len(codes) and codes[hi]==role and hi-lo<4:hi+=1
-            for coordinate,targets in [('D000',role==0),('OFFLINE',False),('U100',False)]:
-                selected.append((old.spec['dataset'],record,index,lo,hi,role,keep[lo:hi],coordinate,targets,
-                    parent[0]['content_hash'],dict(hlt=a['hlt_jet_nparticles'][lo:hi],offline=a['jet_nparticles'][lo:hi])))
-    c.require(bad and signal,'Probe must cover the timed-out QCD file and a signal file')
+            while hi<len(codes) and codes[hi]==role and keep[hi] and hi-lo<4:hi+=1
+            sample=(index,record,a,codes,keep,role,lo,hi)
+            cells.setdefault((family,role),sample)
+            if is_bad:required[(record['path'],role)]=sample
+    c.require(set(cells)=={(family,role) for family in ('qcd','signal') for role in (0,1)},
+        'Probe population lacks required QCD/signal TRAIN/validation coverage')
+    c.require(all((path,0) in required for path in c.BAD_FILES),
+        'Probe lacks an authorized TRAIN span in a previously stalled QCD file')
+    chosen=dict(required)
+    covered={('qcd',key[1]) for key in required}
+    for cell,sample in cells.items():
+        if cell not in covered:chosen[(sample[1]['path'],sample[5])]=sample
+    selected=[];checked=set()
+    for index,record,a,codes,keep,role,lo,hi in sorted(chosen.values(),key=lambda row:(row[0],row[5])):
+        if record['path'] not in checked:
+            c.require(c.digest(Path(old.spec['dataset'])/record['path'])==record['sha256'],'Probe source hash differs')
+            checked.add(record['path'])
+        for coordinate,targets in [('D000',role==0),('OFFLINE',False),('U100',False)]:
+            selected.append((old.spec['dataset'],record,index,lo,hi,role,keep[lo:hi],coordinate,targets,
+                parent[0]['content_hash'],dict(hlt=a['hlt_jet_nparticles'][lo:hi],offline=a['jet_nparticles'][lo:hi])))
     return selected
 
 
@@ -56,7 +72,9 @@ def run(spec,job):
     old=runtime.install(spec);args=samples(old);path=str(Path(spec['root'])/'repair_spec.json')
     # Separate bounded pools prevent a stalled baseline read from trapping a
     # login process or consuming a GPU allocation. Results remain small.
+    print(f'D20_INPUT_PROBE BEGIN original reader cases={len(args)}',flush=True)
     base=list(decode.decoded(args,workers=2,function=baseline,repair_path=path,max_restarts=0))
+    print('D20_INPUT_PROBE BEGIN persistent native reader',flush=True)
     repaired=list(decode.decoded(args,workers=2,repair_path=path,max_restarts=0))
     c.require(len(base)==len(repaired)==len(args),'Probe span count differs')
     records=[]
@@ -67,5 +85,8 @@ def run(spec,job):
     for record in {a[1]['path']:a[1] for a in args}.values():
         c.require(c.digest(Path(old.spec['dataset'])/record['path'])==record['sha256'],'Probe source changed')
     proof=c.artifact('READER_PARITY',parents=dict(repair=spec['content_hash'],qualification=spec['qualification_hash']),
-        job=job,cases=len(records),records=records,passed=True,models_updated=False)
-    c.publish(Path(spec['root'])/'reader_parity.json',proof);return proof
+        job=job,cases=len(records),records=records,passed=True,models_updated=False,
+        population_sha256=old.spec['population']['content_hash'],probe_policy=c.probe_policy())
+    c.publish(Path(spec['root'])/'reader_parity.json',proof)
+    print(f'D20_INPUT_PROBE PASSED cases={len(records)}',flush=True)
+    return proof
