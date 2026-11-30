@@ -1,0 +1,13 @@
+{
+  "commit": "5af66449d2b56ae37b01a642c7246027db94b097",
+  "scope": "RAW_fit_helpers_reused_with_separate_copy_only_future_EMA_companion",
+  "files": {
+    "src/hlt_classification/luka_d20_full_hydra/training.py": "8fd4f760180c83e675cd4b3471606518b3f3d03e916af02733bc136df98d2bb6",
+    "src/hlt_classification/luka_d20_full_hydra/readouts.py": "a00b4fb696b2f808b3d880cc3e6044729dc71be2ca262ec43cdb502ef985538b",
+    "src/hlt_classification/luka_d20_full_hydra/artifacts.py": "8a1ed461d14770130c19d942e131a95c85732ee24435994b94790ab2f290c92f",
+    "src/hlt_classification/luka_d20_full_hydra/resources.py": "ff7cbf7ea49803a2ce08188e36d46c4bdeedbe17a946f48bee0ae93fb343fdad",
+    "src/hlt_classification/luka_d20_full_hydra/contracts.py": "9fc3807aaf111507388f3b74baab4c58ccb20580aaa37f87ee35699a68e4550c",
+    "src/hlt_classification/luka_d20_full_hydra/model.py": "565828e27e561d8a631550f532733b0470347a69733b1542fa5c1ebd99af8b82",
+    "src/hlt_classification/luka_d20_full_hydra/kernel.py": "9f0e39004fe2cf7b7ee1ffbbbeedf5a5bd07001a23bb0c89ca49c7f623fb1d07"
+  }
+}

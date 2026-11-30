@@ -9,8 +9,8 @@ PREFIX='LUKA_D20_INPUT_RECOVERY'
 PARENT_COMMIT='5af66449d2b56ae37b01a642c7246027db94b097'
 BASE=Path('/cs/home/rlyang/hlt_u100_pairs')
 PARENT=BASE/'runs/d20_full_5af66449_r1'
-AUTH='AUTHORIZE_D20_TARGETED_INPUT_RECOVERY_V2'
-VERSIONS={'SPEC':2,'POLICY':2,'PROBE_POLICY':2,'READER_PARITY':2}
+AUTH='AUTHORIZE_D20_TARGETED_INPUT_RECOVERY_V4'
+VERSIONS={'SPEC':4,'POLICY':4,'PROBE_POLICY':2,'READER_PARITY':2}
 BAD_FILES=(
     'raw/qcd/jetclass2sb/QCD_PT-2400to3200/261028_082640/0000/ntuple_382.root',
     'raw/qcd/jetclass2sb/QCD_PT-600to800/261028_081756/0000/ntuple_18.root',
@@ -40,6 +40,7 @@ def digest(path):
 def artifact(kind,*,parents=None,**fields):
     version=VERSIONS.get(kind,1)
     value=dict(contract=PREFIX+'_'+kind+'/v'+str(version),schema_version=version,parents=dict(parents or {}),**FLAGS,**fields)
+    if kind.startswith('EMA_'):value.update(event_independence_verified=False,old_trial_overlap_verified=False)
     return dict(value,content_hash=hashlib.sha256(canonical(value)).hexdigest())
 
 
@@ -49,12 +50,15 @@ def read(path):
     return value
 
 
-def validate(value,kind):
-    version=VERSIONS.get(kind,1)
+def validate(value,kind,*,version=None):
+    version=VERSIONS.get(kind,1) if version is None else version
     require(value.get('contract')==PREFIX+'_'+kind+'/v'+str(version) and value.get('schema_version')==version
         and all(value.get(k)==v for k,v in FLAGS.items()),'Unexpected repair schema/scope')
     require(value.get('content_hash')==hashlib.sha256(canonical({k:v for k,v in value.items() if k!='content_hash'})).hexdigest(),
         'Repair content hash differs')
+    if kind.startswith('EMA_'):
+        require(value.get('event_independence_verified') is False and value.get('old_trial_overlap_verified') is False,
+            'EMA independence/overlap status differs')
     return value
 
 
@@ -84,7 +88,7 @@ def bootstrap_receipt(spec,phase):
     choices=[r for r in plan['commands'] if r['task']==phase]
     require(len(choices)==1,'Bootstrap phase absent or duplicated in plan')
     command=choices[0]['command']
-    if phase=='release':
+    if phase=='release' and not spec.get('previous_repair'):
         probe=bootstrap_receipt(spec,'probe')
         command=[v.replace('{probe}',probe['job']) for v in command]
     require(row['command']==command,'Bootstrap accepted command differs from plan')
@@ -109,10 +113,25 @@ def policy():
         retry_checksum='worker_before_each_replayed_batch',source_final_checksum='original_unchanged',
         invalid_inputs='fail_without_retry',science_source='original_immutable_parent',
         qualification='reuse_only_after_actual_reader_equivalence_probe',
+        dependencies='authenticate_terminal_prerequisites_keep_active_and_replacement_edges',
+        rejected_submission='explicit_prior_repair_reference_exact_dependency_rejection_only',
+        prior_probe='reuse_authenticated_v2_proof_without_rehashing_or_relabeling',
+        future_readouts=ema_policy(),
         running_jobs='preserve',completed_segments='preserve',
         cancel='exact_bound_pending_descendants_only_with_state_filter',
         restart_state='original_authenticated_last_committed_epoch',persistent_particle_cache=False,
         probe=probe_policy())
+
+
+def ema_policy():
+    return artifact('EMA_POLICY',readout='EMA05',primary='RAW',eligibility='frozen_zero_epoch_non_teacher_fits_only',
+        parameters='native_floating_parameters_only',start_position=3.,half_life_draw_epochs=.5,
+        bn='copy_only_fixed8192_balanced_TRAIN_draws',selection='independent_existing_AUC_CE_logR50_earliest_rule',
+        restart='original_epoch_state_future_ema_field_completion_last',
+        publication='recovery_owned_companion_before_final_RAW_result_and_restart_retirement',
+        qualification='unchanged_training_and_reader_plus_actual_companion_acceptance_each_allocation',
+        missing_ema_anchor='matched_recovery_unavailable_RAW_anchor_comparison_separately_labelled',
+        training_feedback=False,partial_history_backfill=False)
 
 
 def probe_policy():

@@ -5,7 +5,53 @@ supersedes the 600k/150k population and undecided hardware in the earlier
 miniature follow-up proposal. Historical execution
 specifications and the separate scaling benchmark remain unchanged.
 
+## 2026-11-30: EMA05 companion for future fresh fits
+
+User authorization adds EMA05 alongside primary RAW for future fits while
+continuing the interrupted campaign. SPEC/POLICY v4 supersedes the unlaunched
+v3 dependency-only draft; EMA companion contracts start at v1. Freeze the eligible set at registration:
+only non-teacher fits with zero committed epochs and no result can acquire
+the companion. In the confirmed snapshot this is M0HLT_s22, the three U100-w5
+fits, the three D20 fits and the eight seed20 variants (15 fits). Existing
+OFFLINE/U100 teacher EMA remains unchanged. Completed/partial RAW-only fits
+are preserved and never labelled as having full-history EMA.
+
+Use native-parameter EMA05 from draw-position3, half-life0.5 epoch, with fixed
+8192 balanced TRAIN-only BN recalibration on a copy. Save independently selected
+EMA checkpoints/predictions, epoch metrics, AUC/accuracy/R50/R30, passing counts,
+per-pT metrics and the600--2600 validation slice. Original RAW objectives,
+sampler, native updates, RNG and selection stay unchanged. Publish the companion
+under explicit recovery-owned EMA contracts, not by rewriting the old spec,
+RAW report or deployed inference. All inference remains one native model.
+
+Each full restart must bind latest EMA parameters, selected EMA state and
+history. A partial state without that history cannot acquire this readout.
+Atomic companion publication precedes final RAW-result completion and restart
+retirement, permitting export retry without retraining. Every new allocation
+checks real native copy/reload, serialized EMA continuation, training-buffer/RNG
+isolation and added validation/memory/time cost before science. Reuse the prior
+training/reader qualification, with actual companion acceptance inside the fit;
+do not repeat full input qualification solely for this readout.
+
+EMA recovery requires same-readout anchors. Seed22 can obtain its new M0HLT
+EMA companion and existing OFFLINE EMA; seeds20/21 lack full-history EMA M0HLT.
+Their EMA absolute metrics remain available, and comparisons using RAW anchors
+must be separately labelled, never presented as matched EMA recovery. Keep
+poor results and missing anchor gaps as scientific observations.
+
 ## 2026-11-30 execution amendment: complete the interrupted branches
+
+Probe249969 passed; release249970 failed on its first actual sbatch because
+Slurm rejected `afterok:243537`, an already-completed prerequisite. No
+replacement IDs were accepted. SPEC/POLICY v3 now authenticates completed
+prerequisites from accounting and task/payload receipts instead of requiring
+historical scheduler IDs; active/new edges remain. An explicit prior-v2
+reference may reuse the unchanged reader proof and reconcile only the exact
+no-ID dependency rejection through a process-local adapter. Prior journals,
+source, probe and scientific artifacts remain unchanged. Only CPU release is
+requeued in this case, after full dry review and fresh state checks. A changed
+reader or unknown submission outcome still blocks reuse/retry. See the
+[recovery contract](../contracts/LUKA_D20_INPUT_RECOVERY.md).
 
 The user's diagnostics show24 completed jobs,5 failed science segments and67
 downstream cancellations in5af66449. Four failures occurred during ROOT input
@@ -14,7 +60,8 @@ identity replay; its underlying cause is unresolved. The c09f3f92 recovery
 released no science because its CPU probe incorrectly required both authorized
 roles in every selected file.
 
-The ongoing repair now uses SPEC/POLICY/PROBE_POLICY/READER_PARITY v2. It selects
+The preceding probe correction used SPEC/POLICY/PROBE_POLICY/READER_PARITY v2;
+the completed-prerequisite amendment above advances only SPEC/POLICY to v3. It selects
 TRAIN and validation spans independently across files, requires global QCD and
 signal coverage, includes all four stalled QCD TRAIN sources and proves exact
 reader equality in all three views with TRAIN-only reconstruction targets.
@@ -101,14 +148,17 @@ tensors, TRAIN sampling and dropout domains. Shape-inapplicable components
 are unused. Main HLT classifier has CE only; no additional main-head KD,
 contrastive objective, subclasses or auxiliary logit heads are introduced.
 
-RAW is the primary selected/readout for every model. Only outgoing OFFLINE
+RAW is the primary selected/readout for every model. In the original immutable
+5af66449 execution only outgoing OFFLINE
 and U100 teachers additionally retain EMA05 (half-life0.5 draw epoch, start3,
 fixed8192 balanced TRAIN BN recalibration) to preserve successful target
 choices. Student EMA and RAW_BN are omitted; these were copy-only diagnostics
 and never update the live training weights. RAW selected probabilities,
 accuracy/AUC, per-class R50/R30, passing QCD counts, per-pT and600--2600 metrics,
 matched RAW anchor recoveries and paired three-seed summaries are published.
-The eight single-seed variants remain exploratory; censored tails/unresolved
+The authorized future-fit companion amendment above now adds separately bound
+EMA05 to zero-epoch students; it does not rewrite that original readout recipe
+or invent EMA history for prior RAW-only fits. The eight single-seed variants remain exploratory; censored tails/unresolved
 anchor gaps remain unresolved, not job failures.
 
 ## Execution and continuation

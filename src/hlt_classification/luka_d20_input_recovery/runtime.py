@@ -15,10 +15,12 @@ _INSTALLED=None
 
 def required_files():
     return [*(f'src/hlt_classification/luka_d20_input_recovery/{name}.py' for name in
-        ('__init__','contracts','reader','decode','runtime','controller','probe')),
+        ('__init__','contracts','reader','decode','runtime','controller','probe','submission','ema','ema_training')),
         'scripts/recover_luka_d20_inputs.py','scripts/launch_luka_d20_input_recovery.sh',
         'sbatch/run_luka_d20_input_recovery.sh','tests/test_luka_d20_input_recovery.py',
         'src/hlt_classification/luka_d20_input_recovery/donors.json',
+        'src/hlt_classification/luka_d20_input_recovery/ema_donors.json',
+        'tests/test_luka_d20_future_ema.py',
         'docs/LUKA_D20_INPUT_RECOVERY.md','docs/contracts/LUKA_D20_INPUT_RECOVERY.md',
         'docs/plans/LUKA_D20_FULL_HYDRA_PLAN.md']
 
@@ -47,18 +49,26 @@ def original(spec,*,verify=True):
     import hlt_classification
     hlt_classification.__path__=[str(original_src/'hlt_classification'),str(repair_src/'hlt_classification')]
     sys.path[:0]=[str(original_src),str(repair_src)]
-    names=('campaign','contracts','resources','inputs','basket_reader','worker','launch','training','population','artifacts','kernel')
+    names=('campaign','contracts','resources','inputs','basket_reader','worker','launch','training','population','artifacts','kernel','readouts','model')
     modules={name:importlib.import_module('hlt_classification.luka_d20_full_hydra.'+name) for name in names}
     for name,module in modules.items():
         c.require(Path(module.__file__).resolve()==original_src/'hlt_classification/luka_d20_full_hydra'/(name+'.py'),
             'Original science preloaded from another source: '+name)
     old=SimpleNamespace(spec=original_spec,**modules)
+    if spec.get('previous_repair'):
+        from . import submission
+        submission.install(old,spec['previous_repair']['rejected_submissions'])
     if verify:
         import json
         pins=json.loads((Path(spec['project'])/'src/hlt_classification/luka_d20_input_recovery/donors.json').read_bytes())
         c.require(pins['commit']==c.PARENT_COMMIT,'Repair donor commit differs')
         for name,digest in pins['files'].items():
             c.require(c.digest(Path(original_spec['project'])/name)==digest,'Original repair donor differs: '+name)
+        if 'future_ema_fits' in spec:
+            extra=json.loads((Path(spec['project'])/'src/hlt_classification/luka_d20_input_recovery/ema_donors.json').read_bytes())
+            c.require(extra['commit']==c.PARENT_COMMIT,'EMA donor commit differs')
+            for name,digest in extra['files'].items():
+                c.require(c.digest(Path(original_spec['project'])/name)==digest,'EMA scientific donor differs: '+name)
         old.kernel.configure(1,12);old.campaign.check(original_spec)
     return old
 
@@ -77,10 +87,27 @@ def check(spec,*,light=False):
             c.require(c.digest(Path(spec['project'])/name)==digest,'Repair file changed: '+name)
     else:c.require(source(spec['project'])==spec['source'],'Repair source changed')
     c.referenced(spec['qualification']);c.referenced(spec['qualification_task'])
-    return original(spec,verify=not light)
+    old=original(spec,verify=not light)
+    fits=spec['future_ema_fits']
+    c.require(isinstance(fits,list) and len(fits)==len(set(fits)) and all(t in old.contracts.FITS
+        and 'EMA05' not in old.contracts.readouts(t) for t in fits),'Unexpected future EMA fit inventory')
+    return old
 
 
 def parity(spec,old):
+    if spec.get('previous_repair'):
+        prior=spec['previous_repair'];previous=c.read(c.referenced(prior['spec']))
+        c.validate(previous,'SPEC',version=2)
+        c.require(previous['parent_spec']==spec['parent_spec']
+            and previous['qualification_hash']==spec['qualification_hash']
+            and previous['requested_tasks']==spec['requested_tasks']
+            and not previous.get('previous_repair'), 'Prior probe scientific binding differs')
+        c.referenced(prior['release_intent'])
+        c.require(c.referenced(prior['reader_parity'])==Path(previous['root'])/'reader_parity.json',
+            'Prior probe locator differs')
+        proof=parity(previous,old)
+        c.require(proof['job']==prior['probe_job'],'Prior probe accepted ID differs')
+        return proof
     record=c.read(Path(spec['root'])/'reader_parity.json');c.validate(record,'READER_PARITY')
     c.require(record['parents']==dict(repair=spec['content_hash'],qualification=spec['qualification_hash'])
         and record['passed'] is True and record['cases']==len(record['records'])
@@ -150,6 +177,8 @@ def install(spec,*,light=False):
         return argv[:cut]+[str(Path(spec['project'])/'scripts/recover_luka_d20_inputs.py'),
             'rank','--repair-spec',repair_path,'--task',task,'--node',str(node)]+(['--startup-only'] if startup_only else [])
     old.launch.command=command
+    from . import ema
+    if spec.get('future_ema_fits'):ema.install(spec,old)
     _INSTALLED=(spec['content_hash'],old)
     return old
 
@@ -163,4 +192,11 @@ def run(spec,task,*,node=None,startup_only=False):
         qualification=spec['qualification_hash'],repair=spec['content_hash'],reader_parity=proof['content_hash']),
         task=task,job=job,policy=spec['policy'],scientific_parents='unchanged_authenticated_original_study')
     c.publish(Path(spec['root'])/'executions'/(job+'.json'),evidence)
-    return old.worker.run(old.spec,task)
+    result=old.worker.run(old.spec,task)
+    from . import ema
+    if task=='report':ema.report(spec,old,job=job,publish_report=True)
+    elif task in old.contracts.GPU_TASKS:
+        fit=old.contracts.segment(task)[0]
+        if fit in spec['future_ema_fits'] and (Path(old.spec['root'])/'fits'/fit/'result.json').exists():
+            ema.completed(spec,old,fit)
+    return result

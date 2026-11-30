@@ -10,7 +10,7 @@ import time
 import numpy as np
 import pytest
 import uproot
-from hlt_classification.luka_d20_input_recovery import contracts as c,reader,decode,runtime,controller,probe
+from hlt_classification.luka_d20_input_recovery import contracts as c,reader,decode,runtime,controller,probe,submission
 from hlt_classification.luka_d20_full_hydra import basket_reader as original_reader,inputs,population
 from hlt_classification.luka_d20_full_hydra import campaign as campaign,contracts as science
 from hlt_classification.data.cache_contracts import sha256_file,with_content_hash
@@ -160,12 +160,12 @@ def fixture_old(tmp_path,monkeypatch):
     for name in ('OFFLINE_s20_p01','OFFLINE_s21_p01','OFFLINE_s22_p01','M0HLT_s20_p02','M0HLT_s21_p02'):
         states[latest[name]['job']]=('RUNNING','0:0')
     old=SimpleNamespace(spec=spec,contracts=science,campaign=SimpleNamespace(
-        accepted_jobs=lambda s:records,commands=campaign.commands,script_index=campaign.script_index),
-        worker=SimpleNamespace(task_receipt=lambda s,t:dict(job=latest['qualify']['job']) if t=='qualify' else None),
+        accepted_jobs=lambda s,**kw:records,commands=campaign.commands,script_index=campaign.script_index),
+        worker=SimpleNamespace(task_receipt=lambda s,t:dict(job=latest[t]['job'],task=t)),
         resources=SimpleNamespace(qualification=lambda s:dict(content_hash='c'*64)))
     repair=dict(root=str(tmp_path/'repair'),project=str(tmp_path/'new_code'),content_hash='b'*64,
         qualification_hash='c'*64,qualification_job=latest['qualify']['job'],
-        requested_tasks={'M0HLT_s22_p01':'243576'})
+        requested_tasks={'M0HLT_s22_p01':'243576'},future_ema_fits=[])
     Path(repair['root']).mkdir();c.publish(Path(repair['root'])/'repair_spec.json',repair)
     monkeypatch.setattr(controller,'states',lambda jobs:{j:states[j] for j in jobs})
     return repair,old,records,latest,states
@@ -466,7 +466,8 @@ def test_all_five_failed_branches_requeue_72_segments_and_preserve_completed_epo
     assert len(closure-set(failures)-{'report'})==67
     assert len(result['preserved'])==23
     first=next(r for r in result['commands'] if r['task']=='U100_s20_p03')
-    assert '--dependency=afterok:'+latest['U100_s20_p02']['job'] in first['command']
+    assert not any(arg.startswith('--dependency=') for arg in first['command'])
+    assert first['satisfied_dependencies'][0]['job']==latest['U100_s20_p02']['job']
     student=next(r for r in result['commands'] if r['task']=='D20_s20_p01')
     assert '--dependency=afterok:{U100_s20_p04}' in student['command']
     report=result['commands'][-1]
@@ -482,6 +483,172 @@ def test_all_five_failed_branches_requeue_72_segments_and_preserve_completed_epo
     row=next(command for command in commands if '--job-name=lukadfull_D20_s20_p01' in command)
     assert '--dependency=afterok:'+jobs['U100_s20_p04'] in row
     final=next(arg for arg in commands[-1] if arg.startswith('--dependency='))
-    assert final.count('afterany:')==92
+    assert final.count('afterany:')==72
+    assert len(report['satisfied_dependencies'])==20
     assert all('{' not in arg for command in commands for arg in command)
     assert before=={p:p.read_bytes() for p in preserved.iterdir()}
+
+
+def test_completed_prerequisites_need_matching_receipts_and_successful_exit(tmp_path,monkeypatch):
+    spec,old,records,latest,status=fixture_old(tmp_path,monkeypatch)
+    task='M0HLT_s22_p01'
+    # A first segment needs no teacher; a resumed U100 segment needs its prior segment.
+    spec['requested_tasks']={'U100_s20_p03':latest['U100_s20_p03']['job']}
+    status[latest['U100_s20_p03']['job']]=('FAILED','1:0')
+    status[latest['U100_s20_p02']['job']]=('COMPLETED','0:0')
+    plan=controller.replacements(spec,old)
+    row=next(r for r in plan['commands'] if r['task']=='U100_s20_p03')
+    assert not any(arg.startswith('--dependency=') for arg in row['command'])
+    assert row['satisfied_dependencies'][0]['receipt']['job']==latest['U100_s20_p02']['job']
+    old.worker.task_receipt=lambda *args:dict(job='foreign')
+    with pytest.raises(ValueError,match='receipt job differs'):controller.replacements(spec,old)
+    status[latest['U100_s20_p02']['job']]=('FAILED','1:0')
+    with pytest.raises(ValueError,match='prerequisite failed'):controller.replacements(spec,old)
+
+
+def rejection_fixture(tmp_path,monkeypatch):
+    spec,old,records,latest,status=fixture_old(tmp_path,monkeypatch)
+    old.campaign.accepted_jobs=campaign.accepted_jobs
+    task='M0HLT_s20_p03';folder=Path(old.spec['root'])/'submission/attempt_003';folder.mkdir(parents=True)
+    command=['sbatch','--parsable','--dependency=afterok:243537','/absolute/worker.sh']
+    rows=[dict(task=task,command=command)]
+    parents=dict(spec=old.spec['content_hash'])
+    plan=science.artifact('PLAN',parents=parents,commands=rows,execution_recovery=spec['content_hash'])
+    c.publish(folder/'plan.json',plan)
+    fields=dict(parents=parents,task=task,plan=plan['content_hash'],command=command,
+        execution_recovery=spec['content_hash'],execution_spec=c.ref(Path(spec['root'])/'repair_spec.json'))
+    ip=folder/(task+'.intent.json');rp=folder/(task+'.response.json')
+    c.publish(ip,science.artifact('SUBMISSION_INTENT',**fields))
+    c.publish(rp,science.artifact('SUBMISSION_RESPONSE',**fields,returncode=1,stdout='',stderr=submission.REJECTION+'\n'))
+    refs=dict(intent=c.ref(ip),response=c.ref(rp))
+    return spec,old,status,refs,fields
+
+
+def test_only_proven_rejected_intent_is_skipped_without_editing_old_journals(tmp_path,monkeypatch):
+    spec,old,status,refs,fields=rejection_fixture(tmp_path,monkeypatch)
+    original={path:path.read_bytes() for path in Path(old.spec['root']).rglob('*.json')}
+    with pytest.raises(ValueError,match='Ambiguous'):campaign.accepted_jobs(old.spec)
+    submission.install(old,[refs])
+    assert old.campaign.accepted_jobs(old.spec)==[]
+    assert {path:path.read_bytes() for path in original}==original
+    # Another unknown intent must still stop default submission/recovery.
+    ip=Path(old.spec['root'])/'submission/attempt_004/other.intent.json'
+    c.publish(ip,science.artifact('SUBMISSION_INTENT',**fields))
+    with pytest.raises(ValueError,match='Ambiguous'):old.campaign.accepted_jobs(old.spec)
+    assert old.campaign.accepted_jobs(old.spec,unambiguous=False)==[]
+
+
+@pytest.mark.parametrize('change',['job_id','other_error','accepted','checksum'])
+def test_ambiguous_or_changed_scheduler_response_cannot_be_reconciled(tmp_path,monkeypatch,change):
+    spec,old,status,refs,fields=rejection_fixture(tmp_path,monkeypatch)
+    path=Path(refs['response']['path']);value=c.read(path)
+    if change=='accepted':
+        c.publish(path.with_name(path.name.replace('.response.json','.submitted.json')),
+            science.artifact('SUBMITTED',job='999',**fields))
+    else:
+        if change=='job_id':value['stdout']='999\n'
+        elif change=='other_error':value['stderr']='Connection lost; acceptance unknown'
+        else:value['stderr']+=' changed'
+        path.unlink();c.publish(path,with_content_hash({k:v for k,v in value.items() if k!='content_hash'}))
+        if change!='checksum':refs['response']=c.ref(path)
+    with pytest.raises(ValueError):submission.rejected(refs['intent'],refs['response'],old)
+
+
+def test_previous_probe_bootstrap_queues_release_only_and_authenticates_command(tmp_path,monkeypatch):
+    spec,old,*_=fixture_old(tmp_path,monkeypatch)
+    spec['previous_repair']=dict(probe_job='303')
+    calls=[]
+    monkeypatch.setattr(controller.subprocess,'run',lambda args,**kw:(calls.append(args) or
+        SimpleNamespace(returncode=0,stdout='808\n',stderr='')))
+    rows=controller.bootstrap_commands(spec)
+    assert [r['task'] for r in rows]==['release']
+    assert not any(arg.startswith('--dependency=') for arg in rows[0]['command'])
+    controller.submit(spec,rows,Path(spec['root'])/'submission/bootstrap')
+    assert c.bootstrap_receipt(spec,'release')['job']=='808'
+
+
+def test_prior_probe_reuse_keeps_original_proof_bytes_and_owner_parents(tmp_path,monkeypatch):
+    spec,old,*_=fixture_old(tmp_path,monkeypatch)
+    previous={**spec,'parent_spec':dict(path='original-spec'),'requested_tasks':spec['requested_tasks']}
+    previous.pop('content_hash')
+    previous.update(contract=c.PREFIX+'_SPEC/v2',schema_version=2,parents={},**c.FLAGS)
+    previous=with_content_hash(previous)
+    pp=Path(spec['root'])/'old_spec.json';c.publish(pp,previous)
+    proof_path=Path(previous['root'])/'reader_parity.json'
+    spans=[(p,0) for p in c.BAD_FILES]+[(c.BAD_FILE,1),('raw/signal/a',0),('raw/signal/b',1)]
+    records=[dict(path=p,sha256='a'*64,role=role,start=0,stop=1,coordinate=v,
+        targets=role==0 and v=='D000',byte_equal=True) for p,role in spans for v in ('D000','OFFLINE','U100')]
+    proof=c.artifact('READER_PARITY',parents=dict(repair=previous['content_hash'],qualification=spec['qualification_hash']),
+        passed=True,cases=len(records),records=records,models_updated=False,job='303',
+        population_sha256=old.spec['population']['content_hash'],probe_policy=c.probe_policy())
+    c.publish(proof_path,proof);before=proof_path.read_bytes()
+    claim=Path(spec['root'])/'old_release.intent.json';c.publish(claim,c.artifact('RELEASE_INTENT'))
+    spec['parent_spec']=previous['parent_spec']
+    spec['previous_repair']=dict(spec=c.ref(pp),reader_parity=c.ref(proof_path),probe_job='303',release_intent=c.ref(claim))
+    monkeypatch.setattr(c,'bootstrap_receipt',lambda *args:dict(job='303'))
+    assert runtime.parity(spec,old)==proof
+    assert proof_path.read_bytes()==before and proof['parents']['repair']==previous['content_hash']
+    spec['requested_tasks']={}
+    with pytest.raises(ValueError,match='scientific binding'):runtime.parity(spec,old)
+
+
+def previous_fixture(tmp_path,monkeypatch):
+    _,old,*_=fixture_old(tmp_path,monkeypatch)
+    monkeypatch.setattr(c,'BASE',tmp_path)
+    root=tmp_path/'runs/old_repair';project=tmp_path/'old_adapter';project.mkdir()
+    owned=Path(submission.__file__).parent;files={}
+    for name in ('reader.py','decode.py','probe.py','donors.json'):
+        relative='src/hlt_classification/luka_d20_input_recovery/'+name
+        path=project/relative;path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_bytes((owned/name).read_bytes());files[relative]=c.digest(path)
+    original_path=Path(old.spec['root'])/'campaign_spec.json';c.publish(original_path,old.spec)
+    policy=c.policy()
+    policy={k:v for k,v in policy.items() if k not in ('content_hash','dependencies','rejected_submission','prior_probe','future_readouts')}
+    policy.update(contract=c.PREFIX+'_POLICY/v2',schema_version=2);policy=with_content_hash(policy)
+    prior=c.artifact('SPEC',root=str(root),project=str(project),source=dict(commit='f'*40,files=files),
+        policy=policy,parent_spec=c.ref(original_path),requested_tasks={'M0HLT_s20_p03':'243538'})
+    prior={k:v for k,v in prior.items() if k!='content_hash'}
+    prior.update(contract=c.PREFIX+'_SPEC/v2',schema_version=2);prior=with_content_hash(prior)
+    path=root/'repair_spec.json';c.publish(path,prior)
+    command=['sbatch','--parsable','--dependency=afterok:243537','/absolute/worker.sh']
+    rows=[dict(task='M0HLT_s20_p03',command=command)]
+    folder=Path(old.spec['root'])/'submission/attempt_003';parents=dict(spec=old.spec['content_hash'])
+    plan=science.artifact('PLAN',parents=parents,commands=rows,execution_recovery=prior['content_hash'])
+    c.publish(folder/'plan.json',plan)
+    fields=dict(parents=parents,task=rows[0]['task'],command=command,plan=plan['content_hash'],
+        execution_recovery=prior['content_hash'],execution_spec=c.ref(path))
+    c.publish(folder/'M0HLT_s20_p03.intent.json',science.artifact('SUBMISSION_INTENT',**fields))
+    c.publish(folder/'M0HLT_s20_p03.response.json',science.artifact('SUBMISSION_RESPONSE',**fields,
+        returncode=1,stdout='',stderr=submission.REJECTION+'\n'))
+    c.publish(root/'release.intent.json',c.artifact('RELEASE_INTENT',parents=dict(repair=prior['content_hash']),
+        plan=dict(commands=rows)))
+    c.publish(root/'reader_parity.json',c.artifact('READER_PARITY',job='303'))
+    monkeypatch.setattr(subprocess,'check_output',
+        lambda args,**kw:'f'*40 if 'rev-parse' in args else b'')
+    monkeypatch.setattr(c,'bootstrap_receipt',lambda spec,phase:dict(job='303' if phase=='probe' else '304'))
+    status={'303':('COMPLETED','0:0'),'304':('FAILED','1:0')}
+    return old,path,status
+
+
+def test_previous_repair_reconciliation_authenticates_source_proof_and_rejection(tmp_path,monkeypatch):
+    old,path,status=previous_fixture(tmp_path,monkeypatch)
+    before={p:p.read_bytes() for p in tmp_path.rglob('*.json')}
+    previous=submission.previous(old,path,lambda jobs:status,lambda *args:dict(job='303'))
+    assert previous['probe_job']=='303' and previous['release_job']=='304'
+    assert len(previous['rejected_submissions'])==1
+    old.campaign.accepted_jobs=campaign.accepted_jobs
+    submission.install(old,previous['rejected_submissions'])
+    assert old.campaign.accepted_jobs(old.spec)==[]
+    assert {p:p.read_bytes() for p in before}==before
+    with pytest.raises(ValueError,match='schema'):c.validate(c.read(path),'SPEC')
+    status['304']=('RUNNING','0:0')
+    with pytest.raises(ValueError,match='accounting differs'):
+        submission.previous(old,path,lambda jobs:status,lambda *args:dict(job='303'))
+
+
+def test_changed_numerical_reader_cannot_reuse_old_probe(tmp_path,monkeypatch):
+    old,path,status=previous_fixture(tmp_path,monkeypatch)
+    native=c.digest;owned=Path(submission.__file__).parent/'reader.py'
+    monkeypatch.setattr(c,'digest',lambda p:'0'*64 if Path(p)==owned else native(p))
+    with pytest.raises(ValueError,match='numerical source changed'):
+        submission.previous(old,path,lambda jobs:status,lambda *args:dict(job='303'))

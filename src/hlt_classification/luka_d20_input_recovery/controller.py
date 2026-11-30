@@ -36,7 +36,7 @@ def qualified(spec,old):
         'Original qualification did not finish successfully')
 
 
-def create(project,commit,root,tasks):
+def create(project,commit,root,tasks,*,previous_repair=None):
     project=Path(project).resolve(strict=True);root=Path(root).absolute()
     c.require(project.is_relative_to(c.BASE) and root.is_relative_to(c.BASE/'runs')
         and root.resolve()==root and not any(p.is_symlink() for p in (root,*root.parents))
@@ -47,6 +47,13 @@ def create(project,commit,root,tasks):
     old=runtime.original(temporary)
     q=old.resources.qualification(old.spec);receipt=old.worker.task_receipt(old.spec,'qualify')
     c.require(states([receipt['job']])[receipt['job']]==('COMPLETED','0:0'),'Qualification did not finish successfully')
+    continuation=None
+    if previous_repair is not None:
+        from . import submission
+        continuation=submission.previous(old,previous_repair,states,runtime.parity)
+        previous=c.read(c.referenced(continuation['spec']))
+        c.require(set(tasks)==set(previous['requested_tasks']),'Preserve the exact prior recovery roots')
+        submission.install(old,continuation['rejected_submissions'])
     accepted=old.campaign.accepted_jobs(old.spec);latest={r['task']:r for r in accepted}
     c.require(tasks and len(tasks)==len(set(tasks)) and all(t in old.contracts.GPU_TASKS for t in tasks),
         'Explicit registered recovery roots required')
@@ -57,11 +64,13 @@ def create(project,commit,root,tasks):
     receipts=[c.PARENT/'tasks/qualify.json',*sorted((c.PARENT/'tasks/recovery').glob('qualify-*.json'))]
     matching=[path for path in receipts if path.exists() and c.read(path)==receipt]
     c.require(len(matching)==1,'Original qualification receipt is absent or ambiguous')
+    future=future_fits(old,tasks)
     root.mkdir(parents=True)
     spec=c.artifact('SPEC',root=str(root),project=str(project),source=src,parent_spec=parent_spec,
         qualification=c.ref(c.PARENT/'qualification.json'),qualification_hash=q['content_hash'],
         qualification_task=c.ref(matching[0]),qualification_job=receipt['job'],
-        requested_tasks={task:latest[task]['job'] for task in tasks},policy=c.policy())
+        requested_tasks={task:latest[task]['job'] for task in tasks},policy=c.policy(),previous_repair=continuation,
+        future_ema_fits=future)
     c.publish(root/'repair_spec.json',spec);return spec
 
 
@@ -70,6 +79,15 @@ def descendants(graph,roots):
     for task,deps in graph.items():
         if any(dep in selected for dep in deps):selected.add(task)
     return selected
+
+
+def future_fits(old,tasks):
+    pending=descendants(old.contracts.tasks(),tasks);future=[]
+    for fit in old.contracts.FITS:
+        if 'EMA05' in old.contracts.readouts(fit) or fit+'_p01' not in pending:continue
+        folder=Path(old.spec['root'])/'fits'/fit
+        if not list((folder/'epochs').glob('*.json')) and not (folder/'result.json').exists():future.append(fit)
+    return future
 
 
 def replacements(spec,old):
@@ -94,11 +112,32 @@ def replacements(spec,old):
             'A descendant scientific segment is active; preserve it and inspect before recovery: '+task)
         tasks.append(task)
         if state[0]=='PENDING':cancel.append(row)
-    # Retain all original edges, choosing new IDs only for the selected closure.
+    # Retain active/new edges. Terminal prerequisites are authenticated from
+    # accounting and payload receipts; Slurm may have purged their old IDs.
     rows=old.campaign.commands(old.spec,tasks,existing={t:r['job'] for t,r in latest.items() if t not in tasks})
+    satisfied={}
     for row in rows:
+        dependencies=[];done=[]
+        for task in old.contracts.tasks()[row['task']]:
+            kind='afterany' if row['task']=='report' else 'afterok'
+            if task in tasks:
+                dependencies.append(kind+':{'+task+'}');continue
+            job=latest[task]['job'];state=status[job]
+            if state[0] not in TERMINAL:
+                dependencies.append(kind+':'+job);continue
+            if kind=='afterok':
+                c.require(state==('COMPLETED','0:0'),'Required preserved prerequisite failed: '+task)
+            if task not in satisfied:
+                receipt=None
+                if state==('COMPLETED','0:0'):
+                    receipt=old.worker.task_receipt(old.spec,task)
+                    c.require(receipt['job']==job,'Preserved prerequisite receipt job differs: '+task)
+                satisfied[task]=dict(task=task,job=job,state=state,receipt=receipt)
+            done.append(satisfied[task])
+        row['command']=[arg for arg in row['command'] if not arg.startswith('--dependency=')]
         cut=old.campaign.script_index(row['command'])
-        row['command']=row['command'][:cut]+wrapper(spec,row['task'])
+        row['command']=row['command'][:cut]+(['--dependency='+','.join(dependencies)] if dependencies else [])+wrapper(spec,row['task'])
+        row['satisfied_dependencies']=done
     return dict(commands=rows,cancel=cancel,preserved=preserved,states={r['job']:status[r['job']] for r in latest.values()})
 
 
@@ -109,14 +148,14 @@ def wrapper(spec,task):
 
 def bootstrap_commands(spec):
     result=[]
-    for phase in ('probe','release'):
+    for phase in (('release',) if spec.get('previous_repair') else ('probe','release')):
         args=['sbatch','--parsable','--no-requeue','--partition=compute','--account=default','--qos=normal',
             '--nodes=1','--ntasks=1','--cpus-per-task='+('4' if phase=='probe' else '1'),
             '--mem='+('32000M' if phase=='probe' else '4000M'),
             '--time='+('240' if phase=='probe' else '60'),'--export=NONE','--kill-on-invalid-dep=yes',
             '--job-name=lukadio_'+phase,'--comment='+spec['content_hash']+':'+phase,
             '--chdir='+spec['project'],'--output='+str(Path(spec['root'])/(phase+'-%j.out'))]
-        if phase=='release':args+=['--dependency=afterok:{probe}']
+        if phase=='release' and not spec.get('previous_repair'):args+=['--dependency=afterok:{probe}']
         result.append(dict(task=phase,command=args+wrapper(spec,phase)))
     return result
 
@@ -152,7 +191,9 @@ def submit(spec,rows,folder,*,old=None):
             returncode=result.returncode,stdout=result.stdout,stderr=result.stderr))
         job=result.stdout.strip().split(';')[0]
         c.require(result.returncode==0 and re.fullmatch('[1-9][0-9]*',job),
-            'Uncertain submission; inspect the durable intent/response before retry')
+            'Uncertain submission; inspect the durable intent/response before retry: '+
+            str(folder/(row['task']+'.response.json'))+'; returncode='+str(result.returncode)+
+            '; stdout='+repr(result.stdout)+'; stderr='+repr(result.stderr))
         c.publish(folder/(row['task']+'.submitted.json'),maker('SUBMITTED',job=job,**fields))
         jobs[row['task']]=job;print('SUBMITTED '+row['task']+': '+job,flush=True)
     return jobs
@@ -160,6 +201,9 @@ def submit(spec,rows,folder,*,old=None):
 
 def queue(spec,*,execute=False,authorization=None):
     old=runtime.check(spec);qualified(spec,old);preview=replacements(spec,old);boot=bootstrap_commands(spec)
+    if spec.get('previous_repair'):
+        proof=runtime.parity(spec,old)
+        c.require(states([proof['job']])[proof['job']]==('COMPLETED','0:0'),'Prior reader probe no longer successful')
     print(__import__('json').dumps(dict(bootstrap=boot,recovery=preview),indent=2),flush=True)
     dry_review([*boot,*preview['commands']])
     if not execute:return preview
@@ -225,6 +269,10 @@ def release(spec):
         claim=Path(spec['root'])/'release.intent.json'
         c.require(not claim.exists(),'Release already started or uncertain; inspect journals')
         plan=replacements(spec,old);dry_review(plan['commands'])
+        for fit in spec['future_ema_fits']:
+            folder=Path(old.spec['root'])/'fits'/fit
+            c.require(not list((folder/'epochs').glob('*.json')) and not (folder/'result.json').exists(),
+                'A future EMA fit acquired prior scientific history before release: '+fit)
         c.publish(claim,c.artifact('RELEASE_INTENT',parents=dict(repair=spec['content_hash']),plan=plan))
         cancel_pending(spec,old,plan['cancel'])
         attempts=sorted((Path(old.spec['root'])/'submission').glob('attempt_*'))
