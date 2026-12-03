@@ -1,5 +1,10 @@
 # HLT Classification
 
+The [D20 encoder-update diagnostic](docs/LUKA_D20_ENCODER_UPDATES_RUNBOOK.md)
+measures CE, embedding and reconstruction gradients and their actual AdamW
+update effects on copied current checkpoints. It reads only a small balanced
+TRAIN probe, discards all updates and preserves existing Hydra fits.
+
 The [separate D20_EMB0 Hydra follow-up](docs/LUKA_D20_EMB0_HYDRA_RUNBOOK.md)
 trains three fresh seeds with CE and offline particle reconstruction, with no
 embedding supervision from the first update. It preserves the full balanced

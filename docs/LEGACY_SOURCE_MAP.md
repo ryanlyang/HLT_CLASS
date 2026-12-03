@@ -1,5 +1,25 @@
 # Legacy Donor-Source Map
 
+## 2026-12-03: Isolated D20 encoder-gradient and AdamW-update diagnostic
+
+Primary inspection/adaptation commit: `507a96ac4c2a19a8b4196e2c9d6420ecc994a681`.
+The new `luka_d20_encoder_updates_hydra` namespace reuses original full-D20
+`kernel.py`/`model.py`/`activation.py`/`training.py`/`population.py`/`normalization.py`
+and checkpoint conventions from `5af66449d2b56ae37b01a642c7246027db94b097`.
+It reuses EMB0 `inputs.py`/`decode.py`/`basket_reader.py`/`setup.py` path guards
+and persistent native ROOT reads at the primary commit; object transport comes
+from `operations/hydra_reconstruction_gpu_diagnostic.py`. CLI/launcher/Slurm
+wrappers adapt the EMB0 wrappers at the primary commit. The complete594-file
+committed Python import closure, adapted wrapper hashes and four test-fixture
+file identities are in `luka_d20_encoder_updates_hydra/donors.json`. Original
+modules are unchanged; no Fresh_check runtime import is introduced.
+
+The private coefficient probe compiles the literal original update function
+with isolated globals and one capture-gate override; coefficient lookups are
+explicit. It never monkey-patches a shared donor module. The actual-weight
+path is checked against unmodified production. New diagnostic contracts use
+`LUKA_D20_ENCODER_UPDATES_HYDRA_*/v1`; old scientific schemas are unchanged.
+
 ## 2026-12-03: EMB0 consumer of existing EMA publication paths
 
 The anchor reader now follows `Companion.finish` and its production caller in

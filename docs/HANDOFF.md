@@ -1,5 +1,27 @@
 # Current Handoff
 
+## 2026-12-03: Isolated D20 encoder-gradient and AdamW-update probe
+
+Implemented a separate TRAIN-only diagnostic for copied full states of current
+`D20_s20`, `D20_EMB25_s20`, `D20_s22` by default. Registration captures the latest
+committed model/decoder/AdamW/rank-RNG state before queueing; CPU preparation
+decodes four fixed global256 balanced TRAIN batches and reuses exact qualified
+normalization and authenticated same-seed U100 standardized targets. One short
+four-GTX1080Ti job measures per-loss encoder norms/directions and genuine
+same-moment AdamW updates with reconstruction on/off at embedding0/2.5/5.
+Every update is discarded; old jobs/files/locks are untouched. This diagnoses
+current mechanisms, not a replay or explanation of historical600k seed10.
+
+Final main checks passed26 tests in127.75s, including installed-Weaver CUDA
+graph recomputation/production parity, spawned ROOT/capture/journal checks and
+pinned donor blobs. The added registration-layout check passed separately;
+40 focused original objective/resume regression checks passed in24.43s,
+matching the pre-change baseline. See the validation document for evidence. Remote four-Pascal
+acceptance remains pending inside the isolated probe. No commit/push, remote
+submission, inference or test access was performed. The runbook contains
+scoped commit/deployment/queue/results commands; preserve any failed snapshot
+root or uncertain submission journal rather than repeating the launcher.
+
 ## 2026-12-03: EMB0 EMA-anchor registration repair
 
 The first pushed EMB0 source `7d79e214` failed before SPEC creation or any
