@@ -1,5 +1,11 @@
 # HLT Classification
 
+The [separate D20_EMB0 Hydra follow-up](docs/LUKA_D20_EMB0_HYDRA_RUNBOOK.md)
+trains three fresh seeds with CE and offline particle reconstruction, with no
+embedding supervision from the first update. It preserves the full balanced
+200–2600 GeV population, B256/LR1e-4 and20epochs, records RAW and EMA, and uses
+one uninterrupted four-GTX1080Ti job per seed without changing existing jobs.
+
 A clean, standalone research repository for HLT-only JetClass classification
 and training-time use of paired offline information.
 

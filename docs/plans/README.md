@@ -1,5 +1,10 @@
 # Scientific Implementation Plans
 
+The [D20_EMB0 Hydra follow-up](LUKA_D20_EMB0_HYDRA_PLAN.md) adds three fresh
+full-population reconstruction-only seeds, zero embedding from epoch1, RAW/EMA,
+and one uninterrupted four-GTX1080Ti allocation per fit. Existing jobs and
+campaign artifacts remain untouched; its runbook has the deployment commands.
+
 The [embedding-assistant, response and regional-target campaign](LUKA_EMBEDDING_BRIDGE_RESPONSE_REGION_HYDRA_PLAN.md)
 is implemented as a 30-fit screen for two-GTX1080Ti Hydra execution.
 It specifies three fixed-U100-space assistant ladders, shared-teacher response

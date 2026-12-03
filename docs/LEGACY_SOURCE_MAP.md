@@ -1,5 +1,35 @@
 # Legacy Donor-Source Map
 
+## 2026-12-03: Separate D20_EMB0 Hydra follow-up
+
+Primary donor commit: `5af66449d2b56ae37b01a642c7246027db94b097`.
+The new `src/hlt_classification/luka_d20_emb0_hydra/` namespace adapts the
+same-named original full-D20 files: `__init__.py`, `activation.py`,
+`artifacts.py`, `basket_reader.py`, `contracts.py`, `diagnostics.py`, `inputs.py`,
+`kernel.py`, `launch.py`, `model.py`, `normalization.py`, `population.py`,
+`readouts.py`, `resources.py`, `sampling.py`, `storage.py`, `training.py`,
+`transport.py`, and selected scheduler/allocation/report logic from `campaign.py`,
+`worker.py` and `reporting.py`. `banks.py` is replaced by an explicit deny-only capability.
+The new CLI, queue/detached-launch, common and Slurm wrappers adapt the original
+full-D20 equivalents at the same commit. New setup/source/reporting code owns
+all follow-up outputs and submission records; original execution is unchanged.
+
+Persistent native ROOT reader and accepted-prefix bounded pool replay come from
+`src/hlt_classification/luka_d20_input_recovery/{reader,decode}.py` at
+`c09f3f9298dabbb7ce6f5f78624a3d88c72a9f43`. The reader is reused with the
+new owned basket implementation; decode is adapted to the new namespace without
+old repair runtime/source-path mutation. Focused tests adapt original full-D20
+fixtures and reuse direct-reconstruction/ROOT/native toy and bounded-decode
+helpers from `tests/test_luka_d20_input_recovery.py`. Exact test-helper hashes
+and their committed source are also recorded in the donor map.
+
+`luka_d20_emb0_hydra/donors.json` records original adapted-file byte hashes,
+execution donor commits/digests and committed shared Python import closure.
+The owned pushed source snapshot protects all adaptations. New scientific
+contracts use `LUKA_D20_EMB0_HYDRA_* /v1`; the scientifically identical original
+TRAIN normalizer and optimizer identities are retained explicitly. No old donor
+implementation file is edited and no Fresh_check runtime import is introduced.
+
 ## 2026-11-25: Single-allocation CONCAT recovery
 
 Owned additions: `luka_sixclass_wide_b256_oscar/long_recovery.py` and

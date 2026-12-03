@@ -1,5 +1,41 @@
 # Current Handoff
 
+## 2026-12-03: Separate full-population D20_EMB0 Hydra follow-up
+
+Implemented `luka_d20_emb0_hydra` with owned source, spec, setup, submission,
+worker, results/progress, CLI and detached launch scripts. Three fresh seeds
+20/21/22 use the original full200–2600GeV 2,488,148/497,954 population,
+balanced sampling, B256/LR1e-4/20epochs and unchanged D20 reconstruction schedule.
+Embedding targets and predictor forward/gradients are forbidden from update1;
+native jet/token capture remains enabled for reconstruction. Matching untrained
+native/predictor/decoder components are checked against parent starts. The
+qualified TRAIN normalizer retains its exact original identity and application.
+
+Each fit is one uninterrupted four-GTX1080Ti allocation. An owned CPU prepare
+copies authenticated scalar setup; three fits depend only on that prepare; a
+CPU report follows afterany. Full runtime requests derive from authenticated
+parent measurements with both readouts, margin and actual scheduler admission.
+Early GPU checks precede full input preparation, and real-input acceptance runs
+inside each fit before science. No old scheduler job, source, spec, result or
+dataset is changed. Persistent native ROOT reading and bounded owned-pool retry
+are reused. No separate long qualification job or segment-release chain exists.
+
+RAW remains primary; EMA05 has independent checkpoint selection and copied
+TRAIN-BN recalibration. Results show same-seed/readout AUC and R50/R30 recovery,
+with missing EMA anchors explicit. Allocation-local RAM holds particle inputs;
+measured persistent inventory is3.17GiB within4GiB plus2GiB initial spare. HOME
+is not automatically rechecked during execution.
+
+Local evidence is recorded in `docs/LUKA_D20_EMB0_HYDRA_VALIDATION.md`:
+the final new suite30 passed in82.43s; the combined full-D20/future-EMA regression
+119 passed in221.47s, retaining all91 original checks. Installed-Weaver/CUDA
+gradient and independent graph checks, serialization, RAW/EMA publication,
+spawned native ROOT decoding and failure-recovery coverage pass locally.
+No remote job, commit/push or final-test inference has been performed. Next:
+commit/push this follow-up, then use its runbook's exact Hydra launch block;
+real four-GPU acceptance and site admission are enforced remotely, not claimed
+from local evidence. Existing unrelated worktree changes remain intact.
+
 ## 2026-11-25: Single 72-hour CONCAT recovery (current choice)
 
 The user chose one longer job and RAM-only preparation. Their live Oscar output
