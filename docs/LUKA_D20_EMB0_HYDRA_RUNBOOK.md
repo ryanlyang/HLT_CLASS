@@ -47,6 +47,15 @@ printed root and journals and inspect the error; do not create a second root
 to bypass it. A requested walltime rejection needs an explicit revised resource
 plan, without splitting the fits automatically.
 
+The first `7d79e214` launcher stopped during anchor registration with
+`Parent evidence escapes exact read-only root`, before creating a campaign
+spec or submitting any EMB0 job. The repair reads the existing EMA metric from
+its original science task/job directory while validating the recovery receipt.
+Deploy the corrected source as a new commit and use its new hash/root through
+the block above. Preserve `d20_emb0_7d79e214_r1.launch/launcher.log`; do not edit
+that worktree, delete prior artifacts, call resume on the failed registration,
+or reuse its launcher directory. Existing Hydra jobs remain unchanged.
+
 The request is derived from authenticated D20 training/validation/BN/input
 timings for all20epochs plus both readouts. Before full decoding each job runs
 the proven no-P2P GPU transport, installed-Weaver, full-support memory and EMB0

@@ -43,6 +43,13 @@ diagnostics use that checkpoint without reselection. Matched recovery is
 100*(model-control)/(offline-control) using the same seed and same readout.
 An absent EMA anchor yields unavailable recovery; RAW anchors never substitute.
 
+Parent EMA_RESULT receipts remain under the registered recovery's `ema/{task}`
+directory. Their EMA_METRICS payload is owned by the original science worker at
+`fits/{task}/runs/{publisher_job}/fit/EMA05/metrics.json`. Validate the positive
+numeric publisher job, exact task/directory/filename, hash/size, and matching
+recovery/science/fit/raw-report/selection before reuse. Existing RESULT and
+METRICS v1 meanings are unchanged; no other fit/job or sealed path is allowed.
+
 Only new-root locks, jobs and allocation scratch are owned. Existing Hydra
 jobs, sources, specs, payloads and directories remain read-only. No cancellation,
 hold, release, old-job dependency or source-path monkeypatch is permitted.

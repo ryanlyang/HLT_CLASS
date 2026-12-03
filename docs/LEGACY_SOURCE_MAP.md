@@ -1,5 +1,15 @@
 # Legacy Donor-Source Map
 
+## 2026-12-03: EMB0 consumer of existing EMA publication paths
+
+The anchor reader now follows `Companion.finish` and its production caller in
+`src/hlt_classification/luka_d20_input_recovery/{ema,ema_training}.py` at
+`78fc576939ee0543ee3861e623b25933931f74ad`: receipt in recovery storage,
+payload in the original science task/job `fit/EMA05` directory. These files
+remain unchanged. `luka_d20_emb0_hydra/donors.json` records their layout-source
+byte hashes. Only the EMB0 consumer and tests are repaired; no scientific
+schema/recipe or immutable artifact is redefined.
+
 ## 2026-12-03: Separate D20_EMB0 Hydra follow-up
 
 Primary donor commit: `5af66449d2b56ae37b01a642c7246027db94b097`.

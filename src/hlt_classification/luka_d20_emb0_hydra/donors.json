@@ -30,6 +30,18 @@
     "src/hlt_classification/luka_d20_full_hydra/worker.py": "8a567aeb2d7da0d0d943a100f9aad74a4901e35f5502e319bf89bc97c196d508"
   },
   "commit": "5af66449d2b56ae37b01a642c7246027db94b097",
+  "metadata_layout_sources": {
+    "src/hlt_classification/luka_d20_input_recovery/ema.py": {
+      "commit": "78fc576939ee0543ee3861e623b25933931f74ad",
+      "role": "existing producer places recovery receipts and science task/job payloads in different roots",
+      "sha256": "3d3db872d4defd9fee48ba8fd37403ecca1c558ea41e522cb96b47a84993e538"
+    },
+    "src/hlt_classification/luka_d20_input_recovery/ema_training.py": {
+      "commit": "78fc576939ee0543ee3861e623b25933931f74ad",
+      "role": "existing producer places recovery receipts and science task/job payloads in different roots",
+      "sha256": "60bcf2528cf7c2ca4c3099b327801fdbaafa9d8450494675780de1321fcda4c8"
+    }
+  },
   "reused_execution": {
     "src/hlt_classification/luka_d20_input_recovery/decode.py": {
       "commit": "c09f3f9298dabbb7ce6f5f78624a3d88c72a9f43",

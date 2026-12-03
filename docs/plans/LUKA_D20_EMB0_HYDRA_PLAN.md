@@ -63,6 +63,13 @@ checks and measure the full20-epoch runtime envelope before science. Reuse the
 native persistent ROOT reader and bounded owned-pool retry behavior, never the
 previous hanging fsspec-close path. No persistent particle cache is created.
 
+Existing EMA RESULT receipts belong to the recovery execution; their metric
+payloads belong to the original science fit's recorded publisher job. Read only
+`parent/fits/{task}/runs/{job}/fit/EMA05/metrics.json` for that exact task/job,
+with reference hashes and matching recovery/science/fit/report/selection
+bindings. Never broaden the payload guard to the workspace root. This is the
+original producer layout, not a new scientific artifact version.
+
 Budget4GiB of new persistent outputs plus2GiB initial spare. Check HOME only
 at explicit registration/retry, with no automatic runtime HOME gate. Retire
 only this follow-up's obsolete restart payloads after a newer durable commit

@@ -202,26 +202,124 @@ def test_same_readout_recovery_and_censored_r50_remain_explicit():
     assert result['auc']==pytest.approx(50) and result['R50']['X_bb']==50
     assert reporting.recovered(m(.85,None),lo,hi)['R50']['X_bb'] is None
 
-def test_parent_ema_companion_binding_is_read_only_and_never_uses_raw_substitute(tmp_path):
+def parent_ema_fixture(tmp_path,task='D20_s20'):
     from hlt_classification.luka_d20_input_recovery import contracts as rc
     root=tmp_path/'runs/parent';repair=root.parent/'d20_input_recovery_test';repair.mkdir(parents=True)
     (repair/'release-250332.out').write_text('saved release marker')
-    task='D20_s20';science=parent.artifact('SPEC');write_immutable_json(root/'campaign_spec.json',science)
+    science=parent.artifact('SPEC',root=str(root));write_immutable_json(root/'campaign_spec.json',science)
     rs=rc.artifact('SPEC',parent_spec=file_ref(root/'campaign_spec.json'));write_immutable_json(repair/'repair_spec.json',rs)
     raw=parent.artifact('RESULT',parents=dict(spec=science['content_hash'],report='b'*64),fit_parents=dict(spec=science['content_hash']),task=task)
     write_immutable_json(root/'fits'/task/'result.json',raw)
     parents=dict(repair=rs['content_hash'],science=science['content_hash'],policy='c'*64,fit=raw['fit_parents'])
     selected=dict(epoch=7);measure=dict(summary=dict(rows=c.COUNTS['validation'],macro_ovr_auc=.9))
     metric=rc.artifact('EMA_METRICS',parents=parents,task=task,readout='EMA05',selected=selected,measurements=measure)
-    path=repair/'ema'/task/'out/metrics.json';write_immutable_json(path,metric)
+    # The recovery owns the RESULT receipt, but the production fit owns its payloads.
+    path=root/'fits'/task/'runs/501/fit/EMA05/metrics.json';write_immutable_json(path,metric)
     result=rc.artifact('EMA_RESULT',parents=parents,task=task,readout='EMA05',selected=selected,
-        raw_report='b'*64,files=dict(metrics=file_ref(path)))
+        raw_report='b'*64,job='501',files=dict(metrics=file_ref(path)))
     write_immutable_json(repair/'ema'/task/'result.json',result)
+    return root,repair,path,metric,result
+
+def test_parent_ema_companion_binding_is_read_only_and_never_uses_raw_substitute(tmp_path):
+    root,repair,path,metric,result=parent_ema_fixture(tmp_path)
     before={p:p.read_bytes() for p in tmp_path.rglob('*.json')}
-    row=setup.companion_metric(root,task)
-    assert row['selected']==selected and row['measurements']==measure
+    row=setup.companion_metric(root,'D20_s20')
+    assert row['selected']==metric['selected'] and row['measurements']==metric['measurements']
     assert setup.companion_metric(root,'M0HLT_s20') is None
     assert all(p.read_bytes()==data for p,data in before.items())
+
+@pytest.mark.parametrize('damage',['other_task','other_job','sealed','recovery','filename',
+    'task','readout','science','repair','fit','raw_report','metric_task','metric_readout',
+    'metric_parents','selected','rows','checksum','bad_job'])
+def test_parent_ema_reader_rejects_unrelated_payloads_and_lineage(tmp_path,damage):
+    from hlt_classification.data.cache_contracts import with_content_hash
+    root,repair,path,metric,result=parent_ema_fixture(tmp_path)
+    destinations=dict(other_task=root/'fits/M0HLT_s20/runs/501/fit/EMA05/metrics.json',
+        other_job=root/'fits/D20_s20/runs/502/fit/EMA05/metrics.json',
+        sealed=root/'sealed/metrics.json',recovery=repair/'ema/D20_s20/metrics.json',
+        filename=path.with_name('other.json'))
+    if damage in destinations:
+        target_path=destinations[damage];write_immutable_json(target_path,metric)
+        result['files']['metrics']=file_ref(target_path)
+    elif damage=='task':result['task']='M0HLT_s20'
+    elif damage=='readout':result['readout']='RAW'
+    elif damage in ('science','repair','fit'):result['parents'][damage]='d'*64
+    elif damage=='raw_report':result['raw_report']='d'*64
+    elif damage=='bad_job':result['job']='../501'
+    elif damage=='metric_task':metric['task']='M0HLT_s20'
+    elif damage=='metric_readout':metric['readout']='RAW'
+    elif damage=='metric_parents':metric['parents']['science']='d'*64
+    elif damage=='selected':metric['selected']=dict(epoch=8)
+    elif damage=='rows':metric['measurements']['summary']['rows']-=1
+    elif damage=='checksum':path.write_bytes(path.read_bytes()+b' ')
+    if damage.startswith('metric_') or damage in ('selected','rows'):
+        path.write_text(json.dumps(with_content_hash({k:v for k,v in metric.items() if k!='content_hash'})))
+        result['files']['metrics']=file_ref(path)
+    result_path=repair/'ema/D20_s20/result.json'
+    result_path.write_text(json.dumps(with_content_hash({k:v for k,v in result.items() if k!='content_hash'})))
+    with pytest.raises((ValueError,PermissionError)):setup.companion_metric(root,'D20_s20')
+
+def test_all_seed_anchor_registration_accepts_production_m0hlt_ema_payload(tmp_path):
+    from hlt_classification.data.cache_contracts import with_content_hash
+    root,repair,path,metric,result=parent_ema_fixture(tmp_path,task='M0HLT_s22')
+    science=load_json(root/'campaign_spec.json')
+    for seed in c.SEEDS:
+        for arm in ('M0HLT','OFFLINE'):
+            task=f'{arm}_s{seed}';fit=root/'fits'/task
+            parents=dict(spec=science['content_hash']);selected=dict(epoch=7)
+            measured=dict(summary=dict(rows=c.COUNTS['validation'],macro_ovr_auc=.9))
+            streams={'RAW':selected,**({'EMA05':selected} if arm=='OFFLINE' else {})}
+            report=parent.artifact('TRAINING_REPORT',parents=parents,task=task,selected=streams)
+            write_immutable_json(fit/'report.json',report);files=dict(report=file_ref(fit/'report.json'))
+            for name in streams:
+                record=parent.artifact('METRICS',parents=parents,task=task,readout=name,selected=selected,measurements=measured)
+                write_immutable_json(fit/(name+'.json'),record);files[name+'_metrics']=file_ref(fit/(name+'.json'))
+            raw=parent.artifact('RESULT',parents=dict(spec=science['content_hash'],report=report['content_hash']),
+                task=task,fit_parents=parents,files=files)
+            # Complete the synthetic parent fixture before snapshotting the reader's writes.
+            (fit/'result.json').write_text(json.dumps(raw))
+            if task=='M0HLT_s22':result['raw_report']=report['content_hash']
+    result_path=repair/'ema/M0HLT_s22/result.json'
+    result_path.write_text(json.dumps(with_content_hash({k:v for k,v in result.items() if k!='content_hash'})))
+    before={p:p.read_bytes() for p in tmp_path.rglob('*.json')}
+    anchors=setup.anchors(root)
+    assert len(anchors['models'])==6
+    assert 'EMA05' not in anchors['models']['M0HLT_s20'] and 'EMA05' not in anchors['models']['M0HLT_s21']
+    assert anchors['models']['M0HLT_s22']['EMA05']['lineage']==file_ref(path)
+    assert all(p.read_bytes()==payload for p,payload in before.items())
+
+def test_existing_ema_producer_finish_roundtrips_through_emb0_reader(tmp_path,monkeypatch):
+    from hlt_classification.luka_d20_input_recovery import contracts as rc,ema
+    from hlt_classification.luka_d20_full_hydra import training as old_training,readouts as old_readouts
+    root=tmp_path/'runs/parent';repair=root.parent/'d20_input_recovery_producer';repair.mkdir(parents=True)
+    (repair/'release-250332.out').write_text('saved release marker')
+    science=parent.artifact('SPEC',root=str(root));write_immutable_json(root/'campaign_spec.json',science)
+    task='M0HLT_s22';job='501';fit_parents=dict(spec=science['content_hash'])
+    execution=rc.artifact('SPEC',root=str(repair),parent_spec=file_ref(root/'campaign_spec.json'),future_ema_fits=[task])
+    write_immutable_json(repair/'repair_spec.json',execution)
+    val=cache(rows=12,role='validation');p=np.full((12,6),1/6,np.float32)
+    measured=old_training.evaluate_probabilities(val.labels,p)
+    old=SimpleNamespace(spec=science,contracts=parent,readouts=old_readouts,artifacts=artifacts,
+        training=SimpleNamespace(readouts_native=lambda *_:object(),predict=lambda *_:p,
+            evaluate_probabilities=old_training.evaluate_probabilities))
+    companion=ema.Companion(execution,old,task,fit_parents,Context(0,1,torch.device('cpu')))
+    companion.history=[dict(epoch=e) for e in range(1,21)]
+    companion.selected=dict(epoch=7,update=7*9720,validation=measured)
+    companion.best={'mod.weight':torch.ones(1)}
+    report=parent.artifact('TRAINING_REPORT',parents=fit_parents,task=task)
+    folder=root/'fits'/task/'runs'/job/'fit'
+    folder.mkdir(parents=True)
+    published=companion.finish(folder,val,np.full(12,650.),report,job)
+    raw=parent.artifact('RESULT',parents=dict(spec=science['content_hash'],report=report['content_hash']),
+        fit_parents=fit_parents,task=task)
+    write_immutable_json(root/'fits'/task/'result.json',raw)
+    monkeypatch.setitem(c.COUNTS,'validation',12)
+    before={f:f.read_bytes() for f in tmp_path.rglob('*') if f.is_file()}
+    row=setup.companion_metric(root,task)
+    assert row['lineage']==published['files']['metrics']
+    assert Path(row['lineage']['path'])==folder/'EMA05/metrics.json'
+    assert row['measurements']['summary']==measured
+    assert all(f.read_bytes()==payload for f,payload in before.items())
 
 def test_clean_pushed_owned_source_snapshot_and_drift_rejection(tmp_path,monkeypatch):
     project=tmp_path/'source';pkg=project/'src/hlt_classification/luka_d20_emb0_hydra';pkg.mkdir(parents=True)

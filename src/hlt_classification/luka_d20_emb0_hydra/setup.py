@@ -1,6 +1,7 @@
 """Read-only parent evidence and copied scalar setup, never parent model weights."""
 from pathlib import Path
 import os
+import re
 from hlt_classification.data.cache_contracts import load_json,validate_content_hash,write_immutable_json,atomic_publish_bytes
 from hlt_classification.cms_proxy_ladder.contracts import file_ref,validate_file_ref
 from hlt_classification.luka_d20_full_hydra import contracts as parent
@@ -87,6 +88,7 @@ def anchor_metrics(root,task,readout):
 
 def companion_metric(root,task):
     """Read an existing complete parent EMA companion, never backfill it."""
+    parent.cell(task)
     root=Path(root);logs=list(root.parent.glob('d20_input_recovery_*/release-250332.out'))
     if len(logs)>1:raise ValueError('Ambiguous EMA anchor recovery')
     if not logs:return None
@@ -97,12 +99,22 @@ def companion_metric(root,task):
     science_path=checked_ref(rs['parent_spec'],root)
     if science_path!=root/'campaign_spec.json':raise ValueError('EMA anchor science differs')
     result=repair.read(path);repair.validate(result,'EMA_RESULT')
-    source=checked_ref(result['files']['metrics'],folder);m=repair.read(source);repair.validate(m,'EMA_METRICS')
     raw=load_json(root/'fits'/task/'result.json');parent.validate(raw,'RESULT')
-    if (result['task']!=task or result['readout']!='EMA05' or m['task']!=task or m['readout']!='EMA05'
+    science=load_json(science_path);parent.validate(science,'SPEC')
+    if (result['task']!=task or result['readout']!='EMA05' or raw['task']!=task
+            or raw['parents']['spec']!=science['content_hash']
             or result['parents']['repair']!=rs['content_hash'] or result['parents']['science']!=raw['parents']['spec']
-            or result['parents']['fit']!=raw['fit_parents'] or result['raw_report']!=raw['parents']['report']
-            or m['parents']!=result['parents'] or m['selected']!=result['selected']
+            or result['parents']['fit']!=raw['fit_parents'] or result['raw_report']!=raw['parents']['report']):
+        raise ValueError('EMA companion anchor binding differs')
+    job=result.get('job')
+    if not isinstance(job,str) or not re.fullmatch('[1-9][0-9]*',job):raise ValueError('EMA publisher job differs')
+    # Companion.finish owns the recovery RESULT but publishes payloads in the
+    # original worker's job-local fit folder. Allow only that exact task/job.
+    payload_root=root/'fits'/task/'runs'/job/'fit/EMA05'
+    source=checked_ref(result['files']['metrics'],payload_root)
+    if source!=payload_root/'metrics.json':raise PermissionError('Unexpected EMA metric filename')
+    m=repair.read(source);repair.validate(m,'EMA_METRICS')
+    if (m['task']!=task or m['readout']!='EMA05' or m['parents']!=result['parents'] or m['selected']!=result['selected']
             or m['measurements']['summary']['rows']!=c.COUNTS['validation']):
         raise ValueError('EMA companion anchor binding differs')
     return dict(selected=m['selected'],measurements=m['measurements'],lineage=file_ref(source))

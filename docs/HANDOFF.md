@@ -1,5 +1,26 @@
 # Current Handoff
 
+## 2026-12-03: EMB0 EMA-anchor registration repair
+
+The first pushed EMB0 source `7d79e214` failed before SPEC creation or any
+Slurm submission: the consumer required an EMA metric below the recovery
+receipt root, but the existing producer publishes it below the original
+science fit's job-local `fit/EMA05` directory. The original test fixture used
+the wrong layout and missed this. Corrected the reader to validate the receipt
+and original RAW/science lineage first, then require the exact registered
+task/publisher-job metric path, hash and filename. Cross-task/job/recovery-root,
+sealed/traversing paths and altered lineage remain rejected.
+
+Added realistic all-seed anchor snapshot coverage, a roundtrip through the
+existing EMA publisher, and negative path/hash/lineage cases. Evidence and
+test results are in `docs/LUKA_D20_EMB0_HYDRA_VALIDATION.md`:22 targeted checks
+passed and the complete EMB0/future-EMA suites passed66 tests in145.00s.
+Scientific recipe,
+schema versions, full-fit jobs, running campaigns and old artifacts are
+unchanged. No new training, inference or remote job submission is performed.
+Next: commit/push this repair and launch a fresh EMB0 root for the new source
+hash; preserve the failed launcher log and immutable old source worktree.
+
 ## 2026-12-03: Separate full-population D20_EMB0 Hydra follow-up
 
 Implemented `luka_d20_emb0_hydra` with owned source, spec, setup, submission,

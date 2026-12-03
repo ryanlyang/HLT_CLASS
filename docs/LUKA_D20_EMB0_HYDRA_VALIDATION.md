@@ -2,6 +2,40 @@
 
 2026-12-03. [Active plan](plans/LUKA_D20_EMB0_HYDRA_PLAN.md).
 
+## Registration repair after first deployment
+
+Source `7d79e214` passed runtime imports and failed before campaign SPEC creation
+or any `sbatch`: the EMA RESULT receipt was correctly found in recovery storage,
+but its metric reference was incorrectly confined to that same root. The actual
+`Companion.finish` producer publishes the metric below the original science
+fit's `runs/{publisher_job}/fit/EMA05` directory. The first fixture put it under
+recovery storage and therefore missed the integration error.
+
+The corrected reader validates the original science, recovery, fit and RAW
+report bindings before reading the exact task/job/filename payload. It retains
+hash/size, symlink/traversal, readout, selection and validation-row checks. No
+workspace-wide allowlist or fallback anchor was introduced; scientific schemas,
+recipe and old artifacts remain unchanged. Producer-layout sources are pinned
+to `luka_d20_input_recovery/{ema,ema_training}.py` at
+`78fc576939ee0543ee3861e623b25933931f74ad` in the donor map.
+
+Evidence: the original focused subset passed5 tests; changing its fixture to
+the real payload layout reproduced the exact remote PermissionError. After
+the repair,22 targeted checks passed in19.18s, including the existing
+`Companion.finish` publisher with synthetic predictions and the EMB0 reader,
+all-six-anchor registration, read-only parent preservation, and18 negative
+path/hash/lineage cases. The complete EMB0 plus existing future-EMA suites
+passed66 tests in145.00s (50 EMB0,16 existing EMA), with no skips. Existing local
+CUDA/native-update/publication/continuation checks still pass. Python syntax
+and scoped diff whitespace checks pass.
+
+The failed launcher log/worktree is preserved. Relaunch requires a new pushed
+source commit and its fresh result/launcher root; no old campaign files or
+currently running Hydra jobs are changed. No remote acceptance, commit/push,
+new Slurm job, training or final-test inference is claimed by this repair.
+
+## Initial implementation evidence
+
 Before edits, original full-D20 and future-EMA focused suites passed91tests in
 157.43s. The implementation lives in a separate package and leaves original
 scientific and execution modules unchanged. Donor byte maps record exact original
