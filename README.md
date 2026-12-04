@@ -1,5 +1,11 @@
 # HLT Classification
 
+The [controlled600k D20 replay](docs/LUKA_D20_600K_REPLAY_RUNBOOK.md) runs26
+whole fits at the two original seeds10/11, with paired encoder reconstruction
+ON/OFF, exact execution repeats and targeted loss/schedule controls. It keeps
+the original600k split, B128 and coreLR3e-4, reuses the original teachers and
+preserves current campaigns. RAW and three companion readouts remain separate.
+
 The [D20 encoder-update diagnostic](docs/LUKA_D20_ENCODER_UPDATES_RUNBOOK.md)
 measures CE, embedding and reconstruction gradients and their actual AdamW
 update effects on copied current checkpoints. It reads only a small balanced

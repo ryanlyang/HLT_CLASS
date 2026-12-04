@@ -1,5 +1,27 @@
 # Legacy Donor-Source Map
 
+## 2026-12-04: Controlled two-seed26-fit600k D20 replay
+
+Primary inspection/adaptation commit:
+`6e7636ad52ef3a4276d330c3ab15c1175bdb136a`; historical scientific source:
+`dc5920f0ed95beeb288816276beb36c485332561`.
+New namespace:`src/hlt_classification/luka_d20_replay_hydra/`.
+Its contracts/model/kernel/readouts/training/artifacts/inputs/resources/
+diagnostics/transport adapt same-named original balanced-reconstruction files.
+Bounded process retry adapts `luka_d20_emb0_hydra/decode.py`; source/Slurm guards
+and wrappers adapt the encoder-update diagnostic. `donors.json` enumerates all
+adapted file/commit hashes,565 reusable dependency/config hashes and four test
+fixture identities. Eight scientific donor files remain byte-identical from
+the historical commit through the inspection commit. Original modules remain
+unchanged. New source contracts visibly distinguish interventions and repeats;
+legacy population/bank/normalizer identities are validated and retained.
+
+The new code adds encoder-VJP OFF with active decoder training, embedding/LR
+controls, explicit early/strong schedules and TRAIN-only within-cell target
+derangement. Native model/dropout/sampler seeds and original teacher bindings
+are preserved. No third seed, crossed teacher, Fresh_check runtime import,
+old-source mutation or final-test capability is introduced.
+
 ## 2026-12-03: Isolated D20 encoder-gradient and AdamW-update diagnostic
 
 Primary inspection/adaptation commit: `507a96ac4c2a19a8b4196e2c9d6420ecc994a681`.

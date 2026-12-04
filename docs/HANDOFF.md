@@ -1,5 +1,41 @@
 # Current Handoff
 
+## 2026-12-04: Controlled600k D20 replay and mechanism campaign
+
+User selected26 fits using only original seeds10/11 and their own saved U100
+EMA05 banks; no teacher crossing or third seed. Implemented13 runs per seed:
+original encoder ON/OFF and exact repeats; embedding0 and2.5 ON/OFF; lowerLR
+ON/OFF; early encoder ramp; stronger encoder-only coefficient; within-class/pT
+TRAIN-target derangement. Core restores600k/150k,600?2600GeV,B128,peakLR3e-4,
+20epochs and original native graph. Only the LR1 block uses peak1e-4. RAW is
+this new study's primary; RAW_BN/EMA05/EMA10 remain separate and old primary
+semantics are unchanged.
+
+Owned CLI/source/spec/submission/worker/report, newv1 plan/contract and runbook
+are present. CPU preparation builds a small real acceptance set. A bounded
+four-GPU acceptance job checks original/independent loss parity, delayed ON/OFF
+RNG equality, partial64/readouts/full support and measured resources, before
+CPU release queues26 independent whole-fit jobs. No five-epoch segments or
+serial sibling edges. Actual GPU checks precede full input building in each
+fit. Original starts/banks/population/specs/source and running jobs are read-only.
+
+First-update/epoch parameter, optimizer, averaging and RNG hashes diagnose
+repeat divergence. Full states at3/7/9/20 remain for original ON/OFF and repeats;
+other outputs stay compact. Initialized inventory requires17GiB plus2GiB spare
+initially, with no automatic HOME rechecks or persistent particle caches.
+Final local suite45 tests passed in107.98s; original baseline/regression21
+tests passed unchanged (final regression24.27s). Release/accounting coverage
+also passed a separate focused check. CUDA
+installed-Weaver parity, full-graph mechanism checks, actual old teacher-bank
+producer layout, spawned ROOT/normalizer byte parity and resume/report checks
+passed locally. Full evidence is in the replay validation document.
+
+No commit/push, remote submission or final-test access was performed. Next:
+review the isolated patch, commit/push, and use the runbook's Hydra launcher;
+real four-Pascal acceptance and actual source/data availability remain remote
+checks before scientific release. Two seeds/repeats do not establish broad
+robustness; teacher realization remains bundled with each original seed.
+
 ## 2026-12-03: Isolated D20 encoder-gradient and AdamW-update probe
 
 Implemented a separate TRAIN-only diagnostic for copied full states of current

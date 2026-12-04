@@ -1,5 +1,10 @@
 # Scientific Implementation Plans
 
+The [controlled600k D20 replay plan](LUKA_D20_600K_REPLAY_PLAN.md) defines26
+whole fits at the original two seeds, same-seed teachers, encoder ON/OFF,
+execution repeats, embedding/LR controls and targeted schedule/alignment tests.
+It restores the original600k/B128/coreLR3e-4 recipe and preserves active jobs.
+
 The [D20 encoder-update diagnostic](LUKA_D20_ENCODER_UPDATES_HYDRA_PLAN.md)
 is an isolated TRAIN-only observation of current full checkpoints, with saved
 optimizer/RNG counterfactual steps and one short four-GTX1080Ti probe job.
