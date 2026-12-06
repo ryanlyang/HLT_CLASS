@@ -6,7 +6,9 @@ A subsequent completion audit added authenticated22-cell existing-reference
 reporting, the complete per-seed strength grid, absolute projection/zero
 diagnostics, explicit optimizer/average/draw preservation in acceptance,
 planned adaptive/LR-first submission order and a permanently dry-run science-plan
-command.100 focused tests passed across the audit checks; the26 training
+command. All100 tests passed together in338.16s from a clean checkout of pushed
+audit commit aad73dac5a965c6bbdc0c76901c8cb4b48bd586d; its source guard authenticated
+668 files. The26 training
 equations and existing campaigns are unchanged. The required real Hydra
 acceptance and measured Slurm admission are still pending authenticated access.
 

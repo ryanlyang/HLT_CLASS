@@ -74,7 +74,7 @@ cluster gate are deliberately distinguished:
 | Common10--20 window, late16--20, R50/R30 counts and uncertainty | reporting.py/uncertainty.py, partial-prefix and saved-prediction tests | Local passed |
 | Independent whole-fit DAG, priority ordering and no science submission | campaign.py, bound dependency/journal tests, science-plan parser/gate tests | Local passed; actual Slurm admission pending |
 | HLT inference only; final test sealed | native-only export/reload and adversarial ROOT-role tests | Local passed; runtime guards mandatory |
-| Source lineage and preservation of old campaigns | clean pushed-source verification,29 donor hashes, parent-source validation and read-only state tests | Prior pushed snapshot verified; audit update receives its own commit |
+| Source lineage and preservation of old campaigns | clean pushed-source verification,29 donor hashes, parent-source validation and read-only state tests | Clean pushed audit commit verified:668 required files |
 | Persistent output allowance | actual initialized serializer inventory above; registration-only check | Measured locally; user-reported free space needs more headroom |
 | Actual four-GTX1080Ti parity/miniatures and measured job requests | mandatory acceptance.json with13 profiles, successful accounting and science-plan dry runs | **Pending authenticated Hydra execution** |
 
@@ -89,7 +89,13 @@ It changes neither the26 training equations nor the old campaigns.
 
 ## Focused results
 
-The subsequent requirement audit passed100 focused tests with no skips:
+The final complete suite passed **100 tests in338.16s, no skips**, from a clean
+isolated checkout of pushed audit commit
+aad73dac5a965c6bbdc0c76901c8cb4b48bd586d. Its deployment source guard passed,
+authenticating668 required files. Only the subsequent documentation record
+changes; training/source/test code remains this tested snapshot.
+
+The preceding requirement-audit batches also passed100 focused tests:
 96 in338.01s, then the four final science-plan/accounting/rejection checks in7.09s.
 It adds full existing-reference reporting, planned queue order, absolute
 projection/zero diagnostics, an installed-Weaver six-versus-four-readout
