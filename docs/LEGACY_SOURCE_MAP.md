@@ -1,5 +1,27 @@
 # Legacy Donor-Source Map
 
+## 2026-12-06: D20 600k strength/timing follow-up
+
+Inspection/adaptation commit: c488944490fbd169e2d8b000745553e9655f0e8a.
+New namespace: src/hlt_classification/luka_d20_followup_hydra/.
+The original replay donates these 25 modules, each individually bound to its
+donor commit and Git-blob SHA256 in the new donors.json:
+__init__.py, admission.py, artifacts.py, banks.py, campaign.py, contracts.py,
+decode.py, diagnostics.py, identity.py, inputs.py, kernel.py, model.py,
+normalization.py, population.py, probe.py, readouts.py, reporting.py, resources.py,
+setup.py, source.py, storage.py, targets.py, training.py, transport.py, worker.py.
+Donor paths all start with src/hlt_classification/luka_d20_replay_hydra/.
+
+Four wrappers at that same commit are adapted under follow-up names:
+scripts/luka_d20_replay_hydra.py, scripts/launch_luka_d20_replay_hydra.sh,
+sbatch/run_luka_d20_replay_hydra.sh and sbatch/luka_d20_replay_hydra_common.sh.
+New optimization.py, parents.py, mix_inputs.py, mixing.py and uncertainty.py
+implement the new plan rather than changing scientific donors. The reusable
+628-file committed runtime import closure is pinned separately in donors.json
+with runtime_commit. Shared dependency source bytes remain unchanged.
+New contracts use LUKA_D20_600K_FOLLOWUP_HYDRA kinds/v1; no old schema is reused
+to conceal changed semantics. No Fresh_check runtime import is introduced.
+
 ## 2026-12-04: Controlled two-seed26-fit600k D20 replay
 
 Primary inspection/adaptation commit:

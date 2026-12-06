@@ -1,5 +1,17 @@
 # Scientific Implementation Plans
 
+The [600k D20 strength/timing/normalization plan](LUKA_D20_600K_STRENGTH_TIMING_NORMALIZATION_PROPOSAL.md)
+describes four additional weight-sweep fits and ten timing fits at the
+original seeds10/11, twelve solution-oriented fits, two checkpoint-mixing
+evaluation jobs and delayed EMA companions within the new fits. Adaptive
+gradient strength, paired encoder LR, projection and decoder catch-up target
+robust RAW gains; 65% recovery remains a research target. Further normalization
+jobs remain TBD. Its saved-metadata audit
+shows that RAW_BN preserves the seed-10 reconstruction gain and dip; this is
+an evidence record. Its isolated implementation and technical acceptance path
+are documented in the [follow-up runbook](../LUKA_D20_600K_FOLLOWUP_RUNBOOK.md);
+no scientific fits were submitted during implementation.
+
 The [controlled600k D20 replay plan](LUKA_D20_600K_REPLAY_PLAN.md) defines26
 whole fits at the original two seeds, same-seed teachers, encoder ON/OFF,
 execution repeats, embedding/LR controls and targeted schedule/alignment tests.

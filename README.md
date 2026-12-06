@@ -1,5 +1,12 @@
 # HLT Classification
 
+The [600k D20 strength/timing follow-up](docs/LUKA_D20_600K_FOLLOWUP_RUNBOOK.md)
+implements 26 whole-fit jobs at seeds10/11, two checkpoint-mixture evaluations,
+adaptive gradient controls and delayed EMA companions. It preserves the original
+600k/B128/LR3e-4 experiment and existing campaigns. Technical four-GPU acceptance
+and exact pushed-source guards precede scientific release; no science was
+submitted during implementation.
+
 The [controlled600k D20 replay](docs/LUKA_D20_600K_REPLAY_RUNBOOK.md) runs26
 whole fits at the two original seeds10/11, with paired encoder reconstruction
 ON/OFF, exact execution repeats and targeted loss/schedule controls. It keeps

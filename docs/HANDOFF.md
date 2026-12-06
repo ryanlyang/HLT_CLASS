@@ -1,5 +1,36 @@
 # Current Handoff
 
+## 2026-12-06: Isolated D20 600k follow-up implementation
+
+The [strength/timing/normalization plan](plans/LUKA_D20_600K_STRENGTH_TIMING_NORMALIZATION_PROPOSAL.md)
+now has an isolated implementation in luka_d20_followup_hydra, new CLI/launcher
+and absolute sbatch helpers, a [v1 contract](contracts/LUKA_D20_600K_FOLLOWUP.md),
+[runbook](LUKA_D20_600K_FOLLOWUP_RUNBOOK.md) and
+[validation record](LUKA_D20_600K_FOLLOWUP_VALIDATION.md).
+It registers 26 uninterrupted fits, two mixing evaluations and delayed EMA05/10
+companions. No scientific source, job or artifact from an existing campaign is
+changed. New controllers adapt ratio magnitude, projection, encoder LR or decoder
+catch-up exactly as declared; they do not promise 65% recovery.
+
+91 new focused tests passed across the final checks; detailed counts and
+timings are in the validation record. Authentic installed-Weaver tests run
+locally on one GPU; four-rank CPU/Gloo tests are distinct from real Hydra
+acceptance. The release gate requires actual four-GTX1080Ti miniatures, measured
+timings/memory and successful accounting. No science jobs submitted; remote SSH
+is unavailable without the user's authenticated terminal.
+
+The supplied Hydra snapshot has seed10 parent milestones ready and seed11
+parents pending. The new mixing helpers wait only on current authenticated
+parent IDs. Storage inventory is 16GiB outputs plus 2GiB initial spare; HOME
+had about19GiB free, falling to18GiB/83GiB used. The partition query reports
+MaxTime=UNLIMITED; actual Slurm dry runs still enforce QoS/account limits.
+**Remind the user to reclaim
+more headroom before launch.** No periodic HOME checks were added.
+
+Donor: 29 recorded original replay paths at c488944490fbd169e2d8b000745553e9655f0e8a;
+628 committed runtime dependencies pinned separately. No Fresh_check import,
+new teachers, third seed, final-test inference or cancellations.
+
 ## 2026-12-04: Controlled600k D20 replay and mechanism campaign
 
 User selected26 fits using only original seeds10/11 and their own saved U100
