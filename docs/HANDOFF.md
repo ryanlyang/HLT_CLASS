@@ -12,8 +12,10 @@ companions. No scientific source, job or artifact from an existing campaign is
 changed. New controllers adapt ratio magnitude, projection, encoder LR or decoder
 catch-up exactly as declared; they do not promise 65% recovery.
 
-91 new focused tests passed across the final checks; detailed counts and
-timings are in the validation record. Authentic installed-Weaver tests run
+Code commit3cb59ff4171898243b09dda3a030458d2e13f891 is pushed. All91 new
+tests passed together from its clean isolated checkout in413.30s; the exact
+pushed-source guard authenticated668 files. Details are in the validation record.
+Authentic installed-Weaver tests run
 locally on one GPU; four-rank CPU/Gloo tests are distinct from real Hydra
 acceptance. The release gate requires actual four-GTX1080Ti miniatures, measured
 timings/memory and successful accounting. No science jobs submitted; remote SSH

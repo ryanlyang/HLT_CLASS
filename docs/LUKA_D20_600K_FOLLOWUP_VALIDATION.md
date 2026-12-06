@@ -57,7 +57,12 @@ Tigris is not targeted or used. Earlier test layers do not imply remote acceptan
 
 ## Focused results
 
-91 new focused tests passed across the final checks, with no skips:
+Final consolidated verification of the exact pushed code commit
+3cb59ff4171898243b09dda3a030458d2e13f891, from a clean isolated checkout:
+**91 passed in413.30s, no skips**. The deployment source guard also passed,
+authenticating668 required files against that clean pushed snapshot.
+
+The earlier focused batches also passed:
 
 - Main suite at that point: 82 passed in358.98s. This includes all13 independent
   installed-Weaver/CUDA method checks, four-rank Gloo, genuine spawned ROOT
