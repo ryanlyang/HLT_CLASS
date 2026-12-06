@@ -61,6 +61,8 @@ def validate(spec,value):
             raise ValueError('Missing method parity or original-control evidence: '+task)
         m=p['miniature']
         if (not m['discarded'] or not m['native_reload'] or not m['gradient_counterfactual_checked']
+                or m.get('optimizer_averages_unchanged_by_evaluation') is not True
+                or m.get('sampler_order_unchanged') is not True
                 or m['positions']!=[2.,8.,9.,10.] or m['partial_global_batch']!=64 or len(m['epochs'])!=4
                 or any(set(row)!=c.expected_readouts(int(position)) for row,position in zip(m['epochs'],m['positions']))):
             raise ValueError('Incomplete production-worker miniature')

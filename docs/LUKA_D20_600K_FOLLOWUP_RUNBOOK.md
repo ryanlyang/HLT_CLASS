@@ -60,6 +60,16 @@ never stale/purged historical IDs.
 
 ## Release after acceptance
 
+To finish queue-readiness validation without submitting science, first inspect
+the actual measured graph through Slurm:
+
+    "$ENV_DIR/bin/python" -I -u -B "$CLI" science-plan --spec "$ROOT/campaign_spec.json"
+
+This command requires successful real acceptance and accounting, then executes
+only sbatch --test-only for all31 prospective fit/helper/evaluation/report jobs.
+It accepts no --execute option and creates no submission intents or live jobs.
+Use this path when validating implementation under a no-science-submission rule.
+
 Load the same ROOT/environment, then:
 
     "$ENV_DIR/bin/python" -I -u -B "$CLI" release-only --spec "$ROOT/campaign_spec.json"
@@ -85,18 +95,23 @@ With the matching environment loaded:
 
     for READOUT in RAW RAW_BN EMA05 EMA10 EMA05_START9 EMA10_START9; do
       "$ENV_DIR/bin/python" -I -u -B "$CLI" results --spec "$ROOT/campaign_spec.json" \
-        --readout "$READOUT" --rejections
+        --readout "$READOUT" --rejections --references
     done
     "$ENV_DIR/bin/python" -I -u -B "$CLI" results --spec "$ROOT/campaign_spec.json" \
       --readout EMA05_START9 --common-window --rejections
     "$ENV_DIR/bin/python" -I -u -B "$CLI" curves --spec "$ROOT/campaign_spec.json" \
-      --task BAL30_s10 --readout RAW
+      --task BAL30_s10 --readout RAW --rejections
     "$ENV_DIR/bin/python" -I -u -B "$CLI" progress --spec "$ROOT/campaign_spec.json"
     "$ENV_DIR/bin/python" -I -u -B "$CLI" mix-results --spec "$ROOT/campaign_spec.json"
 
 Progress uses logged batches; 100% training still needs validation/publication.
 Delayed epoch9 is initialization only. Historical delayed-EMA recovery is
 unavailable. Completed OFF deltas require both full fits; missing rows stay visible.
+The reference section includes the old0/0.3/1.0 strength arms and timing,
+embedding and LR controls, distinguished from the26 new fits. References are
+authenticated metadata reads, not additional jobs. Pending references leave
+the consolidated report provisional; retry the terminal report when they finish.
+Same-epoch curves show both the matched OFF and original B5_ON references.
 
 Optional saved-prediction uncertainty after both required fits complete:
 

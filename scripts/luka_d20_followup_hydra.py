@@ -7,7 +7,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='mode',required=True)
     a=sub.add_parser('create');a.add_argument('--root',required=True);a.add_argument('--commit',required=True)
     a.add_argument('--available-gib',required=True,type=int)
-    for mode in ('queue','retry','run','rank','results','curves','mix-results','progress','uncertainty','release-only'):
+    for mode in ('queue','retry','run','rank','results','curves','mix-results','progress','uncertainty','science-plan','release-only'):
         a=sub.add_parser(mode);a.add_argument('--spec',required=True)
         if mode in ('queue','retry','release-only'):
             a.add_argument('--execute',action='store_true');a.add_argument('--authorize')
@@ -16,7 +16,8 @@ def main():
         if mode=='rank':a.add_argument('--node');a.add_argument('--startup-only',action='store_true')
         if mode in ('results','curves','uncertainty'):
             a.add_argument('--readout',default='RAW',choices=('RAW','RAW_BN','EMA05','EMA10','EMA05_START9','EMA10_START9'))
-        if mode=='results':a.add_argument('--rejections',action='store_true');a.add_argument('--common-window',action='store_true')
+        if mode in ('results','curves'):a.add_argument('--rejections',action='store_true')
+        if mode=='results':a.add_argument('--common-window',action='store_true');a.add_argument('--references',action='store_true')
     args=p.parse_args();project=Path(__file__).resolve().parents[1];sys.path.insert(0,str(project/'src'))
     from hlt_classification.luka_d20_followup_hydra import campaign,kernel,contracts as c,diagnostics
     metadata=args.mode in ('results','curves','mix-results','progress','uncertainty')
@@ -36,10 +37,11 @@ def main():
             value=campaign.submit(spec,('release',),execute=args.execute,authorization=args.authorize)
         elif args.mode=='retry':
             value=campaign.submit(spec,(args.task,),execute=args.execute,authorization=args.authorize,retry=True)
+        elif args.mode=='science-plan':value=campaign.science_plan(spec)
         elif metadata:
             from hlt_classification.luka_d20_followup_hydra import reporting
-            if args.mode=='results':reporting.table(spec,args.readout,rejections=args.rejections,common=args.common_window)
-            elif args.mode=='curves':reporting.curves(spec,args.task,args.readout)
+            if args.mode=='results':reporting.table(spec,args.readout,rejections=args.rejections,common=args.common_window,references=args.references)
+            elif args.mode=='curves':reporting.curves(spec,args.task,args.readout,rejections=args.rejections)
             elif args.mode=='mix-results':reporting.mixing_table(spec)
             elif args.mode=='uncertainty':
                 from hlt_classification.luka_d20_followup_hydra import uncertainty

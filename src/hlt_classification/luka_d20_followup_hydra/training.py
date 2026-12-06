@@ -20,7 +20,8 @@ def collect_statistics(totals, values, examples):
     for key in ('effective_coefficient','nominal_coefficient','extra_decoder_steps',
                 'encoder_lr_multiplier','base_norm','reconstruction_norm',
                 'base_reconstruction_cosine','injected_to_base_norm','projected','removed_fraction',
-                'ceiling_hit','instantaneous_guard_hit'):
+                'ceiling_hit','instantaneous_guard_hit','removed_norm','projected_reconstruction_norm',
+                'base_zero','reconstruction_zero'):
         value=values.get(key)
         if value is None:continue
         value=float(value)

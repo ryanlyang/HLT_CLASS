@@ -55,7 +55,47 @@ technical-only acceptance through new production workers; successful real
 acceptance/accounting are mandatory before scientific release.
 Tigris is not targeted or used. Earlier test layers do not imply remote acceptance.
 
+## Requirement-by-requirement completion audit
+
+The scientific plan remains authoritative. Local evidence and the remaining
+cluster gate are deliberately distinguished:
+
+| Requirement | Authoritative implementation/evidence | State |
+| --- | --- | --- |
+| 26 fits, seeds10/11, original600k/B128/LR3e-4,20epochs | contracts.py matrix, schedule-boundary and independent full-graph tests | Local passed; full-data reuse validated by preparation before release |
+| Strength/timing schedules, decoder0.3 independent of encoder | contracts.weights, kernel.update; four positions for every method | Local CPU and installed-Weaver GPU passed |
+| Global ratio controller/projection and zero norms | optimization.transform, uneven four-rank tests, independent gradient/AdamW comparisons | Local passed |
+| Encoder-only LR ownership and decoder catch-up | optimization.build, native/decoder moment-count and full-graph tests | Local passed |
+| Six readouts and delayed initialization/selection | readouts.py; installed-Weaver six-versus-four-stream weight/optimizer/RNG/draw test | Local passed; real four-GPU miniature enforces preservation too |
+| Authentic normalization, canonical starts and same-seed teacher banks | setup.py, frozen hashes, original producer/reuse baseline tests and new preparation guards | Implemented; actual Hydra dependency authentication pending |
+| Full-state continuation and compact retention | artifacts.py/training.py, interruption around7/9/10 and20-epoch exports | Local passed |
+| Two checkpoint-mixing evaluation jobs | parents/mix_inputs/mixing, retained-state production roundtrip, exact HLT-only ROOT audit | Local passed; seed11 milestones late-bound |
+| Complete strength grid and existing timing/embedding/LR references | authenticated22 first-execution references, strength grid and negative/censored rejection tests | Local passed; missing old fits remain explicit |
+| Common10--20 window, late16--20, R50/R30 counts and uncertainty | reporting.py/uncertainty.py, partial-prefix and saved-prediction tests | Local passed |
+| Independent whole-fit DAG, priority ordering and no science submission | campaign.py, bound dependency/journal tests, science-plan parser/gate tests | Local passed; actual Slurm admission pending |
+| HLT inference only; final test sealed | native-only export/reload and adversarial ROOT-role tests | Local passed; runtime guards mandatory |
+| Source lineage and preservation of old campaigns | clean pushed-source verification,29 donor hashes, parent-source validation and read-only state tests | Prior pushed snapshot verified; audit update receives its own commit |
+| Persistent output allowance | actual initialized serializer inventory above; registration-only check | Measured locally; user-reported free space needs more headroom |
+| Actual four-GTX1080Ti parity/miniatures and measured job requests | mandatory acceptance.json with13 profiles, successful accounting and science-plan dry runs | **Pending authenticated Hydra execution** |
+
+No failed/unfinished reference is converted into an empty successful row, and
+no poor finite scientific metric is a release criterion. The optional third
+seed and remaining normalization menu remain outside the implementation.
+
+The audit update adds complete reference reporting, absolute projection/zero
+diagnostics, explicit optimizer/average/draw preservation in the miniature,
+planned submission ordering, and a permanently dry-run science-plan command.
+It changes neither the26 training equations nor the old campaigns.
+
 ## Focused results
+
+The subsequent requirement audit passed100 focused tests with no skips:
+96 in338.01s, then the four final science-plan/accounting/rejection checks in7.09s.
+It adds full existing-reference reporting, planned queue order, absolute
+projection/zero diagnostics, an installed-Weaver six-versus-four-readout
+trajectory comparison and explicit four-GPU evaluation-preservation assertions.
+The measured science-plan command is permanently dry-run, even after acceptance.
+No remote execution or science submission is implied by these local results.
 
 Final consolidated verification of the exact pushed code commit
 3cb59ff4171898243b09dda3a030458d2e13f891, from a clean isolated checkout:

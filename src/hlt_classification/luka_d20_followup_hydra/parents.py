@@ -21,6 +21,12 @@ def specification(spec=None):
             or value['normalization']['content_hash']!=c.NORMALIZATION_HASH
             or Path(value['parent_spec']['path'])!=Path(c.PARENT)/'campaign_spec.json'):
         raise ValueError('Wrong original 26-fit replay parent')
+    source=value['source'];replay.validate(source,'SOURCE')
+    pins=load_json(Path(__file__).with_name('donors.json'))
+    if (source['commit']!=c.REPLAY_COMMIT or source.get('clean_tracked_worktree') is not True
+            or source.get('pushed_origin_main') is not True
+            or any(source['files'].get(path)!=record['sha256'] for path,record in pins['adapted_files'].items())):
+        raise ValueError('Replay producer source does not match pinned donor bytes')
     return value
 
 
@@ -32,9 +38,17 @@ def parent_task(seed,switch):
 def history(spec,task):
     from hlt_classification.luka_d20_replay_hydra.reporting import rows
     rp=specification(spec)
-    if task not in [parent_task(s,w) for s in c.SEEDS for w in ('ON','OFF')]:
-        raise PermissionError('Only the original exact B5 pair is a follow-up control')
-    return rows(rp,task)
+    if task not in c.reference_tasks():
+        raise PermissionError('Unregistered original replay comparison')
+    records=rows(rp,task)
+    if records:
+        values,commits=ra.history(rp,task,records[0]['parents'])
+        if records!=commits:raise ValueError('Reference epochs differ from accepted producer history')
+    if (Path(rp['root'])/'fits'/task/'result.json').is_file():
+        fit=ra.completed(rp,task,payloads=False)
+        if [r['row'] for r in records]!=fit['report']['history']:
+            raise ValueError('Completed replay reference history differs')
+    return records
 
 
 def completed(spec,task):

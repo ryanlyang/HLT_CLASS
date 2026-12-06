@@ -104,13 +104,16 @@ def transform(base, reconstruction, task, position, state, examples):
                     for b,r in zip(base,reconstruction,strict=True)]
         projected = True
         removed = abs(factor)*bn/(rn+1e-12)
+    adjusted_norm=norm(adjusted) if projected else rn
     result = [None if b is None and r is None else
               (torch.zeros_like(r) if b is None else b) + alpha*(torch.zeros_like(b) if r is None else r)
               for b,r in zip(base,adjusted,strict=True)]
     return result, dict(effective_coefficient=alpha, nominal_coefficient=c.weights(task,position)[0],
         base_norm=bn, reconstruction_norm=rn, base_reconstruction_cosine=cosine(base,reconstruction),
-        injected_to_base_norm=None if bn == 0 else alpha*norm(adjusted)/bn,
-        projected=projected, removed_fraction=removed, ramp=f, coefficient_ceiling=f,
+        injected_to_base_norm=None if bn == 0 else alpha*adjusted_norm/bn,
+        projected=projected, removed_fraction=removed, removed_norm=abs(product)/bn if projected else 0.,
+        projected_reconstruction_norm=adjusted_norm,base_zero=bn==0,reconstruction_zero=rn==0,
+        ramp=f, coefficient_ceiling=f,
         ceiling_hit=f>0 and alpha>0 and math.isclose(alpha,f,rel_tol=1e-9),
         instantaneous_guard_hit=bn>0 and rn>0 and alpha>0 and math.isclose(alpha,x['ratio']*f*bn/(rn+1e-12),rel_tol=1e-9),
         controller_state=deepcopy(state))

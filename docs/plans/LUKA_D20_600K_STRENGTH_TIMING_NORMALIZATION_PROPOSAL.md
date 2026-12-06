@@ -456,8 +456,10 @@ At the observed roughly 19 hours per completed original replay fit, twenty-six
 similar jobs would be about 494 allocation-hours or 1,976 GPU-hours before queue
 waits, extra delayed-EMA/gradient-transform/decoder-update overhead and the two
 evaluation jobs. This is a planning extrapolation, not a measured
-resource admission for the new schedules. Production qualification, output
-inventory and exact source/contract registration remain future implementation.
+resource admission for the new schedules. Source/contracts and an initialized
+serialization inventory are now implemented. The required real four-GPU
+qualification and measured per-method resource admission remain pending;
+local tests do not substitute for that cluster execution.
 
 Report:
 

@@ -81,6 +81,10 @@ TRAIN probes at epochs 1,4,8,10,16,20 record per-group component norms/cosines
 and discarded AdamW counterfactuals from copied current moments. Scalar losses
 are not norms. Record coefficients, guard/ceiling frequency, projection,
 removed fraction, decoder steps and encoder LR.
+Record the absolute removed norm and zero-base/zero-reconstruction frequencies
+alongside normalized quantities. Four-GPU miniatures also hash optimizer,
+controller, averages and calibration membership around evaluation, and verify
+unchanged sampler draws.
 
 Publish state before hashed epoch commit. Restart validates model, moments,
 controller/counters, four averages, rank RNG, history and selected states against
@@ -108,6 +112,18 @@ Exact clean pushed source, frozen runtime Git blobs and immutable SPEC bind
 workers. Durable plan/intent/response/accepted-ID journals precede publication.
 Uncertain submission blocks blind retries. Explicit retry permits one terminal
 owned task, preserving active/completed fits. No requeue or sibling chains.
+Submit BAL10/BAL30 and the matched ELR33 pair first at both seeds, followed by
+projection/catch-up and the strength/timing cells. This submission order leaves
+Slurm's scheduling authority intact.
+
+Reports authenticate the existing replay's source against all 29 pinned donor
+files, its accepted epoch jobs and completed reports. Include all22 first-run
+reference cells, excluding execution repeats, without scheduling extra fits.
+The five-strength grid per seed is 0/0.03/0.1/0.3/1.0 using B5_OFF, W003,
+W010, B5_ON and STRONG_ON. Keep EARLY, SHUFFLE, LR1 and embedding controls
+as explicit existing comparisons. Missing references keep the consolidated
+report provisional. Same-epoch curves include original ON and matched OFF;
+paired/common-window comparisons of partial fits use only their shared prefix.
 
 Production release requires discarded actual four-GPU acceptance: installed-Weaver
 parity, 13 methods at positions2/8/10/16, original pre-injection control/RNG,
@@ -115,6 +131,8 @@ global128/partial64, six readouts/native reload, cloned AdamW probes, largest
 TRAIN HLT/offline supports, mixing miniature, PSS/GPU memory and phase timings.
 Full prospective Slurm dry run precedes submission; successful acceptance
 accounting is mandatory before science. Technical-only acceptance is available.
+After acceptance, science-plan performs the full measured Slurm dry run without
+any live submission and accepts no execution flag.
 
 Requests use measured conservative whole-fit times rounded up plus an hour,
 within a seven-day ceiling and actual Hydra limits; no 48-hour segments.

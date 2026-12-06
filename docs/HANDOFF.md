@@ -2,6 +2,14 @@
 
 ## 2026-12-06: Isolated D20 600k follow-up implementation
 
+A subsequent completion audit added authenticated22-cell existing-reference
+reporting, the complete per-seed strength grid, absolute projection/zero
+diagnostics, explicit optimizer/average/draw preservation in acceptance,
+planned adaptive/LR-first submission order and a permanently dry-run science-plan
+command.100 focused tests passed across the audit checks; the26 training
+equations and existing campaigns are unchanged. The required real Hydra
+acceptance and measured Slurm admission are still pending authenticated access.
+
 The [strength/timing/normalization plan](plans/LUKA_D20_600K_STRENGTH_TIMING_NORMALIZATION_PROPOSAL.md)
 now has an isolated implementation in luka_d20_followup_hydra, new CLI/launcher
 and absolute sbatch helpers, a [v1 contract](contracts/LUKA_D20_600K_FOLLOWUP.md),

@@ -24,6 +24,8 @@ CLASS_NAMES = original.CLASS_NAMES
 CELLS = ('W003', 'W010', 'STOP9', 'FADE9_15', 'DELAY6', 'DELAY9', 'SLOW12',
          'BAL10', 'BAL30', 'ELR33_ON', 'ELR33_OFF', 'BAL30_PROJ', 'CATCH2')
 FITS = tuple(f'{name}_s{seed}' for seed in SEEDS for name in CELLS)
+REFERENCE_CELLS = ('B5_OFF','B5_ON','STRONG_ON','EARLY_ON','SHUFFLE_ON',
+                   'LR1_ON','LR1_OFF','E0_ON','E0_OFF','E25_ON','E25_OFF')
 MIX_TASKS = tuple(f'MIX_s{seed}' for seed in SEEDS)
 MIX_PREPARE_TASKS = tuple(f'MIX_PREPARE_s{seed}' for seed in SEEDS)
 MIX_EPOCHS, MIX_PAIRS = (3, 7, 9), ((3, 7), (7, 9))
@@ -120,6 +122,18 @@ def mix_seed(task):
     if match is None:
         raise ValueError('Unregistered checkpoint-mixing task')
     return int(match[1])
+
+
+def reference_tasks():
+    """Existing first executions only; repeats never count as extra seeds."""
+    return tuple(f'{name}_s{seed}_r1' for seed in SEEDS for name in REFERENCE_CELLS)
+
+
+def queue_order():
+    """Submit the planned adaptive/LR comparisons first; Slurm retains scheduling authority."""
+    priority=('BAL10','BAL30','ELR33_ON','ELR33_OFF','BAL30_PROJ','CATCH2')
+    cells=(*priority,*(name for name in CELLS if name not in priority))
+    return tuple(f'{name}_s{seed}' for name in cells for seed in SEEDS)
 
 
 def recipe():

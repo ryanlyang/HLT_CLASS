@@ -301,6 +301,7 @@ def test_acceptance_requires_each_mechanism_not_a_scientific_score(tmp_path):
                        for p in admission.POSITIONS],
         early_control=[dict(comparison=dict(passed=True),rng_equal=True)]*4,
         miniature=dict(discarded=True,native_reload=True,gradient_counterfactual_checked=True,partial_global_batch=64,
+            optimizer_averages_unchanged_by_evaluation=True,sampler_order_unchanged=True,
             positions=[2.,8.,9.,10.],epochs=[{n:dict(macro_ovr_auc=.1) for n in c.expected_readouts(ep)} for ep in (2,8,9,10)]),
         train_step_seconds=.1,probe_seconds=10.,conservative_seconds=admission.envelope(spec['parent_measured'],.1,10.),
         memory=dict(host_peak_bytes=1000),gpu_peak_bytes=100,gpu_total_bytes=1000,technical_only=True)
@@ -458,6 +459,7 @@ def test_production_startup_miniature_exercises_partial_batch_and_six_streams(tm
                              Context(0,1,torch.device('cpu')))
     assert proof['positions']==[2.,8.,9.,10.] and proof['partial_global_batch']==64
     assert proof['discarded'] and proof['gradient_counterfactual_checked'] and proof['native_reload']
+    assert proof['optimizer_averages_unchanged_by_evaluation'] and proof['sampler_order_unchanged']
     assert set(proof['epochs'][-1])==set(c.READOUTS)
 
 
@@ -513,3 +515,179 @@ def test_real_weaver_pre_injection_matches_pinned_original_control_and_rng(task,
     proof=admission.early_control(dict(maximum=4),task,tr,tg,{10:emb},Context(0,1,torch.device('cuda')))
     assert proof[0]['comparison']['passed'] and proof[0]['rng_equal']
     torch.cuda.empty_cache()
+
+
+def test_registered_existing_references_complete_strength_grid_without_new_fits(tmp_path,monkeypatch,capsys):
+    from hlt_classification.luka_d20_followup_hydra import reporting,parents
+    from hlt_classification.luka_d20_replay_hydra import contracts as replay
+    from hlt_classification.luka_sixclass_balanced_oscar.reporting import summary
+    assert len(c.reference_tasks())==22 and set(c.reference_tasks())<=set(replay.FITS)
+    assert set(c.queue_order())==set(c.FITS) and len(c.queue_order())==26
+    assert c.queue_order()[:8]==('BAL10_s10','BAL10_s11','BAL30_s10','BAL30_s11',
+        'ELR33_ON_s10','ELR33_ON_s11','ELR33_OFF_s10','ELR33_OFF_s11')
+    assert not set(c.reference_tasks())&set(c.FITS) and not any(t.endswith('_r2') for t in c.reference_tasks())
+    labels=np.arange(12)%6;uniform=np.full((12,6),1/6)
+    good=.5*uniform+.5*np.eye(6)[labels];lo,hi=summary(labels,uniform),summary(labels,good)
+    historical={f'{arm}_s{seed}':dict(metrics={name:dict(value=dict(measurements=hi if arm=='OFFLINE' else lo))
+        for name in c.BASE_READOUTS}) for seed in c.SEEDS for arm in ('M0HLT','OFFLINE')}
+    spec=c.artifact('SPEC',root=str(tmp_path/'new'),historical=historical)
+    monkeypatch.setattr(c,'REPLAY_PARENT',str(tmp_path/'references'))
+    def records(metric,task):
+        return [dict(content_hash=str(ep)*64,row=dict(epoch=ep,update=ep*4688,
+            readouts={n:deepcopy(metric) for n in ('RAW','RAW_BN')},
+            encoder_statistics=dict(effective_coefficient=dict(mean=.01)),
+            losses=dict(ce=1.,embedding=.1,encoder_reconstruction=.02))) for ep in (1,2)]
+    def old_history(spec,task):
+        if task in ('B5_OFF_s10_r1','B5_ON_s10_r1','STRONG_ON_s10_r1'):
+            return records(lo['summary'] if task.startswith('B5_OFF') else hi['summary'],task)
+        return []
+    monkeypatch.setattr(parents,'history',old_history)
+    monkeypatch.setattr(reporting,'rows',lambda spec,task:records(hi['summary'],task) if task=='W003_s10' else [])
+    value=reporting.table(spec,'RAW',references=True,rejections=True)
+    reporting.curves(spec,'W003_s10','RAW',rejections=True)
+    assert len(value['reference_models'])==22 and value['scientific_fits']==26
+    sweep=value['strength_sweep']['10']
+    assert [r['weight'] for r in sweep]==[0.,.03,.1,.3,1.]
+    assert sweep[-1]['task']=='STRONG_ON_s10_r1' and sweep[-1]['completed_epochs']==2
+    assert value['models']['W003_s10']['readouts']['RAW']['delta_to_encoder_off'] is None
+    assert value['models']['W003_s10']['readouts']['RAW']['shared_prefix_comparison']['provisional']
+    output=capsys.readouterr().out
+    assert 'STRONG_ON_s10_r1' in output and 'Strength sweep' in output and 'delta_ON' in output
+    assert 'same_epoch_OFF_delta=' in output and 'passing=' in output
+
+
+def test_replay_source_authentication_rejects_different_producer_bytes(tmp_path,monkeypatch):
+    import json
+    from hlt_classification.data.cache_contracts import with_content_hash
+    from hlt_classification.luka_d20_followup_hydra import parents
+    from hlt_classification.luka_d20_replay_hydra import contracts as replay
+    pins=json.loads(Path(parents.__file__).with_name('donors.json').read_text())
+    monkeypatch.setattr(c,'REPLAY_PARENT',str(tmp_path))
+    producer=replay.artifact('SOURCE',commit=c.REPLAY_COMMIT,clean_tracked_worktree=True,pushed_origin_main=True,
+        files={name:row['sha256'] for name,row in pins['adapted_files'].items()})
+    value=replay.artifact('SPEC',root=str(tmp_path),commit=c.REPLAY_COMMIT,recipe=replay.recipe(),
+        population=dict(content_hash=c.POPULATION_HASH),normalization=dict(content_hash=c.NORMALIZATION_HASH),
+        parent_spec=dict(path=str(Path(c.PARENT)/'campaign_spec.json')),source=producer)
+    path=tmp_path/'campaign_spec.json';path.write_text(json.dumps(value))
+    assert parents.specification()==json.loads(json.dumps(value))
+    bad=deepcopy(value);name=next(iter(producer['files']))
+    bad['source']['files'][name]='0'*64;bad['source']=with_content_hash(bad['source'])
+    path.write_text(json.dumps(with_content_hash(bad)))
+    with pytest.raises(ValueError,match='producer source'):parents.specification()
+
+
+def test_reference_history_checks_accepted_epochs_and_completed_report(tmp_path,monkeypatch):
+    from hlt_classification.luka_d20_followup_hydra import parents
+    from hlt_classification.luka_d20_replay_hydra import reporting as old_reporting
+    task='STRONG_ON_s10_r1';rp=dict(root=str(tmp_path),content_hash='a'*64)
+    records=[dict(parents=dict(spec=rp['content_hash']),row=dict(epoch=1))]
+    monkeypatch.setattr(parents,'specification',lambda *a:rp)
+    monkeypatch.setattr(old_reporting,'rows',lambda *a:records)
+    calls=[]
+    monkeypatch.setattr(parents.ra,'history',lambda *a:(calls.append(a[1]) or [r['row'] for r in records],records))
+    folder=tmp_path/'fits'/task;folder.mkdir(parents=True);(folder/'result.json').write_text('{}')
+    monkeypatch.setattr(parents.ra,'completed',lambda *a,**kw:dict(report=dict(history=[r['row'] for r in records])))
+    assert parents.history({},task)==records and calls==[task]
+    monkeypatch.setattr(parents.ra,'completed',lambda *a,**kw:dict(report=dict(history=[])))
+    with pytest.raises(ValueError,match='reference history'):parents.history({},task)
+    with pytest.raises(PermissionError):parents.history({},'STRONG_ON_s12_r1')
+
+
+def test_projection_diagnostics_record_absolute_removed_norm_and_zero_events():
+    _,value=optim.transform([torch.tensor([1.,0.])],[torch.tensor([-2.,1.])],
+        'BAL30_PROJ_s10',9.,{},128)
+    assert value['removed_norm']==pytest.approx(2.)
+    assert value['projected_reconstruction_norm']==pytest.approx(1.)
+    assert not value['base_zero'] and not value['reconstruction_zero']
+    _,zero=optim.transform([torch.zeros(2)],[torch.ones(2)],'BAL30_s10',9.,{},128)
+    assert zero['base_zero'] and not zero['reconstruction_zero'] and zero['effective_coefficient']==0
+
+
+def test_six_readouts_preserve_raw_optimizer_rng_and_sampler_on_installed_weaver(tmp_path,monkeypatch):
+    pytest.importorskip('weaver')
+    if not torch.cuda.is_available():pytest.skip('CUDA unavailable')
+    from hlt_classification.luka_d20_followup_hydra import model,training
+    from hlt_classification.luka_sixclass_balanced_oscar.sampling import BalancedSampler
+    student,native=model.Student,model.NativeParticleTransformer
+    spec,tr,val,pt,truth,bank,_=fit_fixture(tmp_path/'study',monkeypatch)
+    monkeypatch.setattr(model,'Student',student);monkeypatch.setattr(model,'NativeParticleTransformer',native)
+    kernel.configure(1,1);ctx=Context(0,1,torch.device('cuda'));task='BAL30_PROJ_s10'
+    a,ao=kernel.build(task,4,ctx);b=deepcopy(a);bo=optim.build(b,task)
+    aa,ba=readouts.Averages(),readouts.Averages()
+    sampler_a=BalancedSampler(tr.labels,pt,seed=c.seeds(task)['sampler'])
+    sampler_b=BalancedSampler(tr.labels,pt,seed=c.seeds(task)['sampler'])
+    membership=readouts.membership(tr,pt,c.POPULATION_HASH)
+    base_horizons={k:v for k,v in readouts.HORIZONS.items() if k in c.BASE_READOUTS}
+    for epoch,position in enumerate((2.,8.,9.,10.),1):
+        order_a=sampler_a.draw(epoch,draws=len(tr));order_b=sampler_b.draw(epoch,draws=len(tr))
+        assert np.array_equal(order_a,order_b)
+        raw=tr.batch(order_a[:128]);emb=bank.targets[order_a[:128]];tg=truth.batch(order_a[:128])
+        cpu_rng=torch.get_rng_state().clone();gpu_rng=torch.cuda.get_rng_state(ctx.device).clone()
+        left=kernel.update(a,ao,raw,emb,None,tg,task,ctx,position);aa.update(a,position,128)
+        measured_a=readouts.evaluate_all(a,aa,tr,val,membership,ctx,training.evaluate,kernel.native,native)
+        after_cpu=torch.get_rng_state().clone();after_gpu=torch.cuda.get_rng_state(ctx.device).clone()
+        torch.set_rng_state(cpu_rng);torch.cuda.set_rng_state(gpu_rng,ctx.device)
+        with monkeypatch.context() as m:
+            m.setattr(c,'READOUTS',c.BASE_READOUTS);m.setattr(readouts,'HORIZONS',base_horizons)
+            right=kernel.update(b,bo,raw,emb,None,tg,task,ctx,position);ba.update(b,position,128)
+            measured_b=readouts.evaluate_all(b,ba,tr,val,membership,ctx,training.evaluate,kernel.native,native)
+        assert left==right and tree_hash(a.state_dict())==tree_hash(b.state_dict())
+        assert tree_hash(ao.state_dict())==tree_hash(bo.state_dict())
+        assert ao.followup_state==bo.followup_state
+        assert torch.equal(after_cpu,torch.get_rng_state()) and torch.equal(after_gpu,torch.cuda.get_rng_state(ctx.device))
+        assert measured_a['RAW'][0]==measured_b['RAW'][0]
+        for name in ba.values:assert tree_hash(aa.values[name])==tree_hash(ba.values[name])
+    assert set(aa.values)==set(readouts.HORIZONS) and set(ba.values)=={'EMA05','EMA10'}
+    del a,b,ao,bo,aa,ba;torch.cuda.empty_cache()
+
+
+def test_measured_science_plan_is_permanently_dry_run(monkeypatch):
+    from hlt_classification.luka_d20_followup_hydra import campaign
+    calls=[];proof=dict(passed=True)
+    monkeypatch.setattr(campaign,'admitted',lambda spec:calls.append('accepted') or proof)
+    monkeypatch.setattr(campaign,'submit',lambda spec,tasks,**kw:calls.append((tasks,kw)) or dict(plan=True))
+    assert campaign.science_plan({})==dict(plan=True)
+    assert calls[0]=='accepted' and calls[1][1]==dict(execute=False)
+    assert calls[1][0]==(*c.queue_order(),*c.MIX_PREPARE_TASKS,*c.MIX_TASKS,'report')
+
+
+def test_science_plan_cli_cannot_accept_live_submission_flag():
+    import subprocess,sys
+    root=Path(__file__).resolve().parents[1]
+    result=subprocess.run([sys.executable,'-B','-s',str(root/'scripts/luka_d20_followup_hydra.py'),
+        'science-plan','--spec','unused.json','--execute'],capture_output=True,text=True)
+    assert result.returncode==2 and 'unrecognized arguments: --execute' in result.stderr
+
+
+def test_measured_plan_requires_successful_exact_acceptance_job(tmp_path,monkeypatch):
+    from hlt_classification.luka_d20_followup_hydra import campaign,admission
+    from hlt_classification.data.cache_contracts import write_immutable_json
+    spec=dict(root=str(tmp_path),content_hash='a'*64)
+    proof=c.artifact('ACCEPTANCE',parents=dict(spec=spec['content_hash']),world=4,passed=True,
+                     technical_updates_discarded=True,job='701')
+    write_immutable_json(tmp_path/'acceptance.json',proof)
+    monkeypatch.setattr(campaign,'accepted_jobs',lambda *a,**k:[dict(task='accept',job='701')])
+    monkeypatch.setattr(campaign.time,'sleep',lambda _:None)
+    validated=[];submitted=[]
+    monkeypatch.setattr(admission,'validate',lambda spec,value:validated.append(value) or value)
+    monkeypatch.setattr(campaign,'submit',lambda spec,tasks,**kw:submitted.append(kw) or dict(plan=True))
+    monkeypatch.setattr(campaign,'terminal',lambda job:[job,'FAILED','1:0'])
+    with pytest.raises(ValueError,match='accounting'):campaign.science_plan(spec)
+    assert not validated and not submitted
+    monkeypatch.setattr(campaign,'terminal',lambda job:[job,'COMPLETED','0:0'])
+    assert campaign.science_plan(spec)==dict(plan=True)
+    assert validated==[proof] and submitted==[dict(execute=False)]
+    monkeypatch.setattr(campaign,'accepted_jobs',lambda *a,**k:[dict(task='accept',job='702')])
+    with pytest.raises(ValueError,match='writer'):campaign.science_plan(spec)
+    assert len(submitted)==1
+
+
+def test_paired_rejection_differences_keep_negative_zero_and_censored_results():
+    from hlt_classification.luka_d20_followup_hydra.reporting import rejection_effect
+    def row(r50,r30):
+        return dict(metrics=dict(per_class={name:dict(rejection_at_50pct=value) for name,value in r50.items()}),
+                    final_measurements=dict(R30={name:dict(rejection=value) for name,value in r30.items()}))
+    model=row(dict(X_bb=80.,X_cc=20.,X_gg=None),dict(X_bb=400.,X_cc=50.,X_gg=None))
+    baseline=row(dict(X_bb=100.,X_cc=20.,X_gg=10.),dict(X_bb=300.,X_cc=None,X_gg=20.))
+    result=rejection_effect(model,baseline)
+    assert result==dict(R50=dict(X_bb=-20.,X_cc=0.,X_gg=None),R30=dict(X_bb=100.,X_cc=None,X_gg=None))

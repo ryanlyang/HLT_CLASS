@@ -139,7 +139,7 @@ def submit(spec,tasks,*,execute=False,authorization=None,retry=False):
     plan=c.artifact('PLAN',parents=dict(spec=spec['content_hash']),commands=rows,scientific_fits=len([t for t in tasks if t in c.FITS]),evaluation_jobs=len([t for t in tasks if t in c.MIX_TASKS]),scientific_segments=0)
     print(json.dumps(plan,indent=2),flush=True)
     # Bootstrap reviews the entire prospective campaign before any live job.
-    review(commands(spec,(*BOOT,*c.FITS,*c.MIX_PREPARE_TASKS,*c.MIX_TASKS,'report')) if tuple(tasks) in (BOOT,BOOT[:2]) else rows)
+    review(commands(spec,(*BOOT,*c.queue_order(),*c.MIX_PREPARE_TASKS,*c.MIX_TASKS,'report')) if tuple(tasks) in (BOOT,BOOT[:2]) else rows)
     if not execute:return plan
     with submission_lock(spec['root']):
         prior=accepted_jobs(spec)
@@ -174,7 +174,7 @@ def submit(spec,tasks,*,execute=False,authorization=None,retry=False):
         return jobs
 
 
-def release(spec):
+def admitted(spec):
     receipt=load_json(Path(spec['root'])/'acceptance.json');c.validate(receipt,'ACCEPTANCE',dict(spec=spec['content_hash']))
     if receipt['passed'] is not True or receipt['world']!=4 or receipt['technical_updates_discarded'] is not True:
         raise ValueError('Actual four-GPU acceptance missing')
@@ -188,4 +188,15 @@ def release(spec):
     else:raise ValueError('Acceptance accounting is not confirmed successful; no science submitted')
     from .admission import validate
     validate(spec,receipt)
-    return submit(spec,(*c.FITS,*c.MIX_PREPARE_TASKS,*c.MIX_TASKS,'report'),execute=True,authorization=c.AUTH)
+    return receipt
+
+
+def science_plan(spec):
+    """Validate real acceptance and dry-run the measured graph, never submit science."""
+    admitted(spec)
+    return submit(spec,(*c.queue_order(),*c.MIX_PREPARE_TASKS,*c.MIX_TASKS,'report'),execute=False)
+
+
+def release(spec):
+    admitted(spec)
+    return submit(spec,(*c.queue_order(),*c.MIX_PREPARE_TASKS,*c.MIX_TASKS,'report'),execute=True,authorization=c.AUTH)

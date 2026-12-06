@@ -158,6 +158,7 @@ def representative(cache):
 
 
 def miniature(spec,task,caches,targets,bank,pt,ctx):
+    from .identity import tree_hash
     tr,val=caches['train'],caches['validation'];vi,_=representative(val);small=Subset(val,vi)
     sampler=BalancedSampler(tr.labels,pt,seed=c.seeds(task)['sampler'])
     order=sampler.draw(1,draws=2*c.BATCH);state,_=artifacts.start(spec,task)
@@ -170,7 +171,13 @@ def miniature(spec,task,caches,targets,bank,pt,ctx):
             kernel.update(net,opt,tr.batch(ix),emb,q,targets.batch(ix) if targets else None,task,ctx,position,
                           observe=position==8. and batch_index==0)
             averages.update(net,position,len(ix))
+        before=tree_hash(dict(optimizer=opt.state_dict(),controller=opt.followup_state,
+                              averages=averages.values,membership=membership))
         measured=readouts.evaluate_all(net,averages,tr,small,membership,ctx,training.evaluate,kernel.native,model.NativeParticleTransformer)
+        after=tree_hash(dict(optimizer=opt.state_dict(),controller=opt.followup_state,
+                             averages=averages.values,membership=membership))
+        if before!=after or not np.array_equal(sampler.draw(1,draws=2*c.BATCH),order):
+            raise ValueError('Six-readout evaluation changed optimizer, averages, membership or draw trajectory')
         if set(measured)!=c.expected_readouts(int(position)):raise ValueError('Miniature missing EMA/native readouts')
         epochs.append({k:v[0] for k,v in measured.items()})
         for name,(metric,p,selected) in measured.items():
@@ -180,4 +187,5 @@ def miniature(spec,task,caches,targets,bank,pt,ctx):
     peak=max(ctx.all(torch.cuda.max_memory_allocated(ctx.device))) if ctx.device.type=='cuda' else 0
     del net,opt,averages;d.release_memory(ctx)
     return dict(discarded=True,epochs=epochs,positions=[2.,8.,9.,10.],partial_global_batch=64,native_reload=True,
-                gradient_counterfactual_checked=True,gpu_peak_bytes=peak)
+                gradient_counterfactual_checked=True,optimizer_averages_unchanged_by_evaluation=True,
+                sampler_order_unchanged=True,gpu_peak_bytes=peak)
