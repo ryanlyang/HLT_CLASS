@@ -1,0 +1,80 @@
+# Original FullStat ensemble final-test contract v1
+
+Authority: [active evaluation plan](../plans/LUKA_FULLSTAT_ENSEMBLE_TEST_PLAN.md).
+Implementation: `src/hlt_classification/luka_fullstat_ensemble_test/`.
+Artifacts have `LUKA_FULLSTAT_ENSEMBLE_TEST_<KIND>/v1`, schema version 1,
+canonical content hash, explicit parents and immutable publication. Historical
+training and ordinary-loader contracts are unchanged; this is a separate,
+explicitly authorized final-test consumer.
+
+`FINALIST` fixes the four selected model/report/prediction/receipt references,
+their owner specifications and scheduler ledgers, original FullStat foundation
+and scalar memberships, historical prepared-cache metadata, source, and complete
+statistical protocol. Original epochs are 14/14/17/17, respectively M0HLT,
+OFFLINE, Multi3+C and subclass-on six-teacher. No selection or ensemble tuning
+occurs on final test. Equal native student logits form the ensemble. OFFLINE
+is the only oracle; the other native models consume HLT inputs exclusively.
+
+`EXECUTION` binds the finalist hash, exact pushed clean source, installed runtime,
+two scheduler command templates, declared quota and
+`AUTHORIZE_FULLSTAT_ENSEMBLE_FINAL_TEST_V1`. Changing binning, weights, uncertainty
+method, models, checkpoint epochs, resources or runtime requires a new reviewed
+protocol, not editing an existing lock. `ACCEPTANCE` binds both locks, job ID,
+validation-only prediction replay and measured timing/memory. Final-test decoding
+requires all three records before opening ROOT. Ordinary data/cache readers
+continue to reject test particles.
+
+Preparation authenticates selected payloads, owner/receipt/job links, twenty
+validation rows, canonical selected metrics, identical validation identity order
+and original deterministic split membership. This is selected-artifact lineage;
+it does not replay discarded TRAIN banks, old training execution or live
+historical scheduler accounting. Original cached particle payloads are not used.
+The prepared-cache manifest itself must still exist for its foundation binding.
+
+An `ACCEPTANCE` compares all four models to saved validation probabilities on
+canonical batches, including longest HLT and OFFLINE examples. Absolute and
+relative tolerances are both 2e-5. The conservative timing estimate must fit
+46 hours; observed host/GPU peaks must stay below 80%/90% of their limits. No
+scientific metric improvement is required. Successful acceptance precedes the
+first final-test particle request. It is integrated into the inference job.
+
+`REVIEW` records a successful scheduler dry review of both resource shapes.
+Per-task `SUBMISSION_INTENT` precedes sbatch; `JOB` immediately binds each accepted
+job ID. `SUBMISSION` completes the attempt. Ambiguous attempts without a complete
+ledger cannot be automatically retried. An explicit resume requires all previous
+bound jobs terminal and cannot run after final report publication. Workers allow
+up to 60 seconds for the acceptance receipt to arrive, covering immediate job
+starts while sbatch returns. A process lock protects active writers.
+
+`SHARD` binds both locks, acceptance file, exact ordered test identities, labels,
+offline pT and five probability arrays. It is published after its hashed NPZ.
+Committed shards may be reused only after their coverage, role, identities,
+labels, pT and payload hashes are rechecked. Uncommitted payloads are not trusted.
+An identical replay can finish publication; differing orphan bytes fail closed.
+`PREDICTIONS` requires all ordered shards and exactly 1,500,000 test rows.
+
+`SUMMARY` records paired, class-stratified influence-function covariance and
+normal intervals for macro OVR AUC/accuracy. Recovery uses the full correlated
+delta method and is unresolved if the 95% anchor-gap interval includes zero.
+`POPULATION` records global or one fixed pT interval, 2,000 paired stratified
+bootstrap replicates for R50/R30, exact passing counts, thresholds, achieved
+efficiency, and a hashed replicate array. Pointwise 68% and 95% intervals include
+signal-threshold estimation and shared signal/QCD fluctuations across models.
+No undefined ratio replicates are silently removed. Interval validity fractions
+are retained. Zero QCD passing is censored; any fixed-threshold binomial lower
+bound is labeled conditional and separate from threshold-resampling uncertainty.
+
+`REPORT` binds completed predictions and includes the summary, eight populations,
+and two predeclared X_cc neighboring-bin recovery differences. Publication writes
+deterministic `results.csv` and `results.txt` before `report.json`. A reporting
+failure reuses verified populations and predictions. Reports preserve
+`event_independence_verified=false`, `old_trial_overlap_verified=false`, and
+`training_seed_uncertainty_measured=false`. Class/bin counts are conditioned on;
+these are finite jet-sample intervals for fixed trained models, not detector
+systematics, seed variation or simultaneous multiple-comparison intervals.
+
+The GPU shape is L40S, 6 CPUs, 64,000 MiB, 48 hours. The dependent CPU shape is
+6 CPUs, 32,000 MiB, 24 hours, with four single-thread statistical workers.
+These are allocation ceilings, not measured production runtimes. Require at
+least 8 GiB available output quota. Use a provisioned persistent environment,
+with no package repair or installation inside this evaluator.
