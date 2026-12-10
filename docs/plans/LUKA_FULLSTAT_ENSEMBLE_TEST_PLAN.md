@@ -95,3 +95,28 @@ process lock reject simultaneous or ambiguous retries. Publication is immutable.
 No test has been run during local implementation. The operator's presence-only
 inventory is not checkpoint authentication or production acceptance. Remote
 acceptance and exact pushed-source submission remain required execution steps.
+
+## 2026-12-10: Missing scratch metadata recovery
+
+The first launch at `8f7140964eaabbbd37c982a80636d3f82cf62bf6` stopped in
+preparation because the original scratch `cache_manifest.json` was absent.
+That failure occurred before creating either evaluation lock or submitting any
+jobs. Preserve its detached-launch log; use a fresh new-commit evaluation root.
+
+The prepared-cache identity can also be authenticated through preserved HOME
+admission records. A new `PREPARATION_BINDING/v1` record freezes the anchor,
+original scientific specification, recovery gate, original foundation gate,
+foundation metadata, preflight acceptance and bound gate-submission ledger.
+These records must agree on the original prepared hash, exact raw source,
+membership/foundation hash, counts, source and technical acceptance job.
+No missing cache manifest is synthesized and no training cache is regenerated.
+
+When a cache manifest exists, it must additionally authenticate; corruption or
+unreadability never selects the alternative route. The chosen evidence route
+and all file hashes are frozen and rechecked by both workers. Previously frozen
+manifest-backed evaluation locks retain their original requirement. Old cache
+payloads are explicitly not claimed as reverified. The same selected-checkpoint
+checks and validation-only endpoint replay still precede all test decoding.
+This changes preparation evidence handling only: models, ensemble weights,
+population, input construction, numerical tolerances, resources and uncertainty
+protocol are unchanged.

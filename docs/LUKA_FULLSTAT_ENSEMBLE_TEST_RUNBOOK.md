@@ -38,8 +38,10 @@ environments or datasets.
 The following block needs the pushed 40-character commit and at least 8 GiB of
 available HOME space after accounting for other jobs. It creates a new detached
 source checkout and output directory. It reads the exact historical references
-from the completed six-teacher specification, including the foundation and
-prepared-cache metadata listed in the operator's inventory.
+from the completed six-teacher specification. The preserved HOME admission
+records authenticate preparation even if the old scratch cache manifest has
+been purged. A present manifest must still pass validation; neither missing
+training caches nor their targets are rebuilt.
 
 ```bash
 bash <<'BASH'
@@ -116,6 +118,28 @@ estimate; the two different student strategies are not two seeds of one method.
 
 ## If a job fails
 
+For the first `8f714096_r1` launch, the observed error was a missing scratch
+`cache_manifest.json` during preparation, before locks or jobs were created.
+The patch adds checked use of preserved HOME admission records. Commit and push
+the patched package, tests, plan, contract and this runbook using the local block
+above, then use the normal Oscar launch block with the **new commit hash**.
+Keep the old `.launch` directory and log. Do not use `resume` for this failure:
+there is no registered evaluation or submitted job to resume. Before launching
+the new commit, confirm that the failed attempt still has no evaluation root:
+
+```bash
+bash <<'BASH'
+FAILED=/oscar/home/rlyang/hlt_classification/checkpoints/luka_fullstat_ensemble_test_8f714096_r1
+[[ ! -e "$FAILED" && ! -L "$FAILED" ]] || {
+    echo 'STOP: the old attempt now has evaluation records; inspect before relaunching.'
+    exit 1
+}
+BASH
+```
+
+The following instructions apply to failures **after** successful registration
+and submission.
+
 Keep its log, locks and all shards. Do not launch a fresh evaluation or remove
 claims to get around an error. A pure reporting failure can reuse the entire
 prediction export. An interrupted inference can reuse completed authenticated
@@ -143,7 +167,8 @@ tail -n 60 -f "${ROOT}.launch/resume.log"
 ## Code and local checks
 
 `contracts.py` freezes semantics. `registration.py` authenticates historical
-artifacts without opening discarded TRAIN banks. `inference.py` implements the
+artifacts without opening discarded TRAIN banks; `preparation.py` verifies the
+preserved admission graph and optional scratch metadata. `inference.py` implements the
 separate gated test reader and validation-only parity check. `statistics.py`
 implements paired intervals; `reporting.py` publishes deterministic resumable
 tables. `submission.py` owns the two-job journal and retry checks. The CLI and
@@ -153,5 +178,8 @@ Focused tests include real synthetic ROOT endpoints, role access denial before
 I/O, installed-Weaver native prediction parity, checkpoint/receipt authentication,
 literal bootstrap resampling with ties, AUC finite-difference influences,
 censoring and nonpositive gaps, paired covariance, immutable report restart and
-exact scheduler dependencies. Local test data are synthetic, not research test
-jets. Real Oscar acceptance is still an execution step.
+exact scheduler dependencies. Missing-cache tests cover the preserved-record
+route, corruption and mismatched population rejection, no ROOT reads or cache
+recreation, and worker reauthentication. The focused suite passed36 tests after
+the missing-manifest patch. Local test data are synthetic, not research test jets.
+Real Oscar acceptance is still an execution step.

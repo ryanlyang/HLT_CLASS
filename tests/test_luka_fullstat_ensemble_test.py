@@ -378,3 +378,138 @@ def test_completed_shards_to_immutable_report_and_restart(fullstat, tmp_path, mo
     write_immutable_json(root/'prediction_manifest.json', with_content_hash(manifest))
     with pytest.raises(ValueError, match='omits, repeats or reorders'):
         rep.run(root)
+
+
+@pytest.fixture
+def preserved_admission(fullstat, tmp_path, monkeypatch):
+    """Real scalar foundation plus the persisted historical admission graph."""
+    from hlt_classification.luka_fullstat.contracts import artifact
+    from hlt_classification.luka_fullstat.cache import conventions
+    from hlt_classification.luka_fullstat.recipe import recipe
+    from hlt_classification.luka_fullstat_embedding_sweep.contracts import artifact as anchor_artifact
+    from hlt_classification.luka_fullstat_ensemble_test import preparation as prep
+    container, old_root, old = fullstat
+    monkeypatch.setattr(prep, 'COUNTS', old['counts'])
+    original_root, recovered = tmp_path/'original', tmp_path/'recovery'
+    cache_path = tmp_path/'purged_scratch/cache_manifest.json'
+    original = artifact('GATE', root=str(original_root), counts=old['counts'], transfer=old['transfer'],
+        expected_raw_rows=old['raw_entries'], source_records=[{k: r[k] for k in ('path', 'sha256', 'category')}
+        for r in old['files']], cache_root=str(cache_path.parent), container=str(container))
+    original_path = original_root/'gate_spec.json'
+    write_immutable_json(original_path, original)
+    foundation = with_content_hash(dict(old, parents=dict(gate=original['content_hash'])))
+    froot = original_root/'foundation'
+    for record in foundation['files']:
+        relative = record['membership']['path']
+        atomic_publish_bytes(froot/relative, (old_root/relative).read_bytes())
+    write_immutable_json(froot/'foundation.json', foundation)
+    cache = artifact('CACHE', parents=dict(gate=original['content_hash'], foundation=foundation['content_hash']),
+        conventions=conventions(foundation['content_hash']), final_test_accessed=False)
+    gate = artifact('RECOVERY_GATE', parents=dict(original_gate=original['content_hash'], foundation=foundation['content_hash']),
+        root=str(recovered), counts=old['counts'], source_commit='f'*40, source_snapshot=dict(content_hash='b'*64),
+        cache_root=str(cache_path.parent), container=str(container), original_gate=file_ref(original_path),
+        foundation=file_ref(froot/'foundation.json'))
+    gate_path = recovered/'gate_spec.json'; write_immutable_json(gate_path, gate)
+    preflight = artifact('PREFLIGHT', parents=dict(gate=gate['content_hash'], cache=cache['content_hash']),
+        counts=old['counts'], source_snapshot=gate['source_snapshot'], recipe=recipe(128), job_id='100',
+        technical_checks_passed=True, checkpoint_probability_roundtrip=True, resource_envelope_ok=True,
+        fits_registered_walltime=True, scientific_fit=False, final_test_accessed=False)
+    preflight_path = recovered/'preflight/preflight.json'; write_immutable_json(preflight_path, preflight)
+    ledger_path = recovered/'gate_submission/submission_ledger.json'
+    ledger = with_content_hash(dict(contract='SUBMISSION/v1', schema_version=1,
+        campaign_spec_sha256=gate['content_hash'], jobs=dict(preflight='100'), dry_run=False))
+    write_immutable_json(ledger_path, ledger)
+    science = artifact('RECOVERY_SPEC', parents=dict(gate=gate['content_hash'], cache=cache['content_hash'],
+        preflight=preflight['content_hash']), root=str(recovered/'science'), counts=old['counts'],
+        prepared_sha256=cache['content_hash'], foundation_root=str(froot), cache_root=str(cache_path.parent),
+        gate=file_ref(gate_path), preflight=file_ref(preflight_path), gate_ledger=file_ref(ledger_path),
+        training_recipe=recipe(128), source_commit=gate['source_commit'], source_snapshot=gate['source_snapshot'])
+    science_path = recovered/'science/campaign_spec.json'; write_immutable_json(science_path, science)
+    anchor = anchor_artifact('ANCHOR', parents=dict(parent=science['content_hash']), spec=file_ref(science_path),
+        evidence=dict(prepared=cache['content_hash'], foundation_root=str(froot),
+            cache_root=str(cache_path.parent), foundation_gate=original['content_hash'], raw_container=str(container)))
+    return SimpleNamespace(anchor=anchor, foundation=foundation, cache=cache, cache_path=cache_path,
+                           preflight_path=preflight_path, ledger_path=ledger_path, froot=froot)
+
+
+def test_missing_scratch_manifest_uses_bound_home_records(preserved_admission, monkeypatch):
+    from hlt_classification.luka_fullstat_ensemble_test import preparation as prep
+    import uproot
+    monkeypatch.setattr(uproot, 'open', lambda *a, **k: pytest.fail('metadata-only binding must not open ROOT'))
+    a = preserved_admission
+    assert not a.cache_path.parent.exists()
+    proof = prep.binding(a.anchor, a.foundation)
+    assert proof['mode'] == 'preserved_admission_only'
+    assert proof['prepared_hash'] == a.cache['content_hash']
+    assert proof['historical_cache_payloads_reverified'] is False
+    assert proof['final_test_accessed'] is False
+    assert set(proof['references']) == {'science', 'gate', 'original_gate', 'foundation', 'preflight', 'gate_ledger'}
+    prep.verify(proof, a.anchor, a.foundation)
+    assert not a.cache_path.parent.exists(), 'must not fabricate a replacement cache'
+    # The chosen route is frozen, even if a manifest is later restored.
+    write_immutable_json(a.cache_path, a.cache)
+    prep.verify(proof, a.anchor, a.foundation)
+
+
+def test_existing_cache_is_checked_and_not_silently_bypassed(preserved_admission):
+    from hlt_classification.luka_fullstat_ensemble_test import preparation as prep
+    a = preserved_admission
+    write_immutable_json(a.cache_path, a.cache)
+    proof = prep.binding(a.anchor, a.foundation)
+    assert proof['mode'] == 'admission_and_cache_metadata'
+    a.cache_path.write_bytes(b'corrupt')
+    with pytest.raises(ValueError):
+        prep.binding(a.anchor, a.foundation)
+    with pytest.raises(ValueError):
+        prep.verify(proof, a.anchor, a.foundation)
+    a.cache_path.unlink()
+    with pytest.raises(FileNotFoundError):
+        prep.verify(proof, a.anchor, a.foundation)
+
+
+def test_unreadable_cache_parent_is_not_treated_as_absence(preserved_admission, monkeypatch):
+    from hlt_classification.luka_fullstat_ensemble_test import preparation as prep
+    a = preserved_admission
+    original = Path.lstat
+    def stat(path, *args, **kwargs):
+        if path == a.cache_path:
+            raise PermissionError('unreadable parent')
+        return original(path, *args, **kwargs)
+    monkeypatch.setattr(Path, 'lstat', stat)
+    with pytest.raises(PermissionError, match='unreadable'):
+        prep.binding(a.anchor, a.foundation)
+
+
+@pytest.mark.parametrize('change', ['prepared', 'foundation_gate', 'raw_container', 'preflight_missing', 'ledger_corrupt'])
+def test_preserved_admission_rejects_wrong_or_missing_evidence(preserved_admission, change):
+    from hlt_classification.luka_fullstat_ensemble_test import preparation as prep
+    a = preserved_admission
+    anchor = deepcopy(a.anchor)
+    if change in ('prepared', 'foundation_gate', 'raw_container'):
+        anchor['evidence'][change] = 'wrong'
+        anchor = with_content_hash(anchor)
+    elif change == 'preflight_missing':
+        a.preflight_path.unlink()
+    else:
+        a.ledger_path.write_bytes(b'bad')
+    with pytest.raises((ValueError, FileNotFoundError)):
+        prep.binding(anchor, a.foundation)
+
+
+def test_worker_rechecks_frozen_admission_without_cache(preserved_admission, tmp_path, monkeypatch):
+    from hlt_classification.luka_fullstat import data
+    from hlt_classification.luka_fullstat_ensemble_test import preparation as prep
+    a = preserved_admission
+    proof = prep.binding(a.anchor, a.foundation)
+    six = c.artifact('FIXTURE', parents={}, anchor=a.anchor)
+    six_path = tmp_path/'six.json'; write_immutable_json(six_path, six)
+    lock = dict(source={}, six_spec=file_ref(six_path), models={}, foundation=dict(
+        foundation=file_ref(a.froot/'foundation.json'), prepared_binding=proof,
+        memberships=[file_ref(a.froot/r['membership']['path']) for r in a.foundation['files']]))
+    monkeypatch.setattr(reg, 'check_source', lambda *a: None)
+    result, members = reg.check_inputs(lock)
+    assert result == a.foundation
+    assert sum(np.count_nonzero(m['roles'] == 2) for m in members) == a.foundation['counts']['final_test']
+    a.preflight_path.write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        reg.check_inputs(lock)

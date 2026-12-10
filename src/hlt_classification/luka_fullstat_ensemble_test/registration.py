@@ -118,15 +118,11 @@ def create(root, six_spec, project, commit, *, runtime, quota_gib, authorization
     foundation, members = data.load(evidence['foundation_root'], expected_gate=evidence['foundation_gate'])
     if foundation['counts'] != COUNTS:
         raise ValueError('Wrong original FullStat split')
-    # Authenticate the foundation-to-prepared-cache binding using metadata only.
-    # Historical particle/teacher-bank payloads are not needed or regenerated.
-    prepared_path = Path(evidence['cache_root'])/'cache_manifest.json'
-    prepared = c.read(prepared_path)
-    if (prepared['content_hash'] != evidence['prepared']
-            or prepared['parents']['foundation'] != foundation['content_hash']):
-        raise ValueError('Historical prepared/foundation binding differs')
+    from .preparation import binding
+    prepared = binding(s['anchor'], foundation)
+    print('Preparation authentication: '+prepared['mode'], flush=True)
     frefs = dict(foundation=file_ref(Path(evidence['foundation_root'])/'foundation.json'),
-                prepared_metadata=file_ref(prepared_path),
+                prepared_binding=prepared,
                 memberships=[file_ref(validate_file_ref(r['membership'], root=Path(evidence['foundation_root'])))
                              for r in foundation['files']])
     models, reference = {}, None
@@ -176,12 +172,19 @@ def create(root, six_spec, project, commit, *, runtime, quota_gib, authorization
 
 def check_inputs(lock):
     check_source(lock['source'])
-    validate_file_ref(lock['six_spec'])
+    six = c.read(validate_file_ref(lock['six_spec']))
     validate_file_ref(lock['foundation']['foundation'])
-    validate_file_ref(lock['foundation']['prepared_metadata'])
+    foundation, members = data.load(Path(lock['foundation']['foundation']['path']).parent,
+                                   expected_gate=six['anchor']['evidence']['foundation_gate'])
+    if 'prepared_binding' in lock['foundation']:
+        from .preparation import verify
+        verify(lock['foundation']['prepared_binding'], six['anchor'], foundation)
+    else:
+        # Previously frozen manifest-backed locks keep their original requirement.
+        validate_file_ref(lock['foundation']['prepared_metadata'])
     for ref in lock['foundation']['memberships']:
         validate_file_ref(ref)
     for item in lock['models'].values():
         for ref in (*item['refs'].values(), item['owner'], item['ledger']):
             validate_file_ref(ref)
-    return data.load(Path(lock['foundation']['foundation']['path']).parent)
+    return foundation, members

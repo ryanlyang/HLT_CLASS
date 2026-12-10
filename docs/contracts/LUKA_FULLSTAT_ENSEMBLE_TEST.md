@@ -9,7 +9,7 @@ explicitly authorized final-test consumer.
 
 `FINALIST` fixes the four selected model/report/prediction/receipt references,
 their owner specifications and scheduler ledgers, original FullStat foundation
-and scalar memberships, historical prepared-cache metadata, source, and complete
+and scalar memberships, historical preparation evidence, source, and complete
 statistical protocol. Original epochs are 14/14/17/17, respectively M0HLT,
 OFFLINE, Multi3+C and subclass-on six-teacher. No selection or ensemble tuning
 occurs on final test. Equal native student logits form the ensemble. OFFLINE
@@ -29,7 +29,18 @@ validation rows, canonical selected metrics, identical validation identity order
 and original deterministic split membership. This is selected-artifact lineage;
 it does not replay discarded TRAIN banks, old training execution or live
 historical scheduler accounting. Original cached particle payloads are not used.
-The prepared-cache manifest itself must still exist for its foundation binding.
+New locks embed `PREPARATION_BINDING/v1` in `foundation.prepared_binding`.
+It authenticates the preserved anchor/scientific admission, recovery and original
+gates, original foundation, preflight acceptance and accepted gate-job ledger.
+The original prepared hash, foundation identity, raw source, counts, source and
+preflight job must agree. The binding's method is either
+`admission_and_cache_metadata` or `preserved_admission_only`. The latter is
+selected only when the scratch manifest is absent; a present corrupt/unreadable
+manifest fails. Both workers replay the frozen method and evidence references.
+No missing cache manifest or particle cache is recreated. The record explicitly
+states `historical_cache_payloads_reverified=false`. This is an additive evidence
+contract, not a change to numerical evaluation semantics. Older locks with
+`foundation.prepared_metadata` keep that manifest requirement without fallback.
 
 An `ACCEPTANCE` compares all four models to saved validation probabilities on
 canonical batches, including longest HLT and OFFLINE examples. Absolute and
