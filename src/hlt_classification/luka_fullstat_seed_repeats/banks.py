@@ -35,7 +35,12 @@ def inventory(six, multi, *, checkpoints, archive):
             if isinstance(selected, dict) and 'path' in selected:
                 validate_file_ref(selected)
         if owner is not None:
-            c.read(validate_file_ref(owner))
+            spec = c.read_multiview_owner(validate_file_ref(owner))
+            from hlt_classification.luka_fullstat_multiview import targets
+            name = key.removeprefix('embedding/')
+            if key not in ('embedding/CONCAT', 'embedding/FUSION'):
+                raise ValueError('Unexpected multiview owner binding')
+            targets.validate(m, 'BANK', targets.parents(spec, name, refs))
         payloads = {k: locate(m[k], path.parent, checkpoints, archive)
                     for k in ('payload', 'targets', 'prototypes') if k in m}
         if not payloads:
@@ -118,7 +123,7 @@ def load(spec, train, *, kind, seed, device):
         if name in ('OFFLINE', 'U100'):
             bank = (Offline if name == 'OFFLINE' else U100)(folder, train, refs=item['refs'])
         elif name in ('CONCAT', 'FUSION'):
-            bank = Multi(folder, train, name, item['refs'], c.read(validate_file_ref(item['owner'])))
+            bank = Multi(folder, train, name, item['refs'], c.read_multiview_owner(validate_file_ref(item['owner'])))
         else:
             m, a = ladder.arrays(file_ref(folder/'manifest.json'), train, refs=item['refs'], teacher_id=name)
             bank = SimpleNamespace(manifest=m, **{k:a[k] for k in ('targets', 'identities', 'labels')})

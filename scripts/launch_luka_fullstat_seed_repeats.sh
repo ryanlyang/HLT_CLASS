@@ -12,6 +12,9 @@ for P in "${ROOT}" "${ROOT}.launch" "${WORK}"; do [[ ! -e "${P}" && ! -L "${P}" 
 git -C "${PROJECT}" merge-base --is-ancestor "${COMMIT}" origin/main
 [[ -z "$(git -C "${PROJECT}" status --porcelain --untracked-files=all)" ]]
 mkdir -- "${ROOT}.launch"
+# Publish the log synchronously: the parent may reach tail before the
+# background shell has opened its redirection.
+: > "${ROOT}.launch/launcher.log"
 nohup bash -s -- "${PROJECT}" "${COMMIT}" "${ROOT}" "${WORK}" "${RAW}" "${ARCHIVE}" "${RUNTIME}" "${HOME_GIB}" "${SCRATCH_GIB}" >"${ROOT}.launch/launcher.log" 2>&1 <<'DETACHED' &
 set -euo pipefail
 trap 'code=$?; echo "LAUNCHER_EXIT=${code}"' EXIT
@@ -34,4 +37,4 @@ PY="${RUNTIME}/bin/python"
 DETACHED
 PID=$!
 printf 'DETACHED: four-student launcher PID %s\nLog: %s.launch/launcher.log\nYou may disconnect now. Do not launch again.\n' "${PID}" "${ROOT}"
-tail -n 60 -f "${ROOT}.launch/launcher.log"
+tail -n 60 -F "${ROOT}.launch/launcher.log"

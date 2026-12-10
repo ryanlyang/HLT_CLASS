@@ -256,3 +256,134 @@ def test_ambiguous_submission_is_never_automatically_retried(tmp_path,monkeypatc
     assert len(live)==1 and list((Path(s['root'])/'submissions').rglob('*_intent.json'))
     with pytest.raises(ValueError,match='Ambiguous'):submission.submit(s['root'],authorization=c.AUTHORIZE,resume=True)
     assert len(live)==1
+
+
+@pytest.mark.parametrize('kind',['SPEC','RECOVERY_SPEC'])
+def test_historical_multiview_owner_versions_are_explicit_and_checked(tmp_path,kind):
+    import json
+    from hlt_classification.luka_fullstat_multiview import contracts as original
+    value=original.artifact(kind,root=str(tmp_path),fixture='owner')
+    path=tmp_path/'campaign_spec.json';write_immutable_json(path,value)
+    assert c.read_multiview_owner(path)==value
+    if kind=='SPEC':
+        # The exact prior failure: generic repeat JSON defaults to schema 1.
+        with pytest.raises(ValueError,match='schema version'):c.read(path)
+    broken=dict(value,fixture='modified')
+    path.write_text(json.dumps(broken))
+    with pytest.raises(ValueError,match='content hash'):c.read_multiview_owner(path)
+    for schema in (0,3,1 if kind=='SPEC' else 2):
+        path.write_text(json.dumps(with_content_hash(dict(value,schema_version=schema))))
+        with pytest.raises(ValueError,match='schema version'):c.read_multiview_owner(path)
+    path.write_text(json.dumps(with_content_hash(dict(value,contract='UNKNOWN_SPEC/v2',schema_version=2))))
+    with pytest.raises(ValueError,match='Unsupported'):c.read_multiview_owner(path)
+    path.write_text(json.dumps(with_content_hash(dict(value,final_test_accessed=True))))
+    with pytest.raises(PermissionError):c.read_multiview_owner(path)
+    path.write_text(json.dumps(with_content_hash(dict(value,root=str(tmp_path/'elsewhere')))))
+    with pytest.raises(ValueError,match='root differs'):c.read_multiview_owner(path)
+
+
+def test_mixed_v2_v1_owners_survive_inventory_staging_and_training_bank_load(tmp_path,monkeypatch):
+    from hlt_classification.data.cache_contracts import deterministic_npz_bytes,atomic_publish_bytes
+    from hlt_classification.luka_fullstat_multiview import targets as mv
+    from hlt_classification.luka_fullstat_six_teacher import kd_banks as kd, targets as subclass, sampling
+    from hlt_classification.luka_fullstat_embedding_sweep import banks as offline
+    from hlt_classification.luka_fullstat_u100_embedding import banks as u100
+    from hlt_classification.luka_embedding_aux.targets import standardize
+    tr=tiny_cache(coordinate='D000',rows=22)
+    values,mean,scale=standardize(np.random.default_rng(9).normal(size=(len(tr),128)).astype(np.float32))
+    contents=deterministic_npz_bytes(dict(identities=tr.identities,labels=tr.labels,targets=values,mean=mean,scale=scale))
+    checkpoints=tmp_path/'checkpoints';entries={};owners={};refs={}
+    for name in c.TEACHERS:
+        d=checkpoints/name;d.mkdir(parents=True)
+        (d/'selected.pt').write_bytes(b'fixture teacher '+name.encode())
+        write_immutable_json(d/'training_report.json',c.artifact('FIXTURE_REPORT'))
+        refs[name]={k:file_ref(d/f) for k,f in [('checkpoint','selected.pt'),('report','training_report.json')]}
+        owner=None
+        if name in ('CONCAT','FUSION'):
+            owners[name]=mv.artifact('SPEC' if name=='CONCAT' else 'RECOVERY_SPEC',root=str(d),
+                anchor=dict(evidence=dict(prepared=tr.foundation_sha256)))
+            write_immutable_json(d/'campaign_spec.json',owners[name]);owner=file_ref(d/'campaign_spec.json')
+        b=d/'bank';b.mkdir();atomic_publish_bytes(b/'targets.npz',contents)
+        if owner:
+            m=mv.artifact('BANK',parents=mv.parents(owners[name],name,refs[name]),teacher=name,role='train',
+                rows=len(tr),width=128,checkpoint=refs[name]['checkpoint'],report=refs[name]['report'],
+                payload=file_ref(b/'targets.npz',root=b),export_batch=128,precision='FP32_no_autocast',
+                normalization=mv.recipe()['normalization'])
+        else:
+            m=c.artifact('FIXTURE_BANK',payload=file_ref(b/'targets.npz',root=b))
+        write_immutable_json(b/'manifest.json',m)
+        entries[name]=dict(manifest=file_ref(b/'manifest.json'),manifest_hash=m['content_hash'],refs=refs[name],owner=owner)
+    sixroot=checkpoints/'six'
+    kdrefs={}
+    for name in c.six.TEACHERS:
+        d=sixroot/'logit_targets'/name;d.mkdir(parents=True)
+        (d/'probabilities.npz').write_bytes(b'unrelated KD fixture')
+        write_immutable_json(d/'manifest.json',c.artifact('FIXTURE_KD',payload=file_ref(d/'probabilities.npz',root=d)))
+        kdrefs[name]=file_ref(d/'manifest.json')
+    d=sixroot/'subclasses';d.mkdir()
+    for name in ('targets.npz','prototypes.npz'):(d/name).write_bytes(b'unrelated subclass fixture')
+    write_immutable_json(d/'manifest.json',c.artifact('FIXTURE_SUBCLASS',targets=file_ref(d/'targets.npz',root=d),
+        prototypes=file_ref(d/'prototypes.npz',root=d)))
+    six=dict(root=str(sixroot),reuse=dict(banks={n:entries[n] for n in c.six.PRIMARY},
+        ladder=dict(refs=refs,banks={n:dict(embedding=entries[n]['manifest'],kd=kdrefs[n])
+                                   for n in ('OFFLINE','UE100','DE066','DE033')})))
+    multi=dict(reuse=dict(banks={n:entries[n] for n in ('OFFLINE','U100','CONCAT','FUSION')}))
+    # This regression keeps multiview contracts, hashes, staging and Bank real.
+    # Unrelated KD/subclass lineage and other bank families have separate suites.
+    monkeypatch.setattr(kd,'manifest',lambda s,n,**k:c.read(kdrefs[n]['path']))
+    monkeypatch.setattr(subclass,'check_reuse',lambda *a:None)
+    monkeypatch.setattr(subclass,'check_manifest',lambda *a:None)
+    inventory=banks.inventory(six,multi,checkpoints=checkpoints,archive=tmp_path/'archive')
+    assert len(inventory)==14
+    s=dict(work_root=str(tmp_path/'scratch'),banks=inventory)
+    banks.stage(s)
+    def unrelated_bank(*args,**kwargs):
+        return SimpleNamespace(targets=values,identities=tr.identities,labels=tr.labels)
+    monkeypatch.setattr(offline,'Bank',unrelated_bank);monkeypatch.setattr(u100,'Bank',unrelated_bank)
+    monkeypatch.setattr(sampling,'Sampler',lambda *a,**k:SimpleNamespace())
+    loaded,_=banks.load(s,tr,kind='multi3',seed=1101,device='cpu')
+    for name in ('CONCAT','FUSION'):
+        np.testing.assert_array_equal(loaded[name].targets,values)
+        assert loaded[name].manifest['parents']['spec']==owners[name]['content_hash']
+        assert loaded[name].manifest['schema_version']==1
+    # Updating a file checksum cannot redirect a bank to another owner identity.
+    changed=with_content_hash(dict(owners['CONCAT'],unrelated_change=True))
+    path=Path(entries['CONCAT']['owner']['path'])
+    path.write_text(__import__('json').dumps(changed));entries['CONCAT']['owner']=file_ref(path)
+    with pytest.raises(ValueError,match='Artifact parents differ'):
+        banks.inventory(six,multi,checkpoints=checkpoints,archive=tmp_path/'archive')
+
+
+def test_detached_launcher_creates_log_before_background_redirection(tmp_path,monkeypatch):
+    import os
+    bash=Path('C:/Program Files/Git/bin/bash.exe')
+    if not bash.exists():
+        import shutil
+        found=shutil.which('bash')
+        if not found:pytest.skip('Bash unavailable')
+        bash=Path(found)
+    def posix(path):
+        if os.name!='nt':return str(path)
+        return subprocess.run([str(bash),'-c','cygpath -u "$1"','bash',str(path)],
+            text=True,capture_output=True,check=True).stdout.strip()
+    project=tmp_path/'project';(project/'scripts').mkdir(parents=True)
+    text=Path('scripts/launch_luka_fullstat_seed_repeats.sh').read_text().replace('\r\n','\n')
+    assert text.index(': > "${ROOT}.launch/launcher.log"')<text.index('nohup bash')<text.index('tail -n')
+    script=project/'scripts/launch.sh';script.write_bytes(text.encode())
+    raw,archive,runtime=[tmp_path/n for n in ('raw','archive','runtime')]
+    (raw/'raw').mkdir(parents=True);archive.mkdir();(runtime/'bin').mkdir(parents=True)
+    py=runtime/'bin/python';py.write_bytes(b'#!/bin/sh\nexit 99\n');py.chmod(0o755)
+    stub=tmp_path/'stub.sh'
+    stub.write_bytes(('git() { if [[ "$3" == rev-parse ]]; then printf "%s\\n" "'+('a'*40)+'"; fi; return 0; }\n'
+        'nohup() { return 0; }\n'
+        'tail() { [[ -f "${@: -1}" ]] || return 99; printf "LOG_PRESENT\\n"; }\n').encode())
+    root=tmp_path/'result';work=tmp_path/'work'
+    env=dict(os.environ,BASH_ENV=posix(stub))
+    args=[str(bash),posix(script),'a'*40,*[posix(p) for p in (root,work,raw,archive,runtime)],
+          '4','300','--authorize',c.AUTHORIZE]
+    run=subprocess.run(args,env=env,text=True,capture_output=True,timeout=20)
+    assert run.returncode==0,run.stdout+run.stderr
+    assert 'DETACHED' in run.stdout and 'LOG_PRESENT' in run.stdout
+    assert (Path(str(root)+'.launch')/'launcher.log').is_file()
+    second=subprocess.run(args,env=env,text=True,capture_output=True,timeout=20)
+    assert second.returncode!=0  # Existing launch is preserved, never truncated.

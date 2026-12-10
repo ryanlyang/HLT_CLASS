@@ -130,6 +130,8 @@ def check_inputs(spec, *, payloads=False):
         m = c.read(validate_file_ref(item['manifest']))
         if m['content_hash'] != item['manifest_hash']:
             raise ValueError('Bank manifest changed')
+        if item['owner'] is not None:
+            c.read_multiview_owner(validate_file_ref(item['owner']))
         if payloads:
             for ref in item['payloads'].values():
                 validate_file_ref(ref)

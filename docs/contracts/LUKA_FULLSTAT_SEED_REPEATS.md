@@ -18,6 +18,15 @@ runtime fingerprint, restored raw file identity and dedicated storage roots.
 Each frozen payload is fully hashed before submission. Only absent originals
 can use the explicit archive; existing corrupt originals fail closed.
 
+Historical multiview owners retain their original versions: CONCAT uses
+`LUKA_FULLSTAT_MULTIVIEW_SPEC/v2` (schema 2), and recovered FUSION uses
+`LUKA_FULLSTAT_MULTIVIEW_RECOVERY_SPEC/v1` (schema 1). The explicit owner
+reader dispatches these two contracts to the original multiview validator;
+it does not accept arbitrary self-declared schema versions. Owner file and
+content hashes, scope flags, root and bank parent bindings remain checked
+during admission and reuse. Bank manifests and repeat records remain schema 1.
+This compatibility repair changes no scientific contract or training recipe.
+
 RECIPE embeds the unchanged donor recipes and explicitly overrides their
 historical random seeds through new streams. For root seed 1101 or 1102,
 each stream is the unsigned little-endian integer of the first four bytes of

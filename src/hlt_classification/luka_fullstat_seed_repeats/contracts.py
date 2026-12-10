@@ -38,6 +38,26 @@ def read(path, kind=None):
     return validate(obj, kind)
 
 
+def read_multiview_owner(path):
+    """Only the two original teacher-owner contracts, with their own versions.
+
+    CONCAT's owner is SPEC/v2; recovered FUSION's owner is RECOVERY_SPEC/v1.
+    Bank manifests and new repeat records remain schema 1. Do not infer an
+    arbitrary accepted schema from the file's self-reported version.
+    """
+    from hlt_classification.luka_fullstat_multiview import contracts as original
+    obj = load_json(path)
+    kinds = {'LUKA_FULLSTAT_MULTIVIEW_SPEC/v2': 'SPEC',
+             'LUKA_FULLSTAT_MULTIVIEW_RECOVERY_SPEC/v1': 'RECOVERY_SPEC'}
+    kind = kinds.get(obj.get('contract'))
+    if kind is None:
+        raise ValueError('Unsupported historical multiview owner: '+str(path))
+    original.validate(obj, kind)
+    if Path(obj['root']).resolve() != Path(path).resolve().parent:
+        raise ValueError('Historical multiview owner root differs: '+str(path))
+    return obj
+
+
 def seed_streams(seed):
     if type(seed) is not int or seed not in SEEDS:
         raise ValueError('Unregistered repetition seed')

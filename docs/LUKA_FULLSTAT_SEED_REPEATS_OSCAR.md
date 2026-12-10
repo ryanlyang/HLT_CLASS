@@ -28,6 +28,39 @@ HANDOFF and LEGACY_SOURCE_MAP also have campaign entries. Stage only those
 new hunks with `git add -p` if the files contain other uncommitted work.
 Do not include unrelated already-staged changes without reviewing them.
 
+## Repair the registration failure at commit 28177031
+
+The first launch at `28177031245cfc7c61a1ee51fc44364f59856736` stopped
+while reading CONCAT's historical schema-2 campaign spec with a schema-1
+reader. This was before the new campaign spec was published and before any
+submission. The repair uses the original validators for CONCAT's v2 owner
+and recovered FUSION's v1 owner in registration and bank loading, retaining
+the checksum and parent checks. The launcher also creates its log before
+starting the background process, eliminating the initial `tail` race.
+
+Local verification: 44 seed-repeat and historical multiview-recovery tests
+passed with installed Weaver 0.5.3, including real multiview bank loading and
+CPU/CUDA miniature recovery workers. Both shell scripts pass `bash -n`.
+No remote execution or new preflight job was performed for this repair.
+
+Commit and push the repair paths explicitly:
+
+```powershell
+git add -- src/hlt_classification/luka_fullstat_seed_repeats/contracts.py src/hlt_classification/luka_fullstat_seed_repeats/banks.py src/hlt_classification/luka_fullstat_seed_repeats/registration.py scripts/launch_luka_fullstat_seed_repeats.sh tests/test_luka_fullstat_seed_repeats.py docs/contracts/LUKA_FULLSTAT_SEED_REPEATS.md docs/LUKA_FULLSTAT_SEED_REPEATS_OSCAR.md
+git diff --cached --stat
+git diff --cached
+git commit -m "Fix historical teacher schemas and seed-repeat launch log"
+git push origin HEAD:main
+git rev-parse HEAD
+```
+
+Use that **new commit** in the detached command below. Its new commit-derived
+paths leave the failed launch log intact. Do not delete the old `.launch`
+directory or try to resume this pre-registration failure. The posted scratch
+quota was 152.25 GiB used out of 512 GiB, leaving about 359.75 GiB before other
+reservations; an allowance of 400 GiB therefore exceeds the available space.
+Enter only space available to this campaign, after reservations for other jobs.
+
 ## One detached command on Oscar
 
 The existing restored dataset and target archive are used directly and
