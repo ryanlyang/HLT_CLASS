@@ -120,3 +120,15 @@ checks and validation-only endpoint replay still precede all test decoding.
 This changes preparation evidence handling only: models, ensemble weights,
 population, input construction, numerical tolerances, resources and uncertainty
 protocol are unchanged.
+
+## 2026-12-10: Historical submission-ledger compatibility repair
+
+The subsequent `4db55e4ac75bf072b72e39e9bedcfadae61ee586` launch stopped
+while reading the preserved gate ledger, again before locks or submission. The
+ledger uses `HCWDL_SUBMISSION_LEDGER/v2` and schema version 2; the evaluator's
+generic metadata reader incorrectly required version 1. Both the admission
+reader and the selected-model reader now call the original ledger validator.
+Content hashes, campaign/job bindings and recovery lineage remain checked.
+The evaluator's own schema remains version 1 and the scientific protocol is
+unchanged. Tests construct historical ledgers with the production builder and
+exercise both readers, rather than using invented version-1 ledger fixtures.

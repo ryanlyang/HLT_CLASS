@@ -42,7 +42,7 @@ def binding(anchor, foundation, *, mode=None):
     saved_foundation = read_ref('foundation', gate['foundation'], 'FOUNDATION')
     preflight = read_ref('preflight', science['preflight'], 'PREFLIGHT')
     ledger_path = validate_file_ref(science['gate_ledger'])
-    ledger = c.read(ledger_path)
+    ledger = c.read_historical_ledger(ledger_path)
     refs['gate_ledger'] = file_ref(ledger_path)
     expected_parents = dict(gate=gate['content_hash'], cache=evidence['prepared'],
                             preflight=preflight['content_hash'])

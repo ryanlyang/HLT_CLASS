@@ -69,7 +69,7 @@ def authenticate_model(name, refs, prepared):
         if len(matches) != 1 or any(matches[0][k] != target[k] for k in ('sha256', 'bytes')):
             raise ValueError('Output not bound to receipt: '+name+'/'+key)
     ledger_path = Path(owner['root'])/'submission/submission_ledger.json'
-    ledger = c.read(ledger_path)
+    ledger = c.read_historical_ledger(ledger_path)
     if (ledger.get('dry_run') is not False or ledger['jobs'].get(receipt['task_id']) != receipt['job_id']
             or ledger.get('campaign_spec_sha256') != owner['content_hash']):
         raise ValueError('Historical scheduler binding differs')

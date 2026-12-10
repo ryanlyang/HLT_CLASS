@@ -5,6 +5,7 @@ from hlt_classification.data.cache_contracts import (
     load_json, validate_content_hash, with_content_hash,
 )
 from hlt_classification.jetclass2_delphes.schema import CLASS_NAMES
+from hlt_classification.scouting.hcwdl_recovery import validate_submission_ledger
 
 PREFIX = 'LUKA_FULLSTAT_ENSEMBLE_TEST_'
 MODELS = ('M0HLT', 'OFFLINE', 'MULTI3_C', 'SIX_TEACHER')
@@ -37,6 +38,13 @@ def artifact(kind, *, parents, **fields):
 def read(path, kind=None):
     obj = load_json(path)
     validate_content_hash(obj, expected_contract=obj['contract'] if kind is None else PREFIX+kind+'/v1')
+    return obj
+
+
+def read_historical_ledger(path):
+    """The original training/admission ledgers use HCWDL v2, not evaluator v1."""
+    obj = load_json(path)
+    validate_submission_ledger(obj)
     return obj
 
 

@@ -2,6 +2,7 @@
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
+import json
 import math
 
 import numpy as np
@@ -12,6 +13,7 @@ from hlt_classification.data.cache_contracts import (
     atomic_publish_bytes, deterministic_npz_bytes, with_content_hash, write_immutable_json,
 )
 from hlt_classification.cms_proxy_ladder.contracts import file_ref
+from hlt_classification.scouting.hcwdl_recovery import build_submission_ledger
 from hlt_classification.luka_fullstat_ensemble_test import contracts as c, statistics as s
 from hlt_classification.luka_fullstat_ensemble_test import inference as inf, registration as reg, submission as sub
 from test_luka_fullstat import fullstat  # real tiny ROOT files and registered memberships
@@ -270,6 +272,46 @@ def test_submission_uses_no_gpu_for_report_and_exact_dependency(tmp_path, monkey
         sub.submit(root, authorization=c.AUTHORIZE)
 
 
+@pytest.mark.parametrize('change', [None, 'hash', 'contract', 'schema', 'commands', 'job', 'parent', 'superseded'])
+def test_historical_ledger_uses_its_registered_validator(tmp_path, change):
+    ledger = build_submission_ledger(campaign_spec_sha256='a'*64,
+        jobs=dict(train='100'), commands=dict(train=['sbatch', 'worker.sh']), dry_run=False)
+    original = deepcopy(ledger)
+    if change == 'hash':
+        ledger['jobs']['train'] = '101'
+    elif change == 'contract':
+        ledger['contract'] = 'UNREGISTERED_LEDGER/v2'
+    elif change == 'schema':
+        ledger['schema_version'] = 1
+    elif change == 'commands':
+        ledger['commands'] = {}
+    elif change == 'job':
+        ledger['jobs']['train'] = 'not-a-job-id'
+    elif change == 'parent':
+        ledger['parent_ledger_sha256'] = 'b'*64
+    elif change == 'superseded':
+        ledger['superseded_jobs'] = {'unknown_task': '99'}
+    if change != 'hash':
+        ledger = with_content_hash(ledger)
+    path = tmp_path/'ledger.json'
+    write_immutable_json(path, ledger)
+    if change is not None:
+        with pytest.raises(ValueError):
+            c.read_historical_ledger(path)
+        return
+    assert c.read_historical_ledger(path) == original
+    assert original['contract'] == 'HCWDL_SUBMISSION_LEDGER/v2'
+    assert original['schema_version'] == 2
+    # This repair must not relax the schema of the new evaluator's own records.
+    with pytest.raises(ValueError, match='schema version'):
+        c.read(path)
+    new = c.artifact('SUBMISSION', parents={}, jobs=dict(infer='101'))
+    write_immutable_json(tmp_path/'new.json', new)
+    assert c.read(tmp_path/'new.json', 'SUBMISSION') == new
+    with pytest.raises(ValueError):
+        c.read_historical_ledger(tmp_path/'new.json')
+
+
 @pytest.mark.parametrize('name', list(c.MODELS))
 def test_authenticate_historical_selection_and_reject_stale_payload(tmp_path, monkeypatch, name):
     from hlt_classification.jetclass2_delphes.reporting import evaluate_probabilities
@@ -302,15 +344,23 @@ def test_authenticate_historical_selection_and_reject_stale_payload(tmp_path, mo
         job_id='100', outputs=[file_ref(folder/f, root=tmp_path) for f in
                               ('selected.pt', 'training_report.json', 'validation_predictions.npz')]))
     write_immutable_json(folder/'receipt.json', receipt)
-    write_immutable_json(tmp_path/'submission/submission_ledger.json', with_content_hash(dict(
-        contract='HISTORICAL_SUBMISSION/v1', schema_version=1, campaign_spec_sha256=owner['content_hash'],
-        jobs={folder.name: '100'}, dry_run=False)))
+    ledger_path = tmp_path/'submission/submission_ledger.json'
+    ledger = build_submission_ledger(campaign_spec_sha256=owner['content_hash'],
+        jobs={folder.name: '100'}, commands={folder.name: ['sbatch', 'worker.sh']}, dry_run=False)
+    write_immutable_json(ledger_path, ledger)
     refs = {key: file_ref(folder/file) for key, file in (
         ('checkpoint', 'selected.pt'), ('report', 'training_report.json'),
         ('predictions', 'validation_predictions.npz'), ('receipt', 'receipt.json'))}
     item, actual = reg.authenticate_model(name, refs, 'a'*64)
     assert item['epoch'] == epoch and item['batch_size'] == 256
     np.testing.assert_array_equal(actual['labels'], y)
+    # Valid v2 ledgers still have to bind this campaign and this accepted fit.
+    for fields in (dict(dry_run=True), dict(jobs={folder.name: '101'}),
+                   dict(campaign_spec_sha256='b'*64)):
+        ledger_path.write_text(json.dumps(with_content_hash(dict(ledger, **fields))), encoding='utf-8')
+        with pytest.raises(ValueError, match='scheduler binding'):
+            reg.authenticate_model(name, refs, 'a'*64)
+    ledger_path.write_text(json.dumps(ledger), encoding='utf-8')
     with pytest.raises(ValueError, match='population'):
         reg.authenticate_model(name, refs, 'b'*64)
     (folder/'selected.pt').write_bytes(b'changed')
@@ -416,8 +466,8 @@ def preserved_admission(fullstat, tmp_path, monkeypatch):
         fits_registered_walltime=True, scientific_fit=False, final_test_accessed=False)
     preflight_path = recovered/'preflight/preflight.json'; write_immutable_json(preflight_path, preflight)
     ledger_path = recovered/'gate_submission/submission_ledger.json'
-    ledger = with_content_hash(dict(contract='SUBMISSION/v1', schema_version=1,
-        campaign_spec_sha256=gate['content_hash'], jobs=dict(preflight='100'), dry_run=False))
+    ledger = build_submission_ledger(campaign_spec_sha256=gate['content_hash'],
+        jobs=dict(preflight='100'), commands=dict(preflight=['sbatch', 'worker.sh']), dry_run=False)
     write_immutable_json(ledger_path, ledger)
     science = artifact('RECOVERY_SPEC', parents=dict(gate=gate['content_hash'], cache=cache['content_hash'],
         preflight=preflight['content_hash']), root=str(recovered/'science'), counts=old['counts'],

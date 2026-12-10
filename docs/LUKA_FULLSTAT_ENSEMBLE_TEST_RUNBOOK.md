@@ -12,7 +12,7 @@ See the [plan](plans/LUKA_FULLSTAT_ENSEMBLE_TEST_PLAN.md) and
 
 ## Commit locally
 
-The current worktree contains unrelated work. Stage these new files only; review
+The current worktree contains unrelated work. Stage these task files only; review
 the staged diff before committing. Use `git add -p` to include only this task's
 new entry in shared `docs/HANDOFF.md` and `docs/LEGACY_SOURCE_MAP.md` if desired.
 Do not use `git add .`.
@@ -20,7 +20,7 @@ Do not use `git add .`.
 ```powershell
 git add -- src/hlt_classification/luka_fullstat_ensemble_test scripts/luka_fullstat_ensemble_test.py scripts/launch_luka_fullstat_ensemble_test.sh sbatch/run_luka_fullstat_ensemble_test.sh tests/test_luka_fullstat_ensemble_test.py docs/plans/LUKA_FULLSTAT_ENSEMBLE_TEST_PLAN.md docs/contracts/LUKA_FULLSTAT_ENSEMBLE_TEST.md docs/LUKA_FULLSTAT_ENSEMBLE_TEST_RUNBOOK.md
 git diff --cached --stat
-git commit -m "Add locked FullStat ensemble test evaluation and uncertainty"
+git commit -m "Validate historical ensemble-test ledgers with their registered v2 contract"
 git push origin main
 git rev-parse HEAD
 ```
@@ -120,20 +120,30 @@ estimate; the two different student strategies are not two seeds of one method.
 
 For the first `8f714096_r1` launch, the observed error was a missing scratch
 `cache_manifest.json` during preparation, before locks or jobs were created.
-The patch adds checked use of preserved HOME admission records. Commit and push
+The second `4db55e4a_r1` launch reached the preserved HOME gate ledger, then
+failed because the reader incorrectly expected schema version 1. Historical
+gate and model-owner ledgers use `HCWDL_SUBMISSION_LEDGER/v2`, schema version 2.
+Both readers now use the original ledger validator, retaining hash, exact-job
+and campaign checks. Neither failure reached test particles or job submission.
+
+The patches add checked use of preserved HOME admission records and the correct
+historical ledger validator. Commit and push
 the patched package, tests, plan, contract and this runbook using the local block
 above, then use the normal Oscar launch block with the **new commit hash**.
 Keep the old `.launch` directory and log. Do not use `resume` for this failure:
 there is no registered evaluation or submitted job to resume. Before launching
-the new commit, confirm that the failed attempt still has no evaluation root:
+the new commit, confirm that both failed attempts still have no evaluation root:
 
 ```bash
 bash <<'BASH'
-FAILED=/oscar/home/rlyang/hlt_classification/checkpoints/luka_fullstat_ensemble_test_8f714096_r1
-[[ ! -e "$FAILED" && ! -L "$FAILED" ]] || {
-    echo 'STOP: the old attempt now has evaluation records; inspect before relaunching.'
-    exit 1
-}
+set -euo pipefail
+for OLD in 8f714096 4db55e4a; do
+    FAILED=/oscar/home/rlyang/hlt_classification/checkpoints/luka_fullstat_ensemble_test_${OLD}_r1
+    [[ ! -e "$FAILED" && ! -L "$FAILED" ]] || {
+        echo "STOP: the old attempt has evaluation records: $FAILED"
+        exit 1
+    }
+done
 BASH
 ```
 
@@ -180,6 +190,9 @@ literal bootstrap resampling with ties, AUC finite-difference influences,
 censoring and nonpositive gaps, paired covariance, immutable report restart and
 exact scheduler dependencies. Missing-cache tests cover the preserved-record
 route, corruption and mismatched population rejection, no ROOT reads or cache
-recreation, and worker reauthentication. The focused suite passed36 tests after
-the missing-manifest patch. Local test data are synthetic, not research test jets.
+recreation, and worker reauthentication. Historical ledgers use the production
+v2 builder in both admission and all four model-registration fixtures; checks
+reject wrong contracts/schemas, hashes, IDs, jobs/commands, campaign bindings and
+recovery lineage. Local test data are synthetic, not research test jets.
+The focused installed-Weaver 0.5.3 suite passed 44 tests after the ledger repair.
 Real Oscar acceptance is still an execution step.

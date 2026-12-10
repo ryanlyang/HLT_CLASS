@@ -42,6 +42,13 @@ states `historical_cache_payloads_reverified=false`. This is an additive evidenc
 contract, not a change to numerical evaluation semantics. Older locks with
 `foundation.prepared_metadata` keep that manifest requirement without fallback.
 
+Historical admission and model-owner submission ledgers are explicitly validated
+as `HCWDL_SUBMISSION_LEDGER/v2`, schema version 2, using their original
+`validate_submission_ledger` implementation. This checks their content hashes,
+jobs/commands, exact IDs and recovery lineage. The evaluator additionally checks
+the bound campaign and accepted job. Its own locks and submission records remain
+schema version 1; a historical schema is never accepted by guessing from a file.
+
 An `ACCEPTANCE` compares all four models to saved validation probabilities on
 canonical batches, including longest HLT and OFFLINE examples. Absolute and
 relative tolerances are both 2e-5. The conservative timing estimate must fit
