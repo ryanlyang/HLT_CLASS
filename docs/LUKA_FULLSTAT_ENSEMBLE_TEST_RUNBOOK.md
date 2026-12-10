@@ -20,7 +20,7 @@ Do not use `git add .`.
 ```powershell
 git add -- src/hlt_classification/luka_fullstat_ensemble_test scripts/luka_fullstat_ensemble_test.py scripts/launch_luka_fullstat_ensemble_test.sh sbatch/run_luka_fullstat_ensemble_test.sh tests/test_luka_fullstat_ensemble_test.py docs/plans/LUKA_FULLSTAT_ENSEMBLE_TEST_PLAN.md docs/contracts/LUKA_FULLSTAT_ENSEMBLE_TEST.md docs/LUKA_FULLSTAT_ENSEMBLE_TEST_RUNBOOK.md
 git diff --cached --stat
-git commit -m "Validate historical ensemble-test ledgers with their registered v2 contract"
+git commit -m "Bind ensemble evaluation to authenticated restored FullStat raw files"
 git push origin main
 git rev-parse HEAD
 ```
@@ -43,6 +43,11 @@ records authenticate preparation even if the old scratch cache manifest has
 been purged. A present manifest must still pass validation; neither missing
 training caches nor their targets are rebuilt.
 
+The original 16 ROOT files have now been restored to scratch. The block below
+passes that container explicitly. Registration rechecks every file's original
+size and SHA256 before locking the new location. Historical specifications and
+the failed launch logs stay intact. No old HOME dataset path needs recreating.
+
 ```bash
 bash <<'BASH'
 set -euo pipefail
@@ -50,6 +55,8 @@ BASE=/oscar/home/rlyang/hlt_classification
 REPO="${BASE}/source/HLT_Classification_balanced_ff22b20f"
 SIX="${BASE}/checkpoints/luka_fullstat_six_teacher_memory_2fb09f38_r1/campaign_spec.json"
 RUNTIME="${LUKA_OSCAR_ENV:-${BASE}/environments/new_balanced_oscar_v1}"
+RAW=/oscar/scratch/rlyang/hlt_classification/datasets/luka_fullsim_fullstat_20261015_restore_v1
+test -d "${RAW}/raw"
 checkquota
 read -r -p 'Pushed 40-character ensemble-test commit: ' COMMIT </dev/tty
 read -r -p 'Available HOME GiB (minimum 8): ' QUOTA </dev/tty
@@ -64,7 +71,7 @@ if [[ ! -e "$PROJECT" && ! -L "$PROJECT" ]]; then
 fi
 bash "$PROJECT/scripts/launch_luka_fullstat_ensemble_test.sh" \
     "$COMMIT" "$ROOT" "$SIX" "$RUNTIME" "$QUOTA" \
-    --authorize AUTHORIZE_FULLSTAT_ENSEMBLE_FINAL_TEST_V1
+    --authorize AUTHORIZE_FULLSTAT_ENSEMBLE_FINAL_TEST_V1 --raw-container "$RAW"
 BASH
 ```
 
@@ -115,6 +122,12 @@ These estimate finite **jet-sample** uncertainty for fixed models, conditional
 on observed class/bin counts. Event independence and prior-trial disjointness
 were not verified by the old data contract. There is no matched repeated-seed
 estimate; the two different student strategies are not two seeds of one method.
+
+The requested two new seeds per student are a separate training campaign. The
+restored raw data removes one prerequisite, but the archived embedding banks
+still need checksum verification and the missing HLT TRAIN/validation cache
+needs reconstruction. Those caches are unnecessary for this final-test evaluator.
+Keep the restored raw files and archived targets until both workflows finish.
 
 ## If a job fails
 

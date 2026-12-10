@@ -36,6 +36,85 @@ def predictions(n=110, seed=4):
     return y, p
 
 
+@pytest.fixture
+def restored_raw(fullstat, tmp_path):
+    import shutil
+    original, froot, foundation = fullstat
+    restored = tmp_path/'restored scratch container'
+    shutil.copytree(original/'raw', restored/'raw')
+    return original, restored, froot, foundation
+
+
+def test_restored_raw_binding_uses_original_bytes_without_particle_access(restored_raw, monkeypatch):
+    from hlt_classification.luka_fullstat_ensemble_test import raw_source
+    import uproot
+    original, restored, _, foundation = restored_raw
+    monkeypatch.setattr(uproot, 'open', lambda *a, **k: pytest.fail('must only hash raw bytes'))
+    proof = raw_source.bind(restored, original_container=original, foundation=foundation)
+    raw_source.verify(proof, container=restored, original_container=original, foundation=foundation)
+    assert not (restored/'source.txt').exists() and not (restored/'source.sha256').exists()
+    assert proof['files'] == raw_source.inventory(foundation)
+    assert proof['parents']['foundation'] == foundation['content_hash']
+    assert proof['container'] == str(restored.resolve())
+    assert proof['original_container'] == str(original)
+
+
+@pytest.mark.parametrize('damage', ['missing', 'changed_same_size', 'changed_size'])
+def test_restore_rejects_bad_bytes_before_any_decoding(restored_raw, damage, monkeypatch):
+    from hlt_classification.luka_fullstat_ensemble_test import raw_source
+    import uproot
+    original, restored, _, foundation = restored_raw
+    path = restored/'raw'/foundation['files'][0]['path']
+    if damage == 'missing':
+        path.unlink()
+    elif damage == 'changed_size':
+        path.write_bytes(path.read_bytes()+b'!')
+    else:
+        raw = path.read_bytes()
+        path.write_bytes(bytes([raw[0] ^ 1])+raw[1:])
+    monkeypatch.setattr(uproot, 'open', lambda *a, **k: pytest.fail('must reject before ROOT decoding'))
+    with pytest.raises((ValueError, FileNotFoundError)):
+        raw_source.bind(restored, original_container=original, foundation=foundation)
+
+
+@pytest.mark.parametrize('change', ['container', 'original_container', 'foundation', 'files', 'decoded'])
+def test_restore_rejects_rehashed_location_or_identity_substitution(restored_raw, change):
+    from hlt_classification.luka_fullstat_ensemble_test import raw_source
+    original, restored, _, foundation = restored_raw
+    proof = raw_source.bind(restored, original_container=original, foundation=foundation)
+    if change in ('container', 'original_container'):
+        proof[change] = str(restored.parent/'other')
+    elif change == 'foundation':
+        proof['parents']['foundation'] = 'f'*64
+    elif change == 'decoded':
+        proof['particle_decoding_performed'] = True
+    else:
+        proof['files'][0]['sha256'] = 'f'*64
+    with pytest.raises(ValueError, match='binding differs'):
+        raw_source.verify(with_content_hash(proof), container=restored,
+                          original_container=original, foundation=foundation)
+
+
+def test_restored_raw_decodes_identical_validation_endpoints(restored_raw):
+    from hlt_classification.luka_fullstat import data, cache
+    from hlt_classification.luka_fullstat_ensemble_test import raw_source
+    original, restored, froot, foundation = restored_raw
+    raw_source.bind(restored, original_container=original, foundation=foundation)
+    _, members = data.load(froot)
+    for record, member in zip(foundation['files'], members):
+        entries = np.flatnonzero(member['roles'] == 1)[:2]
+        views = [list(inf.decode_entries(data.authenticate_source(folder, record), record, member,
+                      entries, cache.conventions(foundation['content_hash']), role=1))
+                 for folder in (original, restored)]
+        assert len(views[0]) == len(views[1]) == len(entries)
+        for left, right in zip(*views):
+            for name in ('hlt', 'offline'):
+                for field in ('features', 'vectors'):
+                    np.testing.assert_array_equal(getattr(left[name], field), getattr(right[name], field))
+            for field in ('label', 'identity'):
+                np.testing.assert_array_equal(left[field], right[field])
+
+
 @pytest.mark.parametrize('change', ['weight', 'epoch', 'authorization', 'parent', 'acceptance', 'protocol'])
 def test_changed_lock_cannot_decode_test(tmp_path, change, monkeypatch):
     lock, execution, proof = lock_fixture(tmp_path)
@@ -546,7 +625,8 @@ def test_preserved_admission_rejects_wrong_or_missing_evidence(preserved_admissi
         prep.binding(anchor, a.foundation)
 
 
-def test_worker_rechecks_frozen_admission_without_cache(preserved_admission, tmp_path, monkeypatch):
+@pytest.mark.parametrize('relocated', [False, True])
+def test_worker_rechecks_frozen_admission_without_cache(preserved_admission, tmp_path, monkeypatch, relocated):
     from hlt_classification.luka_fullstat import data
     from hlt_classification.luka_fullstat_ensemble_test import preparation as prep
     a = preserved_admission
@@ -556,10 +636,30 @@ def test_worker_rechecks_frozen_admission_without_cache(preserved_admission, tmp
     lock = dict(source={}, six_spec=file_ref(six_path), models={}, foundation=dict(
         foundation=file_ref(a.froot/'foundation.json'), prepared_binding=proof,
         memberships=[file_ref(a.froot/r['membership']['path']) for r in a.foundation['files']]))
+    if relocated:
+        import shutil
+        from hlt_classification.luka_fullstat_ensemble_test import raw_source
+        original = a.anchor['evidence']['raw_container']
+        restored = tmp_path/'scratch restore'
+        shutil.copytree(Path(original)/'raw', restored/'raw')
+        lock.update(raw_container=str(restored), raw_source_binding=raw_source.bind(
+            restored, original_container=original, foundation=a.foundation))
     monkeypatch.setattr(reg, 'check_source', lambda *a: None)
     result, members = reg.check_inputs(lock)
     assert result == a.foundation
     assert sum(np.count_nonzero(m['roles'] == 2) for m in members) == a.foundation['counts']['final_test']
+    if relocated:
+        changed = deepcopy(lock)
+        changed.pop('raw_source_binding')
+        with pytest.raises(ValueError, match='without a binding'):
+            reg.check_inputs(changed)
+        # Worker rejects a raw file removed since registration before acceptance.
+        raw = restored/'raw'/a.foundation['files'][0]['path']
+        saved = raw.read_bytes()
+        raw.unlink()
+        with pytest.raises(FileNotFoundError):
+            reg.check_inputs(lock)
+        raw.write_bytes(saved)
     a.preflight_path.write_bytes(b'changed')
     with pytest.raises(ValueError):
         reg.check_inputs(lock)

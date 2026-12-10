@@ -49,6 +49,18 @@ jobs/commands, exact IDs and recovery lineage. The evaluator additionally checks
 the bound campaign and accepted job. Its own locks and submission records remain
 schema version 1; a historical schema is never accepted by guessing from a file.
 
+`RAW_SOURCE_BINDING/v1` (schema 1) adds an explicit storage relocation record.
+Its parent is the preserved foundation hash. It binds the historical container,
+canonical absolute current container, and ordered relative path/size/SHA256
+inventory. Registration authenticates every original file with the ordinary
+FullStat raw-byte validator, without decoding particles or requiring deleted
+transfer marker files. The finalist lock embeds this binding and the current
+container. Submission/worker checks reject changed locations, inventory,
+foundation, missing files and size changes; inference still rehashes raw payloads
+before/after reads. Existing locks without this record retain their original
+container and cannot acquire a relocation implicitly. This adds provenance
+evidence only; scientific protocol and original source identities are unchanged.
+
 An `ACCEPTANCE` compares all four models to saved validation probabilities on
 canonical batches, including longest HLT and OFFLINE examples. Absolute and
 relative tolerances are both 2e-5. The conservative timing estimate must fit

@@ -76,6 +76,18 @@ seed repetitions are registered; the two different student methods are not seeds
 
 ## Execution and recovery
 
+On 2026-12-10 the operator restored all 16 original ROOT files from CERN to
+`/oscar/scratch/rlyang/hlt_classification/datasets/luka_fullsim_fullstat_20261015_restore_v1`.
+Their SHA256 checks matched the preserved foundation inventory (23.66 GiB).
+Registration may now explicitly bind this container with `--raw-container`.
+It authenticates every file against the original foundation before publishing
+locks; it neither recreates source markers nor changes historical specifications.
+The new `RAW_SOURCE_BINDING/v1` records both the historical and actual container,
+the original foundation hash, and the exact relative file/size/SHA256 inventory.
+Workers retain their before/after raw-byte authentication and validation parity.
+Existing locks retain their frozen location. This is a storage relocation only;
+the comparison, membership, test-access gate and uncertainty protocol are unchanged.
+
 Two jobs: one L40S inference job (6CPU,64,000MiB,48h ceiling), followed by a
 CPU-only uncertainty job (6CPU,32,000MiB,24h). This replaces the generic Tigris
 miniature requirement for this Oscar-only evaluation with local installed-Weaver

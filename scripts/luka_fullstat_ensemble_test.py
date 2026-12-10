@@ -11,6 +11,7 @@ def main():
     for name in ('root', 'six-spec', 'project', 'commit', 'runtime', 'authorize'):
         p.add_argument('--'+name, required=True)
     p.add_argument('--quota-gib', type=int, required=True)
+    p.add_argument('--raw-container', help='Restored original container containing raw/; authenticated against the foundation')
     for op in ('submit', 'resume', 'infer', 'report', 'results'):
         p = sub.add_parser(op)
         p.add_argument('--root', required=True)
@@ -20,7 +21,7 @@ def main():
     if a.operation == 'prepare':
         from hlt_classification.luka_fullstat_ensemble_test.registration import create
         result = create(a.root, a.six_spec, a.project, a.commit, runtime=a.runtime,
-                        quota_gib=a.quota_gib, authorization=a.authorize)
+                        quota_gib=a.quota_gib, authorization=a.authorize, raw_container=a.raw_container)
         print('FINALISTS LOCKED '+result['content_hash'], flush=True)
     elif a.operation in ('submit', 'resume'):
         from hlt_classification.luka_fullstat_ensemble_test.submission import submit

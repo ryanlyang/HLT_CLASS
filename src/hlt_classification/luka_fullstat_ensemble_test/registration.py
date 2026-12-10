@@ -96,7 +96,7 @@ def authenticate_model(name, refs, prepared):
                 batch_size=batch, coordinate='OFFLINE' if name == 'OFFLINE' else 'D000'), arrays
 
 
-def create(root, six_spec, project, commit, *, runtime, quota_gib, authorization):
+def create(root, six_spec, project, commit, *, runtime, quota_gib, authorization, raw_container=None):
     if authorization != c.AUTHORIZE:
         raise PermissionError('Explicit fixed-ensemble test authorization required')
     root = Path(root).absolute()
@@ -112,7 +112,9 @@ def create(root, six_spec, project, commit, *, runtime, quota_gib, authorization
         raise ValueError('Expected completed six-teacher subclass-on campaign')
     # Refuse overlapping old data/source/output directories.
     evidence = s['anchor']['evidence']
-    for protected in (six_spec.parent, Path(project), Path(evidence['raw_container']), Path(evidence['foundation_root'])):
+    actual_raw = evidence['raw_container'] if raw_container is None else raw_container
+    for protected in (six_spec.parent, Path(project), Path(evidence['raw_container']),
+                      Path(actual_raw), Path(evidence['foundation_root'])):
         if root.is_relative_to(protected.resolve()) or protected.resolve().is_relative_to(root):
             raise ValueError('New evaluation root overlaps protected input')
     foundation, members = data.load(evidence['foundation_root'], expected_gate=evidence['foundation_gate'])
@@ -121,6 +123,8 @@ def create(root, six_spec, project, commit, *, runtime, quota_gib, authorization
     from .preparation import binding
     prepared = binding(s['anchor'], foundation)
     print('Preparation authentication: '+prepared['mode'], flush=True)
+    from .raw_source import bind
+    raw_binding = bind(actual_raw, original_container=evidence['raw_container'], foundation=foundation)
     frefs = dict(foundation=file_ref(Path(evidence['foundation_root'])/'foundation.json'),
                 prepared_binding=prepared,
                 memberships=[file_ref(validate_file_ref(r['membership'], root=Path(evidence['foundation_root'])))
@@ -154,7 +158,8 @@ def create(root, six_spec, project, commit, *, runtime, quota_gib, authorization
         raise ValueError('Runtime prefix or installed Weaver sources differ')
     lock = c.artifact('FINALIST', parents=dict(six_spec=s['content_hash'], foundation=foundation['content_hash']),
         root=str(root), source=snapshot, protocol=c.protocol(), models=models, foundation=frefs,
-        raw_container=evidence['raw_container'], prepared_hash=evidence['prepared'], six_spec=file_ref(six_spec),
+        raw_container=raw_binding['container'], raw_source_binding=raw_binding,
+        prepared_hash=evidence['prepared'], six_spec=file_ref(six_spec),
         cudnn_v8_disabled=evidence['cudnn_v8_disabled'], final_test_accessed=False,
         historical_lineage_scope='selected_outputs_receipts_owner_specs_ledgers_membership_and_validation_replay')
     c.check_finalist(lock)
@@ -176,6 +181,12 @@ def check_inputs(lock):
     validate_file_ref(lock['foundation']['foundation'])
     foundation, members = data.load(Path(lock['foundation']['foundation']['path']).parent,
                                    expected_gate=six['anchor']['evidence']['foundation_gate'])
+    if 'raw_source_binding' in lock:
+        from .raw_source import verify as verify_raw
+        verify_raw(lock['raw_source_binding'], container=lock['raw_container'],
+                   original_container=six['anchor']['evidence']['raw_container'], foundation=foundation)
+    elif 'raw_container' in lock and lock['raw_container'] != six['anchor']['evidence']['raw_container']:
+        raise ValueError('Historical lock raw container moved without a binding')
     if 'prepared_binding' in lock['foundation']:
         from .preparation import verify
         verify(lock['foundation']['prepared_binding'], six['anchor'], foundation)
