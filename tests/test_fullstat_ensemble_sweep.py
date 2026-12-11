@@ -105,9 +105,10 @@ def saved(tmp_path, monkeypatch):
     ids[:, :8] = np.arange(len(y), dtype=np.int64).view(np.uint8).reshape(-1, 8)
     definitions, owners = {}, {}
     for index, (name, (rel, epoch, _)) in enumerate(s.MODELS.items()):
+        legacy = name in ('M0HLT', 'OFFLINE')
         folder = checkpoints/rel; folder.mkdir(parents=True, exist_ok=True)
         root = folder.parent
-        owner = with_content_hash(dict(contract='LUKA_FULLSTAT_FIXTURE_SPEC/v1', schema_version=1,
+        owner = with_content_hash(dict(contract='LUKA_FULLSTAT_RECOVERY_SPEC/v1' if legacy else 'LUKA_FULLSTAT_FIXTURE_SPEC/v1', schema_version=1,
             root=str(root), counts=counts, source_commit='f'*40, final_test_accessed=False))
         write_immutable_json(root/'campaign_spec.json', owner)
         owners.setdefault(root, dict(owner=owner, jobs={}, commands={}))
@@ -122,15 +123,20 @@ def saved(tmp_path, monkeypatch):
             parents=dict(prepared='a'*64), node=dict(coordinate='OFFLINE' if name == 'OFFLINE' else 'D000'),
             selected_pass=epoch, validation_history=history, validation=metrics, selected_weights_restored=True,
             baseline=dict(metrics, macro_ovr_auc=metrics['macro_ovr_auc']-.02), final_test_accessed=False))
+        if legacy:
+            report = with_content_hash(dict(report, foundation_sha256='a'*64, parents={}))
         write_immutable_json(folder/'training_report.json', report)
         (folder/'selected.pt').write_bytes(b'checkpoint fixture; never deserialized')
         atomic_publish_bytes(folder/'validation_predictions.npz', deterministic_npz_bytes(dict(
             identities=ids, labels=y, probabilities=p)))
-        receipt = with_content_hash(dict(contract='LUKA_FULLSTAT_FIXTURE_TASK/v1', schema_version=1,
+        receipt = with_content_hash(dict(contract='LUKA_FULLSTAT_TASK/v1' if legacy else 'LUKA_FULLSTAT_FIXTURE_TASK/v1', schema_version=1,
             parents=dict(spec=owner['content_hash']), task_id=folder.name, source_commit='f'*40,
             job_id=str(100+index), report_hash=report['content_hash'], final_test_accessed=False,
             outputs=[file_ref(folder/f, root=root) for f in ('selected.pt', 'training_report.json', 'validation_predictions.npz')]))
-        write_immutable_json(folder/'task_receipt.json', receipt)
+        if legacy:
+            receipt.pop('report_hash')
+            receipt = with_content_hash(dict(receipt, dependencies={}, result=dict(report_sha256=report['content_hash'])))
+        write_immutable_json(folder/('receipt.json' if legacy else 'task_receipt.json'), receipt)
     for root, item in owners.items():
         write_immutable_json(root/'submission/submission_ledger.json', build_submission_ledger(
             campaign_spec_sha256=item['owner']['content_hash'], jobs=item['jobs'], commands=item['commands'], dry_run=False))
@@ -154,6 +160,39 @@ def test_authentication_and_no_test_or_raw_payload_reads(saved, monkeypatch):
     models = s.authenticate(saved)
     assert len(opened) == len(models) == 7
     assert models['FINETUNED']['provenance']['selected_epoch'] == 6
+    for name, model in models.items():
+        expected = 'receipt.json' if name in ('M0HLT', 'OFFLINE') else 'task_receipt.json'
+        assert Path(model['provenance']['receipt']['path']).name == expected
+    assert not (saved/s.MODELS['M0HLT'][0]/'task_receipt.json').exists()
+
+
+@pytest.mark.parametrize('name', ['M0HLT', 'OFFLINE', 'SIX_TEACHER', 'MULTI3_C', 'SUBCLASS', 'FINETUNED', 'SPLITHEAD'])
+@pytest.mark.parametrize('mode', ['missing', 'wrong'])
+def test_report_receipt_binding_is_required_for_each_producer(saved, name, mode):
+    legacy = name in ('M0HLT', 'OFFLINE')
+    path = saved/s.MODELS[name][0]/('receipt.json' if legacy else 'task_receipt.json')
+    receipt = json.loads(path.read_bytes())
+    if mode == 'missing':
+        if legacy:
+            receipt['result'].pop('report_sha256')
+        else:
+            receipt.pop('report_hash')
+    elif legacy:
+        receipt['result']['report_sha256'] = 'b'*64
+    else:
+        receipt['report_hash'] = 'b'*64
+    path.write_text(json.dumps(with_content_hash(receipt)), encoding='utf-8')
+    with pytest.raises(ValueError, match='report hash'):
+        s.authenticate_model(saved, name)
+
+
+@pytest.mark.parametrize('name', ['M0HLT', 'SPLITHEAD'])
+def test_receipt_layout_is_explicit_not_an_existence_fallback(saved, name):
+    folder = saved/s.MODELS[name][0]
+    old, other = ('receipt.json', 'task_receipt.json') if name == 'M0HLT' else ('task_receipt.json', 'receipt.json')
+    (folder/old).rename(folder/other)
+    with pytest.raises(FileNotFoundError):
+        s.authenticate_model(saved, name)
 
 
 @pytest.mark.parametrize('failure', ['payload', 'ledger', 'role', 'selection', 'coordinate', 'duplicate', 'order'])

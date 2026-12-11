@@ -23,3 +23,12 @@ reader, inference, teacher fit or checkpoint reselection belongs to this module.
 The registered input and basename allowlist is checked before payload decoding.
 The comparison uses seven saved validation files (five students plus anchors).
 Full source and training-payload lineage are not independently replayed.
+
+Historical publication layouts are explicit: original M0HLT and OFFLINE use
+`receipt.json` with `result.report_sha256`; the five students use
+`task_receipt.json` with `report_hash`. Both must bind the selected report hash.
+The recorded provenance retains the actual receipt path. There is no
+existence-based fallback to a different receipt (in particular, split-head
+training also has a lower-level `receipt.json` that is not its task publication).
+This compatibility repair does not change v1 pooling, selection or output
+semantics and does not alter any historical artifact.

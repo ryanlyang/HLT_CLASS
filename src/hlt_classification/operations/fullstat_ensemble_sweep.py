@@ -106,7 +106,13 @@ def authenticate_model(checkpoints, name):
     folder = Path(checkpoints)/relative
     # Fixed paths and basenames, no discovery or automatic substitution of test files.
     report = read(folder/'training_report.json')
-    receipt = read(folder/'task_receipt.json')
+    # Original FullStat worker publishes receipt.json with result.report_sha256;
+    # later student workers publish task_receipt.json with report_hash. The
+    # split-head folder can also contain a lower-level receipt.json: never use
+    # it as a fallback for the campaign-bound task publication.
+    legacy_anchor = name in ('M0HLT', 'OFFLINE')
+    receipt_path = folder/('receipt.json' if legacy_anchor else 'task_receipt.json')
+    receipt = read(receipt_path)
     owners = [p/'campaign_spec.json' for p in (folder.parent, folder.parent.parent)
               if (p/'campaign_spec.json').is_file()]
     if not owners:
@@ -134,7 +140,9 @@ def authenticate_model(checkpoints, name):
             raise ValueError('Output missing/duplicated in receipt: '+name+'/'+filename)
         checked = validate_file_ref(bound[0], root=owner_path.parent)
         refs[key] = dict(bound[0], path=str(checked.resolve()))
-    if receipt.get('report_hash', report['content_hash']) != report['content_hash']:
+    bound_report = (receipt.get('result', {}).get('report_sha256') if legacy_anchor
+                    else receipt.get('report_hash'))
+    if bound_report != report['content_hash']:
         raise ValueError('Selected report hash differs')
     prepared = report.get('foundation_sha256', report.get('parents', {}).get('prepared'))
     if not isinstance(prepared, str) or len(prepared) != 64:
@@ -157,7 +165,7 @@ def authenticate_model(checkpoints, name):
             or evaluate_probabilities(a['labels'], a['probabilities']) != report['validation']):
         raise ValueError('Saved validation predictions/metrics/identities differ: '+name)
     return dict(report=report, arrays=a, prepared=prepared,
-        provenance=dict(refs=refs, owner=file_ref(owner_path), receipt=file_ref(folder/'task_receipt.json'),
+        provenance=dict(refs=refs, owner=file_ref(owner_path), receipt=file_ref(receipt_path),
                         ledger=file_ref(ledger_path), selected_epoch=epoch))
 
 

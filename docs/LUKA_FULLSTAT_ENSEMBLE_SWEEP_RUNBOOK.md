@@ -151,6 +151,18 @@ the program never substitutes another model or another split.
 
 ## Interrupted analysis
 
+The first submission, job `10420279` from commit `76c17327`, stopped while
+opening M0HLT's task receipt, before registering the sweep or calculating any
+candidate. That source incorrectly assumed `task_receipt.json` for every model.
+The repair uses the original anchors' `receipt.json`/`result.report_sha256` and
+the five students' `task_receipt.json`/`report_hash`, with checksums still required.
+
+For that failure, commit and push the updated operations module, tests, this
+runbook and the ensemble-sweep contract. Run the submission block above with
+the **new pushed commit**. The new commit prefix gives it a fresh source and
+output directory; preserve the failed launch's records. No retraining,
+checkpoint repair, target regeneration or deletion is needed.
+
 Candidate receipts allow the CLI's explicit `--resume` under the same committed
 source, runtime versions and input hashes. Use it in a CPU allocation only after
 the earlier exact job is terminal. A `running.claim` left by abrupt termination
