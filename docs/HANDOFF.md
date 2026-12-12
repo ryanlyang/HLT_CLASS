@@ -1,5 +1,83 @@
 # Current Handoff
 
+## 2026-12-11: TD600K implemented locally; Hydra qualification outstanding
+
+The user authorized implementation through queue readiness, leaving full science
+unsubmitted. Added `luka_target_diversity_600k_hydra/`, its frozen registry and
+thin CLI/workers, focused tests, a new v1 contract document and the
+[implementation evidence](LUKA_TARGET_DIVERSITY_600K_HYDRA_VALIDATION.md).
+Implemented the 122-fit DAG, 49 exact objectives, full C/A/reference, eleven
+physical teachers, eight query teachers, native students/query controls,
+six-class contrastive sampling/reference, sharded normalized banks, population
+binding, bounded ROOT reads, ragged physical/native caches and tree caches.
+Also implemented the production update/whole-fit loop, RAW/EMA selection,
+TRAIN BN copies, exact committed restart, publication/native export, metrics,
+nonselecting gradient diagnostics, saved-prediction uncertainty, source/runtime
+guards, durable exact-ID Slurm intents/reconciliation, release/report wrappers,
+and explicitly disposable real-data qualification paths. These paths are locally
+tested and still require genuine Hydra measurement before admission.
+
+Scientific design v1.3 explicitly freezes the unused final Lorentz coordinate
+MLP, preserves zero-pT constituents through an independent physical container,
+and uses common full-tree TRAIN node moments before T03 selection. The 122-fit
+matrix, additional budget10, roles, RAW targets and HLT deployment are unchanged.
+The operator confirmed the exact original population hash and counts remotely:
+600000 TRAIN / 150000 validation, maximum HLT/OFFLINE supports 280/316 in TRAIN
+and 221/247 in validation. This is the existing Run-2 population, not FullStat.
+HOME has about26 GiB free. The first physical/native cache layout alone would
+use31.18 GiB, so compact storage now keeps rebuildable physical/tree inputs,
+decoded targets, raw staging and technical-model outputs on node-local working
+storage, retaining authenticated metadata and scientific outputs in HOME.
+The operator explicitly requested less persistent saving. Default dense target
+banks now use process-owned RAM with small durable BANK_RECIPE archives, full
+expected payload hashes, exact moments, witnesses, IDs/labels and RAW O logits.
+The recipe cannot supply embeddings until a full bank has been regenerated and
+every target/moment/witness hash matches. Large process-owned buffers vanish on
+exit/kill; no large unreserved RAM cache is left between Slurm allocations.
+Recipe/RAM integration and cold-rebuild accounting are implemented and locally
+tested; actual cold costs and full-support resources still require measurement.
+Lossless byte-shuffle/zlib remains an optional tested encoding, and verified
+completed-fit restart retirement is implemented. No dataset deletion occurred.
+Donor inspection commit is `e1ec5184f9d4ee7b315590a04cde03096017c0f5`;
+`donors.json` records 277 transitive actual-byte pins and differences from HEAD.
+The source map records semantic migrations and reused runtime interfaces.
+No external architecture source or pretrained checkpoint was ported.
+
+Evidence: four existing baseline checks passed before edits; the complete new
+focused suite passed213 tests in262.53s from the isolated source worktree against
+Weaver0.5.3, matching
+the operator-reported Hydra version, with Python3.10.19 and Torch2.5.1.
+Separately, all73 distinct model/objective paths passed actual B128/tail64
+updates in86.55s. Conda Torch license discovery was fixed using the exact
+installed build/cache; actual Torch shared-library hashes are pinned. Later
+focused tests passed full process-RAM training/publication/verification,
+coherent source-bound admission, and a complete disposable qualification worker
+with interrupted optimizer resume and exact target-bank regeneration. Two later
+tests passed fresh-process CPU helper measurements in15.67s, preventing GPU
+miniature RAM from inflating CPU-helper requests. The suite
+includes installed-Weaver CPU forward/input/parameter-gradient
+and native export equality; all teacher shapes/gradients/reloads; fusion context
+gradients; Lorentz covariance; real synthetic TTree sealed-role reading; cache
+and bank corruption/incomplete publication checks; source guards and CLI.
+These are local checks, not full-support resource qualification or Hydra evidence.
+
+No scientific fit, model-training Slurm job, environment change on
+Hydra, job cancellation or existing-job mutation occurred. The operator ran a
+two-minute filesystem probe as job354375: gpu2201 has seven A6000s and515700 MiB
+RAM; /ltmp254 GiB total has22 GiB available; /dev/shm252 GiB has252 GiB available.
+This is a storage probe, not a production-worker model miniature.
+Read-only SSH authentication
+failed with publickey rejection. The user can run eventual technical commands
+in their password-authenticated terminal; no password is requested/stored.
+
+Not queue-ready. The isolated branch `codex/td600k-campaign-qualification` contains
+only this campaign and its required context; its final local suite and source
+audit passed. Next: authenticate the exact pushed source; run real Hydra
+production miniatures using the [operator runbook](LUKA_TARGET_DIVERSITY_600K_HYDRA_RUNBOOK.md); qualify
+actual GPU-node scratch/RAM/time and HOME quota; produce the full admitted dry
+run. The 26-GiB layout is a design being measured, not an admitted capacity claim.
+Existing dirty research work is preserved; the goal remains active.
+
 ## 2026-12-06: Isolated D20 600k follow-up implementation
 
 A subsequent completion audit added authenticated22-cell existing-reference

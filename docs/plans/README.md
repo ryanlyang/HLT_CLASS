@@ -1,5 +1,15 @@
 # Scientific Implementation Plans
 
+The [Hydra 600k target-diversity implementation plan](LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md)
+fixes the proposed two-family, 122-fit campaign: 24 teacher/reference fits and
+49 HLT configurations at two seeds. It specifies the fresh Multi3+C analogue,
+full-tree/graph/set/Lorentz offline targets, class-query vectors, eleven mixtures,
+weight-10 main and weight-5 companion budgets, unchanged native HLT deployment,
+versioned artifact/DAG requirements and qualification gates. Its machine-readable
+appendix is a design registry, not an executable or submitted campaign.
+The [implementation evidence](../LUKA_TARGET_DIVERSITY_600K_HYDRA_VALIDATION.md)
+records current tested components and the remaining production/qualification work.
+
 The [600k D20 strength/timing/normalization plan](LUKA_D20_600K_STRENGTH_TIMING_NORMALIZATION_PROPOSAL.md)
 describes four additional weight-sweep fits and ten timing fits at the
 original seeds10/11, twelve solution-oriented fits, two checkpoint-mixing

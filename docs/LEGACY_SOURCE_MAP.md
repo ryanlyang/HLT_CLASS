@@ -1,5 +1,46 @@
 # Legacy Donor-Source Map
 
+## 2026-12-11: TD600K implementation inspection and semantic migration
+
+Inspection commit: `e1ec5184f9d4ee7b315590a04cde03096017c0f5`.
+Destination: `luka_target_diversity_600k_hydra/` and its thin CLI.
+The package's `donors.json` records actual consumed SHA256 values for 277
+transitive internal donor files and explicitly flags working bytes that differ
+from that inspection commit. A clean execution must pin its own final source;
+these inspection pins do not authenticate the dirty workspace as committed.
+
+Direct semantic donors/reused interfaces:
+
+- `luka_balanced_reconstruction_hydra/population.py`: unchanged identity subset
+  selection/replay and authorized source spans; no reconstruction is adopted.
+- `luka_balanced_reconstruction_hydra/basket_reader.py`: bounded temporary ROOT
+  basket buffers with final interpretation restricted to caller-authorized spans.
+- `luka_fullsim/{particles,stage2}.py`: source fields, PID/charge, units and
+  tracking applicability; new `physics.py` retains zero-pT constituents rather
+  than changing the historical strictly-positive-pT container.
+- `literature_context/transform.py` and `cms_proxy_ladder/inputs.py`: unchanged
+  native seventeen-feature frontend; positive-pT byte parity is tested.
+- `cms_proxy_ladder/views.py` and `luka_u100_multiview/views.py`: matched U100
+  field replacement and source-blind full union; new implementations preserve
+  measured frontend bytes and full cardinality under TD600K ownership.
+- `models/particle_transformer.py`: native Weaver configuration/factory interface;
+  new six-output wrappers, queries and removable predictors have independent roles.
+- `luka_fullsim/alljets_fusion_sync.py`, `context_fusion/inputs.py` and
+  `jetclass2_delphes/{salience_learned_model,dzfix_fusion_model}.py`: full-pair
+  fusion geometry and synchronous activation storage; new six-output streams
+  are constructed without modifying the historical eleven-output factories.
+- `luka_u100_contrastive/{sampling,losses}.py` and
+  `luka_fullstat_multi3_contrastive/sampling.py`: exclusion-dependent RNG calls,
+  proposal/component order, FP32 matching and stable ties. The new sampler
+  explicitly versions six-class quotas, capacity and RNG rather than inheriting
+  the eleven-class validator.
+- `data/cache_contracts.py`: unchanged hashing and immutable publication.
+
+New Lund/ParticleNet/PFN/EFN/Lorentz/query models implement the active plan's
+equations; no external architecture source or pretrained checkpoint is ported.
+Installed Weaver is external runtime source, locally tested at 0.5.3 and 0.5.5. Final
+installed-source/license pins and genuine Hydra qualification remain outstanding.
+
 ## 2026-12-06: D20 600k strength/timing follow-up
 
 Inspection/adaptation commit: c488944490fbd169e2d8b000745553e9655f0e8a.

@@ -50,6 +50,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "hlt_classification.scouting" = ["resources/fitted_strict_v1/*"]
+"hlt_classification.luka_target_diversity_600k_hydra" = ["registry.json", "donors.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

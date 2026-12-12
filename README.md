@@ -1,5 +1,13 @@
 # HLT Classification
 
+The [600k target-diversity implementation plan](docs/plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md)
+specifies the proposed 122-fit Hydra campaign: fresh Multi3+C, offline
+representation teachers, class-specific evidence targets and fixed combinations.
+New-target budgets are 10 (main) and 5 (selected companions); student seeds 10/11
+share frozen RAW teacher banks. The implementation is locally tested; see the
+[current validation record](docs/LUKA_TARGET_DIVERSITY_600K_HYDRA_VALIDATION.md).
+Measured resources and genuine Hydra qualification remain outstanding.
+
 The [600k D20 strength/timing follow-up](docs/LUKA_D20_600K_FOLLOWUP_RUNBOOK.md)
 implements 26 whole-fit jobs at seeds10/11, two checkpoint-mixture evaluations,
 adaptive gradient controls and delayed EMA companions. It preserves the original

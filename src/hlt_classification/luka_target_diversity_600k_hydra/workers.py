@@ -1,0 +1,268 @@
+"""Shared production workers; CLI and Slurm scripts contain no scientific semantics."""
+import gc
+import os
+from pathlib import Path
+
+from . import artifacts as a,contracts as c,registry as r,source,environment,population,data
+from . import technical_population,execution,submission,qualification,loaders,training,publication,verification
+from . import resources
+from . import working_cache,ram_store
+
+
+def bind_source(root,project,*,development=False):
+    value=source.snapshot(project,require_pushed=not development,development=development)
+    return a.publish(root,"control/source.json",value)
+
+
+def setup(root,*,project,dataset,original_population,development=False,preparation_available_bytes=None,working_root=None):
+    root = Path(root).resolve()
+    if (root/"control/source.json").exists():
+        src=c.validate(a.read(root,"control/source.json"),"SOURCE",technical=development)
+        source.verify(project,src,development=development)
+        if not development and not src["remote_containment"]: raise ValueError("Preparation requires authenticated pushed source")
+    else: src=bind_source(root,project,development=development)
+    env = environment.capture(source_hash=src["content_hash"],technical=development)
+    a.publish(root,"control/environment.json",env)
+    if not (root/"population").exists():
+        population.bind(dataset,original_population,root/"population",source_hash=src["content_hash"])
+    pop = population.Population(root/"population",source_hash=src["content_hash"])
+    a.publish(root,"control/population.json",pop.manifest)
+    audit=technical_population.scalar_audit(pop)
+    inventory=resources.preparation_inventory(pop,audit)
+    a.publish(root,"control/preparation_inventory.json",inventory)
+    working_base=None if working_root is None else Path(working_root).resolve()
+    prepared=root/"inputs" if working_base is None else working_base/src["content_hash"]/pop.manifest["content_hash"]/"inputs"
+    available=resources.probe_storage(prepared.parent)
+    if preparation_available_bytes is None:
+        return dict(stage="scalar_audit_only",source=src["content_hash"],population=pop.manifest["content_hash"],
+            preparation=inventory,filesystem=available,execution_admitted=False,
+            next_step="Confirm actual allocated quota before explicitly requesting physical preparation")
+    if type(preparation_available_bytes) is not int or preparation_available_bytes <= 0:
+        raise ValueError("Explicit available allocated preparation bytes required")
+    if working_base is None or working_base==root:
+        raise ValueError("Compact execution requires an explicit separate node-local working root")
+    workspace=c.artifact("TECHNICAL_SPEC",technical=True,parents=dict(source=src["content_hash"],population=pop.manifest["content_hash"]),
+        policy="node_local_rebuildable_inputs_and_technical_qualification/v1",working_root=str(working_base),
+        backend="process_owned_ram/v1",lifetime="allocated_process")
+    a.publish(root,"control/workspace.json",workspace)
+    runtime=working_cache.allocate(working_base,src["content_hash"],pop.manifest["content_hash"],development=development)
+    cap=ram_store.budget(runtime)
+    if inventory["preparation_bytes"]>min(preparation_available_bytes,cap if cap is not None else preparation_available_bytes):
+        raise MemoryError("Allocated working RAM cannot hold the scalar-audited preparation inventory")
+    prepared=runtime/"inputs"
+    inputs,preparation_measure=resources.measure(lambda:data.prepare(pop,prepared,source_hash=src["content_hash"]),device="cpu")
+    if prepared.resolve()!=(root/"inputs").resolve(): working_cache.retain_metadata(prepared,root/"inputs")
+    a.publish(root,"control/inputs.json",inputs)
+    a.publish(root,"control/preparation_receipt.json",c.artifact("TECHNICAL_RECEIPT",technical=True,
+        parents=dict(source=src["content_hash"],environment=env["content_hash"],population=pop.manifest["content_hash"],inputs=inputs["content_hash"]),
+        full_scientific_population_preparation=True,learning_updates=0,measurement=preparation_measure,
+        ram_payloads=ram_store.statistics(),allocated_slurm_job_id=os.environ.get("SLURM_JOB_ID"),
+        cpus=int(os.environ.get("SLURM_CPUS_PER_TASK","0")),backend="process_owned_ram/v1"))
+    return dict(source=src["content_hash"],environment=env["content_hash"],population=pop.manifest["content_hash"],inputs=inputs["content_hash"],execution_admitted=False)
+
+
+def technical_setup(root):
+    root = Path(root).resolve()
+    src = a.read(root,"control/source.json")
+    pop = population.Population(root/"population",source_hash=src["content_hash"])
+    target = working_cache.runtime(root)/"technical"
+    if not (target/"population/population_binding.json").exists():
+        technical_population.build(pop,target/"population",source_hash=src["content_hash"])
+    subset = technical_population.Population(target/"population",pop,source_hash=src["content_hash"])
+    for name,ref in subset.manifest["ordered_arrays"].items():
+        copied=a.array(root/"technical/population",ref["path"],a.load_array(target/"population",ref))
+        if copied!=ref: raise ValueError("Retained technical population array bytes differ")
+    a.publish(root,"technical/population/population_binding.json",subset.manifest)
+    value=data.prepare(subset,target/"inputs",source_hash=src["content_hash"],technical=True)
+    working_cache.retain_metadata(target/"inputs",root/"technical/inputs",technical=True)
+    return value
+
+
+def qualify(root,task):
+    root = Path(root).resolve()
+    src = c.validate(a.read(root,"control/source.json"),"SOURCE")
+    env = c.validate(a.read(root,"control/environment.json"),"ENVIRONMENT")
+    # Technical evidence must be measured with the exact release source and runtime.
+    if not src["committed_exactly"] or not src["remote_containment"]: raise ValueError("Qualification requires pushed source")
+    source.verify(Path(__file__).resolve().parents[3],src)
+    environment.verify(env,source_hash=src["content_hash"])
+    pop = population.Population(root/"population",source_hash=src["content_hash"])
+    technical_root=working_cache.runtime(root)/"technical"
+    if not (technical_root/"population/population_binding.json").exists(): technical_setup(root)
+    subset = technical_population.Population(technical_root/"population",pop,source_hash=src["content_hash"])
+    try:
+        if task=="helpers":
+            receipt=qualification.helpers(technical_root,source_hash=src["content_hash"],environment_hash=env["content_hash"],
+                project=Path(__file__).resolve().parents[3],python_executable=env["python"]["executable"],library_directory=env["library_directory"],campaign_root=root)
+        else:
+            operation=qualification.core if task=="core" else qualification.qualify_task
+            args=(technical_root,subset) if task=="core" else (task,technical_root,subset)
+            receipt=operation(*args,source_hash=src["content_hash"],environment_hash=env["content_hash"])
+    except Exception as error:
+        job=os.environ.get("SLURM_JOB_ID","local")
+        path=technical_root/f"qualification/failures/{task}/{job}.json"
+        failure=a.read(path.parent,path.name) if path.exists() else c.artifact("TECHNICAL_RECEIPT",technical=True,
+            task=task,source_hash=src["content_hash"],environment_hash=env["content_hash"],passed=False,
+            acceptance_eligible=False,error_type=type(error).__name__,error=str(error))
+        a.publish(root,f"technical/qualification/failures/{task}/{job}.json",failure)
+        raise
+    return a.publish(root,f"technical/qualification/{task}.json",receipt)
+
+
+def qualify_all(root):
+    from . import qualification_report
+    root=Path(root)
+    technical_setup(root)
+    tasks=list(qualification_report.tasks()); completed={}; failed={}; pending=list(tasks)
+    dependencies=r.dependencies()
+    while pending:
+        ready=[task for task in pending if all(parent in completed or parent in failed for parent in dependencies[task])]
+        if not ready: raise ValueError("Technical qualification DAG cannot make progress")
+        for task in ready:
+            if any(parent in failed for parent in dependencies[task]):
+                failed[task]=dict(status="blocked_by_technical_parent",parents=list(dependencies[task]))
+            else:
+                try:
+                    path=root/"technical/qualification"/(task+".json")
+                    if path.exists():
+                        receipt=c.validate(a.read(path.parent,path.name),"TECHNICAL_RECEIPT",technical=True)
+                        source_value=c.validate(a.read(root,"control/source.json"),"SOURCE")
+                        environment_value=c.validate(a.read(root,"control/environment.json"),"ENVIRONMENT")
+                        if receipt["source_hash"]!=source_value["content_hash"] or receipt["environment_hash"]!=environment_value["content_hash"]:
+                            raise ValueError("Existing technical receipt has different source/runtime")
+                        # Payloads are revalidated by every actual consumer;
+                        # this metadata skip alone is not admission evidence.
+                    else: receipt=qualify(root,task)
+                    completed[task]=receipt["content_hash"]
+                except Exception as error:
+                    failed[task]=dict(status="technical_failure",error_type=type(error).__name__,error=str(error))
+            pending.remove(task)
+    if not failed:
+        for helper in ("core","helpers"):
+            path=root/"technical/qualification"/(helper+".json")
+            if not path.exists(): qualify(root,helper)
+        src=c.validate(a.read(root,"control/source.json"),"SOURCE")
+        env=c.validate(a.read(root,"control/environment.json"),"ENVIRONMENT")
+        qualification_report.coverage(root,source_hash=src["content_hash"],environment_hash=env["content_hash"],seal=True)
+    result=c.artifact("TECHNICAL_RECEIPT",technical=True,completed=completed,failed=failed,
+        scientific_fits_executed=0,technical_fits=len(tasks),final_test_reader=False,scientific_quality_gate=False,
+        passed=not failed,live_scheduler_queried=False)
+    a.publish(root,"technical/qualification/all.json",result)
+    if failed: raise RuntimeError("Technical qualification has failed or blocked paths; inspect retained per-task evidence")
+    return result
+
+
+def qualification_campaign(root,*,project,dataset,original_population,working_root,ram_bytes):
+    """One allocated process: full metadata preparation, disposable chains, sealed proof."""
+    setup(root,project=project,dataset=dataset,original_population=original_population,
+        working_root=working_root,preparation_available_bytes=ram_bytes)
+    runtime=working_cache.runtime(root)
+    # Complete durable scientific cache metadata precedes discarding these
+    # rebuildable buffers. Technical inputs have their own typed population.
+    ram_store.discard_working_subtree(runtime/"inputs")
+    gc.collect()
+    result=qualify_all(root)
+    from . import admission
+    measured=admission.candidate(root)
+    a.publish(root,"technical/qualification/admission_candidate.json",measured)
+    return dict(qualification=result,admission_candidate=measured,scientific_submission=False)
+
+
+def fit(root,task,attempt):
+    try: return _fit(root,task,attempt)
+    except Exception as error:
+        job=int(os.environ.get("SLURM_JOB_ID","0"))
+        # Only an exact accepted campaign attempt may leave even a failure marker.
+        accepted=submission.accepted_attempt(root,task,job)
+        if accepted["attempt"]!=attempt: raise
+        marker=c.artifact("TASK",parents=dict(accepted=accepted["content_hash"]),task=task,attempt=attempt,
+            accepted_job_id=job,stage="technical_failure",error_type=type(error).__name__,error=str(error),scientific_quality_gate=False)
+        a.publish(root,f"attempts/{task}/{attempt:04d}/stages/99_failure.json",marker)
+        raise
+
+
+def _fit(root,task,attempt):
+    root = Path(root).resolve(); r.cell(task)
+    spec,values = execution.load(root,verify_runtime=True)
+    site = qualification.allocation()
+    accepted = submission.accepted_attempt(root,task,site["slurm_job_id"])
+    if accepted["attempt"] != attempt: raise PermissionError("Worker attempt differs from exact accepted journal")
+    def mark(number,stage):
+        a.publish(root,f"attempts/{task}/{attempt:04d}/stages/{number:02d}_{stage}.json",c.artifact("TASK",
+            parents=dict(spec=spec["content_hash"],accepted=accepted["content_hash"]),
+            task=task,attempt=attempt,accepted_job_id=site["slurm_job_id"],stage=stage))
+    mark(1,"authenticated_allocation")
+    profile = values["resources"]["profiles"][values["resources"]["task_profiles"][task]]
+    if (site["cpus"] != profile["cpus"] or site["gpu_identity"]["memory_bytes"] < profile["gpu_memory_bytes"]
+            or profile["gpu_type"] not in site["scontrol"] or site["gpu_identity"]!=profile["gpu_identity"]):
+        raise PermissionError("Actual allocation differs from qualified profile")
+    import torch
+    torch.set_num_threads(profile["cpus"])
+    pop = population.Population(root/"population",source_hash=values["source"]["content_hash"])
+    workspace=working_cache.runtime(root)
+    prepared=working_cache.ensure(root/"inputs",workspace/"inputs",pop,task,source_hash=values["source"]["content_hash"])
+    train = data.TaskInputs(prepared,pop,task,"train",source_hash=values["source"]["content_hash"])
+    val = data.TaskInputs(prepared,pop,task,"validation",source_hash=values["source"]["content_hash"])
+    bank = loaders.targets(root,task,pop,source_hash=values["source"]["content_hash"],working_root=workspace)
+    parents = execution.parents(spec,values,task,{name:value.manifest for name,value in bank.items()})
+    probe = qualification.startup(task,train,bank,device="cuda:0",technical=True)
+    receipt = c.artifact("TECHNICAL_RECEIPT",technical=True,task=task,source_hash=values["source"]["content_hash"],
+        environment_hash=values["environment"]["content_hash"],actual_parents=parents,**site,
+        passed=True,reset_weights_optimizer_rng=probe["reset_weights_optimizer_rng"],probe=probe)
+    a.publish(root,f"attempts/{task}/{attempt:04d}/startup.json",receipt)
+    mark(2,"training_entered")
+    # This constructs a fresh canonical model and restores scientific state only
+    # from a committed scientific epoch, never from the disposable startup probe.
+    report,selected,kernel,store = training.fit(task,root/"fits"/task,train,val,bank,
+        parents=parents,job_id=site["slurm_job_id"],device="cuda:0")
+    del kernel; gc.collect(); torch.cuda.empty_cache()
+    mark(3,"export_entered")
+    result = publication.finalize(task,root/"fits"/task,train,val,report,selected,
+        parents=parents,population_hash=pop.manifest["content_hash"],device="cuda:0",job_id=site["slurm_job_id"],
+        raw_root=workspace/"raw_exports"/f"{task}_{site['slurm_job_id']}",compression=None,working_root=workspace/"targets",
+        bank_mode="reconstructable",bank_working_root=workspace/"bank_exports"/f"{task}_{site['slurm_job_id']}")
+    verification.fit(root/"fits"/task,task,train,val,parents=parents,population_hash=pop.manifest["content_hash"])
+    mark(4,"published_and_verified")
+    marker = c.artifact("TASK",parents=dict(spec=spec["content_hash"],fit=result["content_hash"],
+        startup=receipt["content_hash"],accepted=accepted["content_hash"]),task=task,attempt=attempt,
+        accepted_job_id=site["slurm_job_id"],stage="published_and_verified",scientific_quality_gate=False)
+    a.publish(root,f"attempts/{task}/{attempt:04d}/task.json",marker)
+    store.retire_completed(marker)
+    return marker
+
+
+def verify(root,task=None):
+    root = Path(root).resolve()
+    spec,values = execution.load(root,verify_runtime=False)
+    src = values["source"]["content_hash"]
+    pop = population.Population(root/"population",source_hash=src)
+    rows = []
+    for name in (r.fits() if task is None else (task,)):
+        r.cell(name)
+        if not (root/"fits"/name/"fit.json").exists():
+            rows.append(dict(task=name,status="missing",payloads_verified=False)); continue
+        train=verification.role_metadata(pop,name,"train")
+        val=verification.role_metadata(pop,name,"validation")
+        bank = loaders.targets(root,name,pop,source_hash=src,metadata_only=True)
+        parents = execution.parents(spec,values,name,{k:v.manifest for k,v in bank.items()})
+        fit = verification.fit(root/"fits"/name,name,train,val,parents=parents,population_hash=pop.manifest["content_hash"])
+        rows.append(dict(task=name,status="published",payloads_verified=True,fit_hash=fit["content_hash"]))
+    return c.artifact("PROGRESS",parents=dict(spec=spec["content_hash"]),rows=rows,evidence_scope="full_retained_payload_authentication",live_scheduler_queried=False)
+
+
+def release(root,attempt,authorization):
+    spec,values = execution.load(root,verify_runtime=True)
+    job = int(os.environ.get("SLURM_JOB_ID","0"))
+    accepted = submission.accepted_attempt(root,"release",job)
+    if accepted["attempt"] != attempt: raise PermissionError("Release allocation identity differs")
+    plan = c.validate(a.read(root,"command_plan.json"),"COMMAND_PLAN")
+    return submission.release(root,spec=spec,resources=values["resources"],plan=plan,authorization=authorization)
+
+
+def report(root,attempt):
+    from . import reporting
+    spec,values = execution.load(root,verify_runtime=True)
+    accepted = submission.accepted_attempt(root,"report",int(os.environ.get("SLURM_JOB_ID","0")))
+    if accepted["attempt"] != attempt: raise PermissionError("Report allocation identity differs")
+    result = reporting.results(root)
+    return a.publish(root,f"attempts/report/{attempt:04d}/results.json",result)

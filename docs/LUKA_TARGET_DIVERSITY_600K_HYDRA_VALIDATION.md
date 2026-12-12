@@ -1,0 +1,144 @@
+# TD600K implementation evidence
+
+Status on 2026-12-11: implemented and locally tested; not queue-ready.
+Authority: [active plan](plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
+Contract: [TD600K v1](contracts/LUKA_TARGET_DIVERSITY_600K_HYDRA.md).
+
+## Implemented components
+
+The new package `src/hlt_classification/luka_target_diversity_600k_hydra/`
+contains the frozen 122-fit registry/DAG, independent artifact envelopes,
+draw-endpoint schedules, exact losses for all 49 student configurations,
+full-cardinality C/A with exhaustive reference, graph/set/Lorentz teachers,
+class-query teachers, six-output foundation adapters, native student export,
+six-class contrastive sampling with reference, normalization and sharded target
+banks with directly reproduced RAW witnesses. Population binding and the bounded
+ROOT reader replay the original membership. Ragged physical caches and full
+tree caches, with cached relations and TRAIN-only node moments, are implemented
+and tested. The production update/whole-fit loop, exact committed restart,
+RAW/EMA selection, TRAIN BN copies, publication/native export, retained-payload
+verification, gradient/teacher diagnostics and paired sample uncertainty exist.
+Compact storage, qualification and measured admission paths are implemented;
+genuine Hydra qualification and execution admission remain outstanding.
+
+Read-only CLI: `scripts/luka_target_diversity_600k_hydra.py` supplies registry,
+describe, design-only/admitted dry-run, retained metadata progress/results,
+retained-payload verify, paired uncertainty and explicit resume-plan. Scientific
+workers require source/runtime/resource/storage/Hydra acceptance and exact
+accepted Slurm journals. Release requires a separate authorization grant.
+No admitted execution, authorization grant or accepted job exists.
+
+`donors.json` records 277 transitive internal inspection pins at repository HEAD
+`e1ec5184f9d4ee7b315590a04cde03096017c0f5`, with actual consumed SHA256 values
+and byte-match flags. It is an explicitly technical inspection record, not a
+claim that the dirty worktree is clean or that execution source is pushed.
+The new mathematical models are implementations of the plan equations; no
+external model source or pretrained weights have been ported.
+
+## Local checks so far
+
+The four existing baseline recipe/scaffold checks passed before edits.
+The current focused suite has exercised:
+
+- Exact registry agreement with the Markdown appendix, counts, aliases, true
+  dependencies, rational weights, all 49 objective values and label-only masks.
+- Hand-calculated trees, all-leaf conservation, exhaustive-reference parity,
+  permutations, physical ties, wrapped angles, zero-pT leaves and roundoff.
+- FP64 unique-row normalization, cross-shard gather, RAW witness reproduction,
+  ordered joins, corruption, incomplete publication and no-overwrite failures.
+- Full 1025-candidate/six-class sampling, 4096 proposals, independent membership
+  and ranking reference, all-equal ties, repeat anchors and diagnostic streams.
+- Every new physical/query teacher's classifier-connected slots and finite
+  gradients; strict reload; single-leaf graph paths; PFN/EFN/Lorentz properties;
+  six-output FUSION with nonzero injections and context gradients.
+- Native installed-Weaver forward, feature-gradient, parameter-gradient and
+  stripped-deployment equality; Q10 gradient routing and B06/B07 paired starts.
+- Actual synthetic TTree reads through the production reader, sealed spans,
+  reduced-out NaN rows, legacy physical/frontend/hybrid/union byte parity,
+  and zero-pT retention by the independent physical container.
+- Read-only CLI behavior and source-guard corruption/uncommitted-source rejection.
+
+Local model testing uses Python 3.10.19, Torch 2.5.1 and an isolated, pinned
+Weaver 0.5.3 installation under ignored workspace scratch, matching the operator's
+Hydra report. Earlier checks also passed with Weaver0.5.5. Existing environments
+were not modified. Weaver 0.4.17 was inspected separately and has the older
+sequence-first interface; it does not qualify these adapters.
+
+The final isolated-source focused suite passed **213 tests in262.53s** against
+Weaver0.5.3. This includes all73 distinct teacher/reference and student
+model/objective paths through actual B128/tail64 updates. Conda Torch license
+discovery was fixed using its exact matching installed package/cache evidence;
+the runtime fingerprint also records actual Torch shared-library hashes.
+Subsequent focused checks passed bounded-spawn/serial tree-byte parity (six
+tests in8.85s), the full process-RAM training/publication/verification/retirement
+lifecycle (four in36.94s), coherent admission/Slurm/CLI controls (seven in12.42s),
+and the complete disposable qualification worker (one in40.30s), including
+interrupted optimizer resume and exact cold target regeneration. Two later
+fresh-process CPU-helper tests passed in15.67s; helper measurements exclude
+the parent's live GPU-miniature payloads and include fresh-process startup.
+The full isolated-source refresh includes both helper tests. All four Bash
+workers pass `bash -n`; 16 direct local plan/contract/runbook/evidence links
+resolve. The source audit covers344 consumed files, verifies all277 internal
+donor bytes, and finds no forbidden `Fresh_check` runtime imports. The CLI
+design-only dry run reports exactly122 nodes and explicitly remains unadmitted.
+Exact Git blobs are queried through one `git cat-file --batch` operation. Fresh
+confined workspace test roots avoid the existing Windows TEMP directory's
+permission problem; existing temporary directories were not removed or changed.
+No full repository test result or real-Hydra acceptance is claimed.
+
+## Compact storage and operator evidence
+
+The operator's read-only population summary matches the frozen hash exactly:
+600k TRAIN /150k natural validation; HLT/OFFLINE maxima280/316 and221/247.
+Total HLT/OFFLINE constituent counts are40484204 /47961828 over those roles.
+The original four-view physical/native array layout alone requires33475945272
+bytes, about31.18 GiB; full trees add more. That layout cannot fit26 GiB HOME
+free, independently of the18.02-GiB dense target lower bound.
+
+The operator requested less persistent saving. Default dense target banks,
+inputs/trees, raw staging and disposable technical models now use immutable
+buffers owned by the allocated Python process. NumPy views share buffers;
+the OS releases large data on exit/kill. Only small JSON metadata can remain
+in a working namespace. Scientific HOME stores small BANK_RECIPE archives,
+selected weights, moments, witnesses, IDs/labels, RAW O logits and results.
+Required dense targets are regenerated from the exact selected RAW teacher;
+all expected shard/moment/witness/full-manifest hashes must match before use.
+Read-only verification authenticates retained recipes without performing model
+inference. Lossless byte-shuffle/zlib is an optional independently tested encoding.
+Two full restarts remain while incomplete. After complete verified FIT/TASK,
+an own-root plan/receipt can retire full optimizer restarts. Selected states,
+predictions, banks, moments, witnesses and journals remain protected.
+
+Actual tensor-value inventory, before serialization overhead or hard links:
+183982376 bytes selected teachers;1680444416 bytes student native RAW/EMA;
+1782092032 bytes additional student full RAW/EMA states. The maximum estimated
+restart tensor-value inventory is95135024 bytes. These are local architecture
+measurements, not measured Hydra filesystem totals. Real compression, active
+restart counts, publication, quota and node working storage still need admission.
+No FullStat population, raw dataset replacement or deletion is involved.
+
+## Remaining requirements
+
+Exact pushed execution source and actual Hydra runtime/license qualification;
+full-support GPU/RAM/time and compact persistent
+storage measurement; genuine Hydra production-worker miniatures; and the
+complete source-bound admitted dry run remain outstanding. Optional target
+compression is not assumed in admission. The [operator runbook](LUKA_TARGET_DIVERSITY_600K_HYDRA_RUNBOOK.md)
+prepares these checks without scientific release. No final-test reader exists.
+
+Hydra SSH was attempted read-only using the repository's documented key and
+`rlyang@ssh.cs.brown.edu`; authentication failed with `Permission denied
+(publickey)`. The user can run technical qualification from their existing
+password-authenticated terminal when the complete commands are ready. No
+password was requested or stored. No remote artifact, queue status, job,
+environment or source availability has been directly authenticated by this task.
+Operator-provided probes report Torch2.5.1+cu118, Weaver0.5.3, typed
+nvidia_rtx_a6000 availability and the capacity above. These are pasted operator
+observations, not installed-Weaver GPU parity or a genuine miniature.
+
+There has been no scientific submission, cancellation, existing-job mutation,
+Tigris acceptance or real Hydra model miniature. Operator storage probe354375
+reported gpu2201 with seven A6000s and515700 MiB RAM, /ltmp22 GiB available and
+/dev/shm252 GiB available. Its read-only filesystem workload does not qualify
+models or exact resource profiles. The next implementation work is
+finishing compact-storage/resource/qualification integration and revalidation.

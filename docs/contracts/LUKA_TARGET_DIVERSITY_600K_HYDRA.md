@@ -1,0 +1,163 @@
+# TD600K contracts v1
+
+Authority: [implementation plan](../plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
+Prefix: `LUKA_TARGET_DIVERSITY_600K_HYDRA_<KIND>/v1`. Historical Luka artifacts
+retain their original contracts. No implicit upgrade or cross-campaign reuse.
+
+The executable registry, common envelopes, physical/tree/model/loss primitives,
+training/publication workers, resource/storage admission and execution guards
+described below are implemented and locally tested. Measured real Hydra
+acceptance remains required. This document is not queue authorization.
+
+Every envelope has a canonical SHA256 content hash, schema version, exact parent
+hashes, explicit scientific or disposable technical scope, and fixed development
+validation flags. Technical artifacts cannot satisfy scientific validators.
+Neither poor metrics nor degenerate finite targets invalidate an artifact.
+Malformed/nonfinite inputs, scope changes and changed source bytes fail closed.
+
+## Registry, recipe and source
+
+`SCIENCE_REGISTRY` embeds the frozen design fixture: 24 teacher/reference fits,
+49 student configurations at seeds 10/11, 122 scientific fits. `registry.json`
+equals the machine-readable appendix of the active plan. Aliases T12/Q09/Q10
+resolve to O/Q01/Q01. True producer dependencies have no student-to-student or
+artificial family serialization. Rational weights preserve additional budget
+10 or the eight selected budget-5 configurations. Main Multi3+C remains present.
+
+`RECIPE` binds the exact population, six classes, 120 sampling cells, full support,
+B128 with tail64, 20 epochs, draw endpoint LR/ramp/EMA clocks, RAW teacher targets,
+RAW primary and EMA05 companion. Deployment remains native six-output HLT ParT.
+
+`SOURCE` inventories transitive internal imports and campaign entry files.
+Execution requires exact consumed bytes committed at the bound commit. A
+development snapshot explicitly reports uncommitted consumed paths and cannot
+qualify a scientific execution. A clean checkout must also authenticate pushed
+source and the exact installed runtime before Hydra acceptance. Source inventory
+does not imply that a new architecture has passed runtime qualification.
+
+## Population, physical inputs and trees
+
+`POPULATION_BINDING` replays the original population hash
+`21175a03adc3d847e62d84a447b04525fc813207685a37d0b0dcb630acafd1f1`
+and parent `5092ce94a5e32fac10bdbd5b91b1becddc3fe9123affc41a93a0b312db2ea616`.
+Only TRAIN/validation ordered identities, labels, pT and original parent indices
+are exported. Validation is natural; test and unused particle reads are sealed.
+
+The ROOT reader authenticates source bytes before and after reading, checks
+particle counts against scalars, reads contiguous single-role spans, discards
+reduced-out rows before physical construction, and authenticates selected order.
+Native 17-feature bytes and positive-pT physical conversion are tested against
+existing adapters. TD600K uses its own physical container to retain zero-pT and
+zero-energy constituents; it never changes the historical container or filters
+such particles. Negative energy, mass beyond the declared roundoff tolerance,
+invalid charge/PID or tracking applicability fail closed.
+
+C/A trees use all supplied leaves, FP64 physical distances, E-scheme additions,
+canonical physical multiset tie keys, and exactly N-1 splits. Heap candidate
+maintenance is checked against the exhaustive reference and hand calculations.
+Tree/graph descriptors are teacher-only. Tree collation prepares flat edges on
+CPU to avoid per-node CUDA synchronization. Empty split graphs use learned
+readouts with explicit connected zero gradients for conditional parameters.
+
+## Teachers, students and losses
+
+New model implementations are campaign adaptations of the cited mathematical
+architectures, not ports claiming upstream benchmark parity. Every exported
+slot lies on the teacher's classifier path. Class query slots never receive
+the true class in forward. The Lorentz adaptation keeps six defined coordinate
+updates; the last coordinate MLP is explicitly frozen because no later scalar
+block reads that update. It remains available to coordinate diagnostics.
+
+Students have independent slot predictors, isolated construction RNGs, and
+unchanged native classifiers. Q10/B07 add removable query pools reading the last
+particle block once. Q09 labels affect the loss mask only. B06/Q01 and B07/Q10
+share the corresponding initial auxiliary tensors. Mixtures average losses in
+each target's own coordinate space. All auxiliary parameters vanish on export.
+
+Six-class contrastive sampling uses the new `TD600K_CONTRASTIVE_SAMPLER/v1`
+domain, full 4096 proposals and 1024 distinct negatives, identity/group
+exclusions, deterministic hard ranks and sufficient per-class capacity 820
+after worst exclusions. The independent reference uses slow membership and
+CPU lexicographic ranking; production uses vectorized filtering and stable
+batched ranking. All-zero finite keys remain a scientific observation.
+
+## Banks and immutable publication
+
+`BANK` binds exact source/population/checkpoint/selection/architecture/input
+parents, producer, TRAIN role, RAW/eval mode, ordered IDs/labels, semantic slots,
+FP32 payloads and FP64 population moments. Moments include each unique TRAIN
+jet once; std floor is 0.001. Export batches are 128, retained shards 8192 rows.
+Witness selection ranks full batch starts by the specified SHA256 domain and
+retains up to sixteen full batches, with direct checkpoint re-forward parity.
+
+Normalized shards, moments and witnesses are completely published before a
+bank manifest becomes reusable. Scientific publication uses a durable
+`BANK_RECIPE`: the full expected bank manifest and every expected payload hash,
+selected RAW checkpoint lineage, exact moments, ordered IDs/labels and direct
+RAW/normalized witnesses. Dense normalized shards are working data. A recipe
+cannot supply embeddings until regeneration from the selected RAW teacher
+matches the complete frozen manifest, including all shard hashes. Only
+builder-owned authenticated raw staging is retired, with plan and receipt.
+A partial root is not reusable. Consumers authenticate every payload and exact
+ordered population before use. Labels and construction IDs are joins/metadata,
+never deployable inputs. Aliases do not duplicate arrays or re-fit moments.
+
+OFFLINE additionally retains temperature-one RAW six-logit shards for U100.
+Teacher publication strictly reloads selected RAW weights, reproduces the saved
+validation predictions and exports the TRAIN bank. Finite target degeneracy
+and poor teacher scores are non-gating diagnostics.
+
+`NPY_BYTESHUFFLE4_ZLIB/v1` is an optional lossless array encoding, alongside
+uncompressed NPY. Stored bytes and decoded NPY bytes each have independent
+SHA256/length bindings. Decoded working copies authenticate before mmap/reuse;
+the stored FP32 values, moments and direct witnesses are unchanged. Raw staging
+may use a separate fresh owned working root and is retired by exact references.
+Working physical/tree caches rebuild from original roles and must match the
+complete retained metadata and hashes. Student forwards use only HLT views;
+producer-specific TRAIN caches may be reconstructed to regenerate authorized
+supervision, without exposing them to the student forward.
+
+The default working backend is `process_owned_ram/v1`: immutable bytes owned by
+the allocated Python process, with zero-copy read-only NumPy views. Large arrays
+are not named RAM files and disappear on process exit or kill. Each allocation
+uses a fresh job/PID/source/population namespace, a payload cap of 75% of actual
+allocated RAM, and full measured RSS admission at 85%. Small JSON metadata may
+remain in the namespace. No unreserved cross-job RAM cache is assumed. Cold
+input and target regeneration are included in measured whole-fit bounds.
+
+`EPOCH` retains the exact restart state and embedded selections. Two committed
+generations remain while incomplete. `RETENTION_PLAN`/`RETENTION_RECEIPT` may
+retire the last full restarts only after a complete verified FIT and durable
+TASK. Retained selections, reports, predictions, teacher banks and epoch lineage
+are reauthenticated before retirement or subsequent retained-output verification.
+Published fits with retired restart states cannot resume optimizer updates.
+An interrupted owned epoch is preserved under a new explicit attempt; unknown
+or corrupt partial directories fail closed.
+
+## Read-only planning and current limits
+
+The CLI provides registry, describe, dry-run, retained-metadata progress/results,
+full retained-payload verify, paired saved-prediction uncertainty and explicit
+resume-plan. Design-only dry runs lack source/runtime/resource/Hydra admission;
+admitted dry runs authenticate SPEC/COMMAND_PLAN. Saved progress is distinct
+from live scheduler accounting. Exact resume admission requires fresh terminal
+accounting for every accepted prior attempt and authenticated same-source epochs.
+
+SPEC binds all 122 rows and recipe/source/runtime/input/resource/storage/Hydra
+acceptance hashes. Submission requires a separate exact authorization grant,
+exclusive intent, `--parsable` acceptance journal and true producer IDs.
+Ambiguous responses preserve their claims until exact accounting reconciles
+them. The durable CPU release and afterany report are separately counted helpers.
+Actual-parent startup probes are disposable and all trajectory state is reset.
+Qualification uses all 73 distinct model/objective paths, maximum-support
+witnesses, warmed sampled full/tail updates, interrupted optimizer resume,
+exact cold bank regeneration, installed-Weaver parity and fresh-process CPU
+helper probes that exclude retained GPU-miniature RAM.
+Disposable payloads are authenticated while RAM remains live; a sealed
+source/runtime/receipt-bound qualification proof survives their release and
+cannot initialize scientific fits. Admission requires that proof, measured
+resources and fresh filesystem plus explicit operator allocation evidence.
+The persistent estimate includes selected outputs and three active restart
+generations per admitted simultaneous fit, with at least max(1 GiB, 5% of
+available bytes) headroom. These guards do not imply that any real Hydra
+receipt or admitted SPEC exists. See the [operator runbook](../LUKA_TARGET_DIVERSITY_600K_HYDRA_RUNBOOK.md).
