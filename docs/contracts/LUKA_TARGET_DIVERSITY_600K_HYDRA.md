@@ -142,6 +142,11 @@ resume-plan. Design-only dry runs lack source/runtime/resource/Hydra admission;
 admitted dry runs authenticate SPEC/COMMAND_PLAN. Saved progress is distinct
 from live scheduler accounting. Exact resume admission requires fresh terminal
 accounting for every accepted prior attempt and authenticated same-source epochs.
+Progress and results authenticate saved epoch hash chains and stage/job lineage,
+carry actual epoch costs and best provisional readouts, and distinguish startup,
+training and export failures from finite poor results. A valid published outcome
+remains visible after a later cleanup failure. All are saved observations rather
+than live scheduler telemetry. Describe exposes exact coefficient schedules.
 
 SPEC binds all 122 rows and recipe/source/runtime/input/resource/storage/Hydra
 acceptance hashes. Submission requires a separate exact authorization grant,
@@ -153,6 +158,10 @@ Qualification uses all 73 distinct model/objective paths, maximum-support
 witnesses, warmed sampled full/tail updates, interrupted optimizer resume,
 exact cold bank regeneration, installed-Weaver parity and fresh-process CPU
 helper probes that exclude retained GPU-miniature RAM.
+Those helpers include actual source/runtime authentication and explicit scaling
+to all122 rows,20 epochs and both readouts. Their measured wall request can grow
+within the site ceiling; the exact final request is checked with scheduler
+test-only, and Python metadata growth is charged to the host RAM bound.
 Disposable payloads are authenticated while RAM remains live; a sealed
 source/runtime/receipt-bound qualification proof survives their release and
 cannot initialize scientific fits. Admission requires that proof, measured

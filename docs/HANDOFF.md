@@ -61,6 +61,24 @@ gradients; Lorentz covariance; real synthetic TTree sealed-role reading; cache
 and bank corruption/incomplete publication checks; source guards and CLI.
 These are local checks, not full-support resource qualification or Hydra evidence.
 
+Post-commit acceptance audit: additional tiny-model tests now exercise complete
+twenty-epoch cycles with a scaled technical clock and deliberately uninformative
+inputs. Three resume checks passed in83.41s across epochs3 and17, including exact
+EMA/AdamW/selection/prediction equality. The full122-row synthetic cycle passed
+in2514.17s, with every row completing20 epochs, publication and verification
+despite chance-level AUC. These are tiny test-only architectures, not scientific
+fits or Hydra admission evidence.
+Read-only reporting now carries failure/dependency distinctions, exact accepted
+IDs, authenticated epoch costs, best provisional readouts, parameter counts and
+coefficient schedules. It preserves published outcomes after cleanup failures.
+Six reporting cases and an all122-row metadata replay passed. CPU helper bounds
+now cover source/runtime authentication, all20 epochs/two readouts and explicit
+metadata memory; requests adapt to measured costs and receive exact scheduler
+test-only validation. Seventeen focused regressions passed in30.92s. The refreshed
+isolated-source suite passed224 tests in291.27s, excluding only the separately
+passed122-row matrix case. All225 current focused cases have therefore passed;
+no architecture or training-recipe change occurred.
+
 No scientific fit, model-training Slurm job, environment change on
 Hydra, job cancellation or existing-job mutation occurred. The operator ran a
 two-minute filesystem probe as job354375: gpu2201 has seven A6000s and515700 MiB
@@ -72,11 +90,20 @@ in their password-authenticated terminal; no password is requested/stored.
 
 Not queue-ready. The isolated branch `codex/td600k-campaign-qualification` contains
 only this campaign and its required context; its final local suite and source
-audit passed. Next: authenticate the exact pushed source; run real Hydra
+audit passed. The initial freeze was
+`1b704837150b0927f814950807ac59f64957f691`; the branch's current follow-up HEAD
+adds the audited reporting/resource fixes and tests. Use the current exact HEAD
+for qualification. The main branch and index are unchanged.
+Automatic approval review rejected its GitHub push for missing explicit
+authorization to upload the research implementation/docs to that destination;
+the user has been asked to approve the exact commit/repository/new branch.
+No upload occurred. Next: obtain that authorization and authenticate the exact
+pushed source; run real Hydra
 production miniatures using the [operator runbook](LUKA_TARGET_DIVERSITY_600K_HYDRA_RUNBOOK.md); qualify
 actual GPU-node scratch/RAM/time and HOME quota; produce the full admitted dry
 run. The 26-GiB layout is a design being measured, not an admitted capacity claim.
-Existing dirty research work is preserved; the goal remains active.
+Existing dirty research work is preserved. Required external steps remain
+blocked on publication authorization and authenticated Hydra execution.
 
 ## 2026-12-06: Isolated D20 600k follow-up implementation
 

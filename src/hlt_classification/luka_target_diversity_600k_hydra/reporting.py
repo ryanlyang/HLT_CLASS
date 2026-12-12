@@ -21,6 +21,7 @@ def quantities(measured):
 def results(root,*,technical=False):
     root = Path(root)
     registry = r.registry()
+    observed={row["task"]:row for row in planning.progress(root,technical=technical)["rows"]}
     saved = {}; lineage = None
     for task in r.fits():
         if not (root/"fits"/task/"fit.json").exists(): continue
@@ -39,18 +40,16 @@ def results(root,*,technical=False):
     for task in r.fits():
         definition = r.cell(task)
         parents = r.dependencies()[task]
-        row = dict(task=task,role=definition["role"],seed=definition["seed"],status="pending",
-            accepted_job_id=None,producer_availability={p:p in saved for p in parents},
+        row = dict(observed[task],role=definition["role"],seed=definition["seed"],
+            producer_availability={p:p in saved for p in parents},
             supervision_producers=list(parents),readouts={},metadata_verified=False,payloads_verified=False)
-        attempt = submission.latest(root,task)
-        if attempt is not None:
-            row["attempt"] = attempt[0]["attempt"]
-            row["accepted_job_id"] = None if attempt[1] is None else attempt[1]["job_id"]
-            row["status"] = "submission_ambiguous" if attempt[1] is None else "accepted_saved_observation"
         if task in saved:
             fit,report = saved[task]
             row.update(status="published_metadata_only",metadata_verified=True,completed_epochs=fit["epochs"],
                 source_hash=fit["parents"]["source"],late16_20_auc=report["late16_20_auc"])
+            arch_path=a.authenticate(root/"fits"/task,fit["architecture"])
+            arch=c.validate(a.read(arch_path.parent,arch_path.name),"ARCHITECTURE",dict(source=fit["parents"]["source"]),technical=technical)
+            row["parameter_counts"]={key:arch[key] for key in ("total_parameters","trainable_parameters","native_parameters","auxiliary_parameters")}
             for name,record in fit["readouts"].items():
                 value = quantities(record["metrics"])
                 item = dict(epoch=record["epoch"],update=record["update"],metrics=record["metrics"],quantities=value)
@@ -65,15 +64,8 @@ def results(root,*,technical=False):
                         recovery={k:metrics.recovery(v,b.get(k),o.get(k)) for k,v in value.items() if k != "cross_entropy"},
                         delta_B03={k:v-comp[k] if v is not None and comp.get(k) is not None else None for k,v in value.items()})
                 row["readouts"][name] = item
-        else:
-            epochs = root/"fits"/task/"epochs"
-            commits = sorted(epochs.glob("*/epoch.json")) if epochs.exists() else []
-            row["committed_epochs"] = len(commits)
-            if commits:
-                last = c.validate(a.read(commits[-1].parent,"epoch.json"),"EPOCH",technical=technical)
-                if last["task"] != task or last["epoch"] != len(commits): raise ValueError("Provisional epoch identity differs")
-                row.update(status="trained_unpublished" if len(commits)==20 else "incomplete_training",
-                    last_durable_marker=last["content_hash"],provisional=last["row"]["readouts"])
+        elif "provisional_last_epoch" in row:
+            row["provisional"]=row["provisional_last_epoch"]
         if definition["role"] == "student":
             row["objective"] = planning.describe(task)
         rows.append(row)

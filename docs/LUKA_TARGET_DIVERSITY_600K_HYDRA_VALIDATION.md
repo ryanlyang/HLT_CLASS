@@ -4,6 +4,21 @@ Status on 2026-12-11: implemented and locally tested; not queue-ready.
 Authority: [active plan](plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
 Contract: [TD600K v1](contracts/LUKA_TARGET_DIVERSITY_600K_HYDRA.md).
 
+The initial prepared source was the clean isolated commit
+`1b704837150b0927f814950807ac59f64957f691` on
+`codex/td600k-campaign-qualification`:101 files,15878 inserted lines including
+the active plan and required research context. Its344 consumed files match
+committed bytes exactly. Main remains at the original inspection commit and
+its unrelated dirty work/index are preserved. The source push was rejected by
+automatic approval review because explicit authorization to upload this code
+and documentation to the configured GitHub destination was missing. The user
+has been asked to approve that exact commit/repository/branch. It is not pushed;
+real Hydra model qualification and admission have not occurred. A local
+follow-up adds the audit tests and read-only reporting/resource fixes below.
+Its refreshed isolated-source suite passed224 tests in291.27s, excluding only
+the separately completed whole-matrix case. The branch's current HEAD is the
+follow-up execution candidate; use its exact commit, not the initial freeze.
+
 ## Implemented components
 
 The new package `src/hlt_classification/luka_target_diversity_600k_hydra/`
@@ -81,6 +96,37 @@ workers pass `bash -n`; 16 direct local plan/contract/runbook/evidence links
 resolve. The source audit covers344 consumed files, verifies all277 internal
 donor bytes, and finds no forbidden `Fresh_check` runtime imports. The CLI
 design-only dry run reports exactly122 nodes and explicitly remains unadmitted.
+
+The post-commit requirement audit identified missing twenty-epoch whole-matrix
+coverage. `test_luka_target_diversity_campaign_cycle.py` adds tiny test-only
+model factories, a scaled disposable draw denominator and uninformative inputs;
+all scientific validators remain unavailable to these synthetic artifacts.
+Three additional checks passed in83.41s: baseline, Q10 and OFFLINE reference
+resume at epochs3 and17 reproduce model/AdamW/EMA states, independent selections,
+late16-20 statistics and predictions exactly. The separate122-row whole-cycle
+test passed in2514.17s: every registered row completed20 disposable epochs,
+publication, strict native export where applicable, verified teacher-bank reuse
+and completed-restart retirement despite chance-level AUC. The production
+architecture/training recipe did not change. These are not Hydra measurements.
+
+The audit also fixed metadata reporting: results retain startup/export failures
+and true dependency failures, preserve published outcomes after cleanup errors,
+report actual saved epoch costs and parameter counts, and distinguish best
+provisional readouts from the latest epoch. Stage/job/hash-chain mismatches fail
+closed. Describe exposes exact base/increment/new-target coefficient schedules.
+Six new reporting cases passed; all122 completed synthetic fits also passed a
+replay through the revised metadata-only report, without inference.
+
+CPU helper qualification now includes fresh-process source/runtime verification,
+20/2 epoch and two-readout scaling, a checked Python-metadata RAM bound, adaptive
+measured wall requests with exact scheduler test-only checks, and preservation
+of measurements before rejection. Scientific time bounds include measured
+authentication. Seventeen focused source/helper/reporting cases passed in30.92s;
+the subsequent complete non-matrix suite passed224 tests in291.27s. Together
+with the separately passed whole-matrix case, all225 current focused cases have
+passed. The long matrix's architecture/training/publication code was unchanged;
+the revised reporting was additionally replayed over all122 outcomes. No
+broader repository suite or real Hydra resource acceptance is claimed.
 Exact Git blobs are queried through one `git cat-file --batch` operation. Fresh
 confined workspace test roots avoid the existing Windows TEMP directory's
 permission problem; existing temporary directories were not removed or changed.
@@ -119,7 +165,7 @@ No FullStat population, raw dataset replacement or deletion is involved.
 
 ## Remaining requirements
 
-Exact pushed execution source and actual Hydra runtime/license qualification;
+Publication approval and exact pushed execution source; actual Hydra runtime/license qualification;
 full-support GPU/RAM/time and compact persistent
 storage measurement; genuine Hydra production-worker miniatures; and the
 complete source-bound admitted dry run remain outstanding. Optional target

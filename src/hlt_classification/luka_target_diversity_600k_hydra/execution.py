@@ -48,6 +48,11 @@ def validate_resources(value):
                 or any(type(profile.get(k)) is not int or profile[k]<=0 for k in ("cpus","memory_mib","time_seconds"))
                 or not profile.get("partition") or profile.get("account") != "default" or profile.get("qos") != "normal"):
             raise ValueError("Unqualified helper profile")
+        if (any(not isinstance(profile.get(key),(float,int)) or not math.isfinite(profile[key]) or profile[key]<0
+                for key in ("peak_host_bytes","conservative_seconds"))
+                or profile["peak_host_bytes"]>.85*profile["memory_mib"]*1024**2
+                or profile["conservative_seconds"]>profile["time_seconds"] or profile["time_seconds"]>172800):
+            raise ValueError("Measured CPU helper exceeds admission limits")
     return value
 
 

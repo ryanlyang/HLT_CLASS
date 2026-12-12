@@ -22,6 +22,23 @@ def test_cpu_helper_measurement_uses_fresh_process_without_parent_working_payloa
     finally: ram_store.release(root)
 
 
+def test_helper_bounds_cover_full_epoch_inventory_and_adapt_request_without_reducing_work():
+    measured=dict(fresh_process_total_seconds=30.,scheduler_test_only_seconds=5.)
+    report=resources.helper_time_bound("report",measured)
+    assert report["equivalence_multiplier"]==pytest.approx(4*(122/73)*10*2)
+    assert report["time_seconds"]>=report["conservative_seconds"]>1200
+    release=resources.helper_time_bound("release",measured)
+    assert release["time_seconds"]>=release["conservative_seconds"]==1420
+    with pytest.raises(ValueError): resources.helper_time_bound("report",dict(measured,fresh_process_total_seconds=float("inf")))
+
+
+def test_helper_requested_authentication_cannot_succeed_with_missing_controls(tmp_path):
+    import subprocess
+    with pytest.raises(subprocess.CalledProcessError):
+        resources.measure_helper(tmp_path,project=Path(__file__).resolve().parents[1],
+            python_executable=sys.executable,name="report",control_root=tmp_path/"missing")
+
+
 def fixture(tmp_path):
     spec=c.artifact("SPEC",project_dir=str(tmp_path),root=str(tmp_path),python_executable="/qualified/python",library_directory="/qualified/lib")
     profile=dict(partition="gpus",account="default",qos="normal",cpus=8,memory_mib=128000,time_seconds=172800,
@@ -95,7 +112,7 @@ def test_complete_metadata_admission_binds_every_control_and_rejects_drift(tmp_p
         full_support=True,qualified=True,cpus=8,memory_mib=128000,time_seconds=172800,gpu_memory_bytes=48*1024**3,
         peak_gpu_bytes=10,peak_host_bytes=10,conservative_seconds=10,measurement_receipts=[rec["content_hash"]])
     helper=dict(partition="gpus",account="default",qos="normal",cpus=1,memory_mib=4096,time_seconds=1200,
-        qualified=True,measurement_receipts=[rec["content_hash"]])
+        qualified=True,measurement_receipts=[rec["content_hash"]],peak_host_bytes=10,conservative_seconds=10)
     res=c.artifact("RESOURCES",profiles=dict(gpu=profile),task_profiles={t:"gpu" for t in r.fits()},helper_profiles=dict(release=helper,report=helper))
     storage=c.artifact("STORAGE",root=str(tmp_path.resolve()),working_root=ws["working_root"],target_policy="reconstructable",
         shared_persistent=True,quota_verified=True,writable_probe_verified=True,quota_evidence="fixture_only",inventory=dict(outputs=1024),

@@ -295,8 +295,11 @@ def helpers(root,*,source_hash,environment_hash,project,python_executable,librar
                 or value.get("validation_maximum_support",0)<=0):
             raise ValueError("Aggregate helper is missing a real full-shape miniature: "+task)
     for name in ("release","report"):
-        measure=resources.measure_helper(root,project=project,python_executable=python_executable,name=name)
+        measure=resources.measure_helper(root,project=project,python_executable=python_executable,name=name,control_root=campaign_root)
         if measure["affinity_cpus"]!=1: raise ValueError("CPU helper lacks one-core qualification affinity")
+        if (measure["authentication"] is None or measure["authenticated_source_hash"]!=source_hash
+                or measure["authenticated_environment_hash"]!=environment_hash):
+            raise ValueError("CPU helper lacks actual source/runtime authentication evidence")
         worker=Path(project)/f"sbatch/luka_target_diversity_600k_hydra_{name}.sh"
         argv=["sbatch","--test-only","--parsable","--partition=gpus","--account=default","--qos=normal",
             "--cpus-per-task=1","--mem=4096M","--time=00:20:00",f"--chdir={Path(project).resolve()}",
@@ -306,18 +309,32 @@ def helpers(root,*,source_hash,environment_hash,project,python_executable,librar
         measure.update(scheduler_test_only_seconds=time.perf_counter()-begun,test_only_stdout=response.stdout,
             test_only_stderr=response.stderr,no_job_accepted=True)
         measurements[name]=measure
+    a.publish(campaign_root,"technical/qualification/helper_measurements.json",c.artifact("TECHNICAL_RECEIPT",technical=True,
+        source_hash=source_hash,environment_hash=environment_hash,cluster="hydra",**site,
+        measurements=measurements,acceptance_eligible=False,measurements_preserved_before_resource_admission=True,
+        scheduler_jobs_accepted=0,scientific_quality_gate=False))
     profiles={}
     for name,measure in measurements.items():
-        # 2 readouts x 122 rows versus the 73 RAW miniature rows, and a 4x
-        # metadata cost margin. Release allows 124 scheduler transactions.
-        cost=measure["fresh_process_total_seconds"]*4*(244/73 if name=="report" else 1)
-        if name=="release": cost+=124*max(measure["scheduler_test_only_seconds"]*2,1.)
-        profiles[name]=dict(partition="gpus",account="default",qos="normal",cpus=1,memory_mib=4096,time_seconds=1200,
-            conservative_seconds=cost+60,peak_host_bytes=measure["peak_host_bytes"],qualified=True,
-            equivalence_argument="fresh one-CPU process; full122-node planning or all73 saved technical fits; explicit count/readout/metadata margin; no inference or parent RAM payloads",
+        bound=resources.helper_time_bound(name,measure)
+        maximum_epoch=max(path.stat().st_size for path in (root/"fits").glob("*/epochs/*/epoch.json"))
+        maximum_arch=max(path.stat().st_size for path in (root/"fits").glob("*/architecture.json"))
+        metadata_extra=(32*maximum_epoch+8*maximum_arch)*122 if name=="report" else 0
+        profiles[name]=dict(partition="gpus",account="default",qos="normal",cpus=1,memory_mib=4096,
+            **bound,peak_host_bytes=measure["peak_host_bytes"]+metadata_extra,qualified=True,
+            metadata_host_upper_bound_bytes=metadata_extra,largest_epoch_metadata_bytes=maximum_epoch,
+            largest_architecture_metadata_bytes=maximum_arch,
+            equivalence_argument="fresh authenticated one-CPU process; full122-node planning or all73 technical fits; 20/2 epoch and two-readout scaling plus 4x time margin; 32x epoch/8x architecture Python-metadata bound across122 rows; no inference or parent RAM payloads",
             scheduler_checks="test_only_not_job_acceptance")
-        if cost+60>1200 or measure["peak_host_bytes"]>.85*4096*1024**2:
+        if profiles[name]["peak_host_bytes"]>.85*4096*1024**2:
             raise ValueError("Measured CPU helper exceeds proposed resource envelope")
+        if bound["time_seconds"]!=1200:
+            worker=Path(project)/f"sbatch/luka_target_diversity_600k_hydra_{name}.sh"
+            argv=["sbatch","--test-only","--parsable","--partition=gpus","--account=default","--qos=normal",
+                "--cpus-per-task=1","--mem=4096M",f"--time={bound['time_seconds']//60}",f"--chdir={Path(project).resolve()}",
+                str(worker.resolve()),str(Path(campaign_root).resolve()),str(Path(project).resolve()),python_executable,name,"0",library_directory]
+            response=subprocess.run(argv,capture_output=True,text=True,check=False)
+            if response.returncode: raise RuntimeError("Final CPU helper request rejected by scheduler test-only: "+response.stderr)
+            measure["final_profile_test_only"]=dict(argv=argv,stdout=response.stdout,stderr=response.stderr,no_job_accepted=True)
     receipt=c.artifact("TECHNICAL_RECEIPT",technical=True,source_hash=source_hash,environment_hash=environment_hash,
         cluster="hydra",**site,real_original_roles=True,production_worker=True,final_test_reader=False,
         passed_checks=["report_resources","all_student_target_layouts","maximum_train_validation_support"],

@@ -162,6 +162,8 @@ def scientific_resources(root,*,source_hash,environment_hash,inputs_hash):
             if preparation["parents"]!=dict(source=source_hash,environment=environment_hash,population=inputs["parents"]["population"],inputs=inputs_hash) or preparation.get("cpus")!=8:
                 raise ValueError("Full scientific input preparation was not measured under this source/eight-CPU profile")
             one_time+=preparation["measurement"]["seconds"]
+            authentication=max(value["authentication"]["seconds"] for value in receipts["helpers"]["measurements"].values())
+            one_time+=2*authentication
             for producer in r.dependencies()[task]:
                 if r.cell(task)["role"]=="teacher" and r.cell(task).get("bank")=="U": continue
                 measure=receipts[producer].get("outgoing_bank_cold_rebuild")
@@ -171,6 +173,7 @@ def scientific_resources(root,*,source_hash,environment_hash,inputs_hash):
                 update64=distribution["tail64"]["seconds"],validation=validation,ema_bn=bn,epoch_diagnostics=diagnostic,one_time=one_time)
             wall=max(wall,seconds); pins.add(receipt["content_hash"])
             proof.append(dict(task=task,measured_task=receipt["task"],full_mapped_payload_upper_bound=mapped,
+                measured_authentication_seconds=authentication,authentication_upper_bound="2x fresh one-CPU exact source/runtime verification",
                 extra_key_gpu_bytes=key_gpu,extra_key_host_bytes=extra_host,extra_readout_state_bytes=extra_states,
                 conservative_seconds=seconds,largest_shape_measured=True))
         profiles[name]=dict(partition="gpus",account="default",qos="normal",gpu_type="nvidia_rtx_a6000",gpu_count=1,

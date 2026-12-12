@@ -7,6 +7,7 @@ import re
 import subprocess
 import threading
 import json
+import math
 
 from . import contracts as c,registry as r,ram_store
 
@@ -60,7 +61,7 @@ def conservative_seconds(*,update128,update64,validation,ema_bn,epoch_diagnostic
     return one_time+2*(20*(4687*update128+update64+validation)+18*(ema_bn+validation)+6*epoch_diagnostics)+900
 
 
-def measure_helper(root,*,project,python_executable,name,technical=True):
+def measure_helper(root,*,project,python_executable,name,technical=True,control_root=None):
     """Fresh CPU process: exclude the parent qualification's live RAM payloads."""
     if name not in ("release","report"): raise ValueError("Unknown CPU helper")
     code='''import json,os,sys
@@ -70,24 +71,51 @@ if hasattr(os,"sched_getaffinity"):
     os.sched_setaffinity(0,{min(os.sched_getaffinity(0))})
 import torch
 torch.set_num_threads(1)
-from hlt_classification.luka_target_diversity_600k_hydra import resources,planning,reporting
+from hlt_classification.luka_target_diversity_600k_hydra import resources,planning,reporting,artifacts,contracts,source,environment
+authentication=None; authenticated_source_hash=None; authenticated_environment_hash=None
+if sys.argv[5]:
+    control=Path(sys.argv[5])
+    src=contracts.validate(artifacts.read(control,"control/source.json"),"SOURCE")
+    env=contracts.validate(artifacts.read(control,"control/environment.json"),"ENVIRONMENT")
+    def authenticate():
+        source.verify(sys.argv[1],src)
+        environment.verify(env,source_hash=src["content_hash"])
+    _,authentication=resources.measure(authenticate,device="cpu")
+    authenticated_source_hash=src["content_hash"]; authenticated_environment_hash=env["content_hash"]
 operation=planning.dry_run if sys.argv[3]=="release" else lambda:reporting.results(sys.argv[2],technical=sys.argv[4]=="true")
 result,measurement=resources.measure(operation,device="cpu")
 measurement.update(fresh_process=True,affinity_cpus=len(os.sched_getaffinity(0)) if hasattr(os,"sched_getaffinity") else None,
-    result_rows=len(result["nodes"] if sys.argv[3]=="release" else result["rows"]),result_contract=result["contract"])
+    result_rows=len(result["nodes"] if sys.argv[3]=="release" else result["rows"]),result_contract=result["contract"],
+    authentication=authentication,authenticated_source_hash=authenticated_source_hash,authenticated_environment_hash=authenticated_environment_hash)
+if authentication is not None and authentication["peak_host_bytes"] is not None:
+    measurement["peak_host_bytes"]=max(measurement["peak_host_bytes"],authentication["peak_host_bytes"])
 print(json.dumps(measurement,sort_keys=True))
 '''
     environment=dict(os.environ,PYTHONNOUSERSITE="1",PYTHONDONTWRITEBYTECODE="1",
         OMP_NUM_THREADS="1",MKL_NUM_THREADS="1",OPENBLAS_NUM_THREADS="1",NUMEXPR_NUM_THREADS="1")
     begun=time.perf_counter()
     result=subprocess.run([python_executable,"-I","-B","-c",code,str(Path(project).resolve()),
-        str(Path(root).resolve()),name,"true" if technical else "false"],
+        str(Path(root).resolve()),name,"true" if technical else "false",str(Path(control_root).resolve()) if control_root is not None else ""],
         env=environment,capture_output=True,text=True,check=True)
     measurement=json.loads(result.stdout)
     measurement["fresh_process_total_seconds"]=time.perf_counter()-begun
     if measurement["result_rows"]!=122 or measurement.get("fresh_process") is not True:
         raise ValueError("CPU helper did not measure the complete registered graph")
     return measurement
+
+
+def helper_time_bound(name,measurement):
+    if name not in ("release","report"): raise ValueError("Unknown helper profile")
+    full=measurement["fresh_process_total_seconds"]; scheduler=measurement["scheduler_test_only_seconds"]
+    if any(not math.isfinite(value) or value<0 for value in (full,scheduler)):
+        raise ValueError("Invalid helper timing evidence")
+    # Report now reads all epoch metadata: scale both row and epoch counts,
+    # allow both readouts, then apply the independent 4x metadata margin.
+    factor=4*(122/73)*(20/2)*2 if name=="report" else 4
+    seconds=full*factor+(124*max(scheduler*2,1.) if name=="release" else 0)+60
+    request=max(1200,math.ceil(seconds/60)*60)
+    if request>172800: raise ValueError("Measured CPU helper exceeds the site execution ceiling")
+    return dict(conservative_seconds=seconds,time_seconds=request,equivalence_multiplier=factor)
 
 
 def measured_tree_bytes(root):
