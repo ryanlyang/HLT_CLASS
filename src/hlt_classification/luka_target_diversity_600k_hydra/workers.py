@@ -14,15 +14,40 @@ def bind_source(root,project,*,development=False):
     return a.publish(root,"control/source.json",value)
 
 
-def setup(root,*,project,dataset,original_population,development=False,preparation_available_bytes=None,working_root=None):
+def runtime_preflight(root,project,*,development=False):
     root = Path(root).resolve()
     if (root/"control/source.json").exists():
         src=c.validate(a.read(root,"control/source.json"),"SOURCE",technical=development)
         source.verify(project,src,development=development)
         if not development and not src["remote_containment"]: raise ValueError("Preparation requires authenticated pushed source")
     else: src=bind_source(root,project,development=development)
-    env = environment.capture(source_hash=src["content_hash"],technical=development)
-    a.publish(root,"control/environment.json",env)
+    if (root/"control/environment.json").exists():
+        env=c.validate(a.read(root,"control/environment.json"),"ENVIRONMENT",dict(source=src["content_hash"]),technical=development)
+    else:
+        env = environment.capture(source_hash=src["content_hash"],technical=development)
+        a.publish(root,"control/environment.json",env)
+    print("TD600K runtime preflight: native/optimizer import boundary",flush=True)
+    try:
+        environment.preflight(env,source_hash=src["content_hash"],technical=development)
+    except Exception as error:
+        diagnostic = error.diagnostic() if isinstance(error,environment.RuntimeDriftError) else {}
+        a.publish(root,"control/runtime_preflight_failure.json",c.artifact("TECHNICAL_RECEIPT",technical=True,
+            parents=dict(source=src["content_hash"],environment=env["content_hash"]),passed=False,
+            error_type=type(error).__name__,error=str(error),learning_updates=0,particle_reads=False,
+            acceptance_eligible=False,**diagnostic))
+        raise
+    receipt = c.artifact("TECHNICAL_RECEIPT",technical=True,parents=dict(source=src["content_hash"],environment=env["content_hash"]),
+        passed=True,check="native_and_AdamW_imports_preserve_installed_runtime",learning_updates=0,
+        particle_reads=False,scientific_initializer=False,acceptance_eligible=False)
+    a.publish(root,"control/runtime_preflight.json",receipt)
+    print("TD600K runtime preflight passed; no particle data read",flush=True)
+    return receipt
+
+
+def setup(root,*,project,dataset,original_population,development=False,preparation_available_bytes=None,working_root=None):
+    root = Path(root).resolve()
+    runtime_preflight(root,project,development=development)
+    src = a.read(root,"control/source.json"); env = a.read(root,"control/environment.json")
     if not (root/"population").exists():
         population.bind(dataset,original_population,root/"population",source_hash=src["content_hash"])
     pop = population.Population(root/"population",source_hash=src["content_hash"])
@@ -50,7 +75,9 @@ def setup(root,*,project,dataset,original_population,development=False,preparati
     if inventory["preparation_bytes"]>min(preparation_available_bytes,cap if cap is not None else preparation_available_bytes):
         raise MemoryError("Allocated working RAM cannot hold the scalar-audited preparation inventory")
     prepared=runtime/"inputs"
+    print(f"TD600K full input preparation started; RAM payload inventory={inventory['preparation_bytes']} bytes",flush=True)
     inputs,preparation_measure=resources.measure(lambda:data.prepare(pop,prepared,source_hash=src["content_hash"]),device="cpu")
+    print(f"TD600K full input preparation completed in {preparation_measure['seconds']:.1f}s",flush=True)
     if prepared.resolve()!=(root/"inputs").resolve(): working_cache.retain_metadata(prepared,root/"inputs")
     a.publish(root,"control/inputs.json",inputs)
     a.publish(root,"control/preparation_receipt.json",c.artifact("TECHNICAL_RECEIPT",technical=True,
@@ -85,12 +112,12 @@ def qualify(root,task):
     # Technical evidence must be measured with the exact release source and runtime.
     if not src["committed_exactly"] or not src["remote_containment"]: raise ValueError("Qualification requires pushed source")
     source.verify(Path(__file__).resolve().parents[3],src)
-    environment.verify(env,source_hash=src["content_hash"])
-    pop = population.Population(root/"population",source_hash=src["content_hash"])
     technical_root=working_cache.runtime(root)/"technical"
-    if not (technical_root/"population/population_binding.json").exists(): technical_setup(root)
-    subset = technical_population.Population(technical_root/"population",pop,source_hash=src["content_hash"])
     try:
+        environment.verify(env,source_hash=src["content_hash"])
+        pop = population.Population(root/"population",source_hash=src["content_hash"])
+        if not (technical_root/"population/population_binding.json").exists(): technical_setup(root)
+        subset = technical_population.Population(technical_root/"population",pop,source_hash=src["content_hash"])
         if task=="helpers":
             receipt=qualification.helpers(technical_root,source_hash=src["content_hash"],environment_hash=env["content_hash"],
                 project=Path(__file__).resolve().parents[3],python_executable=env["python"]["executable"],library_directory=env["library_directory"],campaign_root=root)
@@ -103,7 +130,8 @@ def qualify(root,task):
         path=technical_root/f"qualification/failures/{task}/{job}.json"
         failure=a.read(path.parent,path.name) if path.exists() else c.artifact("TECHNICAL_RECEIPT",technical=True,
             task=task,source_hash=src["content_hash"],environment_hash=env["content_hash"],passed=False,
-            acceptance_eligible=False,error_type=type(error).__name__,error=str(error))
+            acceptance_eligible=False,error_type=type(error).__name__,error=str(error),
+            **(error.diagnostic() if isinstance(error,environment.RuntimeDriftError) else {}))
         a.publish(root,f"technical/qualification/failures/{task}/{job}.json",failure)
         raise
     return a.publish(root,f"technical/qualification/{task}.json",receipt)
@@ -132,10 +160,13 @@ def qualify_all(root):
                             raise ValueError("Existing technical receipt has different source/runtime")
                         # Payloads are revalidated by every actual consumer;
                         # this metadata skip alone is not admission evidence.
-                    else: receipt=qualify(root,task)
+                    else:
+                        print(f"TD600K qualification started: {task}",flush=True)
+                        receipt=qualify(root,task)
                     completed[task]=receipt["content_hash"]
                 except Exception as error:
                     failed[task]=dict(status="technical_failure",error_type=type(error).__name__,error=str(error))
+                    print(f"TD600K qualification failed: {task}: {type(error).__name__}: {error}",flush=True)
             pending.remove(task)
     if not failed:
         for helper in ("core","helpers"):

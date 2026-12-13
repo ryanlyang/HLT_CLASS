@@ -1,6 +1,6 @@
 # TD600K operator runbook
 
-Status: implementation under local validation; real Hydra model qualification
+Status on2026-12-12: runtime-inventory repair locally validated; real Hydra model qualification
 and source-bound admission are still required. No scientific release is
 authorized. Authority: [plan](plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
 
@@ -36,24 +36,66 @@ of this procedure.
 
 ## Exact source and technical qualification
 
+Job354759 at source3b449fe2 failed its runtime guard:1 completed check,
+24 technical failures and48 dependent blocked checks. A CPU probe reproduced
+import-dependent metadata discovery without changed installed runtime bytes.
+The repair uses ENVIRONMENT/v2 and a data-free CPU preflight. Preserve
+`runs/td600k_3b449fe2_r1`; do not modify its source/environment or reuse its v1
+receipts. The login-node RTX5060 warning is separate from the job's A6000.
+
 `PROJECT_DIR` must be a clean checkout of the final pushed implementation commit.
 The implementation handoff must provide that exact commit before executing the
 commands below. Do not substitute the current dirty development checkout.
 Keep the existing qualified venv unchanged until its actual parity is measured.
 
-From the operator's authenticated login terminal, define the concrete checkout
-and a new campaign-owned run directory. Bind pushed source before the batch job,
-so the worker does not require interactive Git credentials:
+From the operator's authenticated login terminal, use the exact40-character
+repair commit supplied in the implementation handoff below. The placeholder is
+intentional: the document cannot contain the identity of its own Git commit.
+The live handoff supplies a complete pinned copy/paste block. This fetches into
+the existing shared Git checkout and creates a separate detached checkout.
+It authenticates pushed source and runs a CPU-only native/optimizer preflight
+before submitting exactly one technical job. If preflight fails, no GPU job is
+submitted. It reads no jet data and makes no optimizer update. The allocated
+job repeats the same check before full population preparation.
 
 ```bash
+bash <<'BASH'
+set -euo pipefail
 BASE=/cs/home/rlyang/hlt_u100_pairs
-PROJECT_DIR=/absolute/path/to/the/exact/committed/checkout
-RUN_DIR="$BASE/runs/td600k_<source_commit_prefix>_r1"
+REPO="$BASE/code_65952ed3"
+COMMIT=REPLACE_WITH_EXACT_REPAIR_COMMIT
+[[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+PROJECT_DIR="$BASE/code_td600k_${COMMIT:0:8}"
+RUN_DIR="$BASE/runs/td600k_${COMMIT:0:8}_r1"
 PYTHON="$BASE/environment_pair_hydra_v1/venv/bin/python"
+if [[ -e "$RUN_DIR" || -L "$RUN_DIR" ]]; then
+    printf 'Run directory already exists; preserve it and inspect before retrying: %s\n' "$RUN_DIR" >&2
+    exit 1
+fi
+git -C "$REPO" fetch origin refs/heads/codex/td600k-campaign-qualification
+[[ "$(git -C "$REPO" rev-parse FETCH_HEAD)" = "$COMMIT" ]]
+if [[ ! -e "$PROJECT_DIR" && ! -L "$PROJECT_DIR" ]]; then
+    git -C "$REPO" -c core.autocrlf=false worktree add --detach "$PROJECT_DIR" "$COMMIT"
+fi
+[[ "$(git -C "$PROJECT_DIR" rev-parse HEAD)" = "$COMMIT" ]]
+[[ -z "$(git -C "$PROJECT_DIR" -c core.autocrlf=false status --porcelain=v1 --untracked-files=all)" ]]
 export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
-LIBRARY_DIR="$($PYTHON -I -B -c 'import sys; print(sys.base_prefix + "/lib")')"
+LIBRARY_DIR="$("$PYTHON" -I -B -c 'import sys; print(sys.base_prefix + "/lib")')"
 export LD_LIBRARY_PATH="$LIBRARY_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-"$PYTHON" -I -u -B "$PROJECT_DIR/scripts/luka_target_diversity_600k_hydra.py" bind-source --root "$RUN_DIR"
+CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 \
+  "$PYTHON" -I -u -B "$PROJECT_DIR/scripts/luka_target_diversity_600k_hydra.py" runtime-preflight --root "$RUN_DIR"
+sbatch --parsable --partition=gpus --account=default --qos=normal \
+  --gres=gpu:nvidia_rtx_a6000:1 --cpus-per-task=8 --mem=128000M \
+  --time=2-00:00:00 --export=NONE --chdir="$PROJECT_DIR" \
+  --job-name=td6-qualification --comment="td600k-technical-${COMMIT:0:8}" \
+  --output="$RUN_DIR/qualification-%j.out" \
+  "$PROJECT_DIR/sbatch/luka_target_diversity_600k_hydra_qualify.sh" \
+  "$RUN_DIR" "$PROJECT_DIR" "$PYTHON" campaign "$LIBRARY_DIR" \
+  "$BASE/datasets/luka_qcdrun2com_higgs2p_sb_v1" \
+  "$BASE/runs/balanced_reco_600k_dc5920f0_r1/population" \
+  /dev/shm/rlyang_td600k 90 | tee "$RUN_DIR/qualification-submission.txt"
+printf 'Run directory: %s\n' "$RUN_DIR"
+BASH
 ```
 
 The technical job prepares/authenticates full scientific cache metadata once,
@@ -63,22 +105,12 @@ witnesses. It executes all24 teacher/reference and49 student architecture/
 objective paths, the installed-Weaver/EMA/BN/contrastive checks, exact interrupted
 resume, exact cold bank regeneration, and CPU helper measurements. It seals
 verification before releasing process RAM. No scientific fit is initialized
-from these disposable weights or targets.
+from these disposable weights or targets. The request remains one A6000,
+8 CPUs,128000 MiB RAM and48 hours; actual costs still require measurement.
 
-Initial technical request, subject to actual site acceptance:
-
-```bash
-sbatch --parsable --partition=gpus --account=default --qos=normal \
-  --gres=gpu:nvidia_rtx_a6000:1 --cpus-per-task=8 --mem=128000M \
-  --time=2-00:00:00 --export=NONE --chdir="$PROJECT_DIR" \
-  --job-name=td6-qualification --comment=td600k-technical-qualification \
-  --output="$RUN_DIR/qualification-%j.out" \
-  "$PROJECT_DIR/sbatch/luka_target_diversity_600k_hydra_qualify.sh" \
-  "$RUN_DIR" "$PROJECT_DIR" "$PYTHON" campaign "$LIBRARY_DIR" \
-  "$BASE/datasets/luka_qcdrun2com_higgs2p_sb_v1" \
-  "$BASE/runs/balanced_reco_600k_dc5920f0_r1/population" \
-  /dev/shm/rlyang_td600k 90
-```
+The CPU check hides the login GPU only for that command; the batch job receives
+its allocated A6000 normally. The existing venv and Run-2 dataset are reused.
+This preflight does not remove the need to repeat genuine GPU qualification.
 
 Retain its exact returned job ID and fresh logs/accounting. A source change or
 an interrupted unsealed technical run needs a separately identified technical

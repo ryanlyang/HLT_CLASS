@@ -10,6 +10,7 @@ from hlt_classification.data.cache_contracts import (
 )
 
 PREFIX = "LUKA_TARGET_DIVERSITY_600K_HYDRA"
+VERSIONS = {"ENVIRONMENT": 2}
 KINDS = frozenset("""RECIPE SCIENCE_REGISTRY ARCHITECTURE INPUTS POPULATION_BINDING
 CONVENTIONS SOURCE ENVIRONMENT UPSTREAM_PROVENANCE INITIALIZATION DRAW_ORDER
 PHYSICAL_CACHE TREE_CACHE BANK BANK_RECIPE BANK_ALIAS NORMALIZATION TECHNICAL_SPEC
@@ -48,7 +49,8 @@ def artifact(kind, *, parents=None, technical=False, **fields):
     reserved = {"contract", "schema_version", "content_hash", "parents", "scope", *FLAGS}
     if reserved.intersection(fields):
         raise ValueError("Reserved TD600K artifact fields")
-    value = dict(contract=f"{PREFIX}_{kind}/v1", schema_version=1,
+    version = VERSIONS.get(kind,1)
+    value = dict(contract=f"{PREFIX}_{kind}/v{version}", schema_version=version,
         parents=_parents({} if parents is None else parents), **FLAGS,
         scope="technical_disposable" if technical else "scientific", **fields)
     # Reusable contracts use JSON types in memory as well as on disk. Tuple/list
@@ -59,7 +61,8 @@ def artifact(kind, *, parents=None, technical=False, **fields):
 def validate(value, kind, parents=None, *, technical=False):
     if kind not in KINDS or type(technical) is not bool:
         raise ValueError("Unknown TD600K kind or invalid scope")
-    validate_content_hash(value, expected_contract=f"{PREFIX}_{kind}/v1", expected_schema_version=1)
+    version = VERSIONS.get(kind,1)
+    validate_content_hash(value, expected_contract=f"{PREFIX}_{kind}/v{version}", expected_schema_version=version)
     if any(value.get(k) != v or type(value.get(k)) is not type(v) for k, v in FLAGS.items()):
         raise ValueError("Scientific scope flags differ")
     if value.get("scope") != ("technical_disposable" if technical else "scientific"):

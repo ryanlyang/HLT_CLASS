@@ -1,7 +1,8 @@
 # TD600K contracts v1
 
 Authority: [implementation plan](../plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
-Prefix: `LUKA_TARGET_DIVERSITY_600K_HYDRA_<KIND>/v1`. Historical Luka artifacts
+Prefix: `LUKA_TARGET_DIVERSITY_600K_HYDRA_<KIND>/v1`, except `ENVIRONMENT/v2`.
+Historical Luka artifacts
 retain their original contracts. No implicit upgrade or cross-campaign reuse.
 
 The executable registry, common envelopes, physical/tree/model/loss primitives,
@@ -34,6 +35,23 @@ development snapshot explicitly reports uncommitted consumed paths and cannot
 qualify a scientific execution. A clean checkout must also authenticate pushed
 source and the exact installed runtime before Hydra acceptance. Source inventory
 does not imply that a new architecture has passed runtime qualification.
+
+`ENVIRONMENT/v2` inventories canonical interpreter site directories plus the
+resolved Torch/Weaver installation roots. Records are identified by installation
+root, package name and version; duplicate finder results for the same installation
+are collapsed. Lazy imports can expose bundled distribution metadata through
+`sys.path` without changing an installation, so that mutable search path is not
+the inventory boundary. Interpreter identity, package roots/origins/versions,
+Torch binary/init hashes, Weaver source hashes and licenses remain pinned.
+Old `ENVIRONMENT/v1` artifacts fail closed rather than being implicitly upgraded.
+
+The data-free `runtime-preflight` constructs native/AdamW objects, restores RNG
+state and revalidates the runtime without optimizer updates or particle reads.
+It runs before population binding/preparation, and can run separately on the
+login CPU before submitting qualification. Its deterministic receipt permits
+the allocated job to recheck the same fresh root. It is not GPU qualification.
+Failures retain exact expected/observed fingerprints and changed fields; guard
+failures in per-task qualification also receive durable failure records.
 
 ## Population, physical inputs and trees
 

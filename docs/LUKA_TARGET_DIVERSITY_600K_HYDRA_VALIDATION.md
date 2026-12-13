@@ -1,19 +1,65 @@
 # TD600K implementation evidence
 
-Status on 2026-12-11: implemented and locally tested; not queue-ready.
+Status on 2026-12-12: runtime-inventory repair locally validated; genuine Hydra
+requalification and admission outstanding. Not queue-ready.
 Authority: [active plan](plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
-Contract: [TD600K v1](contracts/LUKA_TARGET_DIVERSITY_600K_HYDRA.md).
+Contract: [TD600K contracts](contracts/LUKA_TARGET_DIVERSITY_600K_HYDRA.md)
+(ENVIRONMENT/v2; other envelopes remain v1).
+
+## Qualification failure and repair, 2026-12-12
+
+The user authorized publication and qualification; the branch was pushed and
+source `3b449fe207215956d71213ebb4b18995609e4c57` ran as job354759 in
+`runs/td600k_3b449fe2_r1`. Accounting reported FAILED,1:0,09:04:11,gpu2201,
+125G requested. The retained summary contains1 completed check,24 technical
+failures (`Qualified installed runtime drift`) and48 dependent blocked checks.
+These are not measured scientific failures. No repaired job is claimed here.
+
+The operator's CPU probe matched the saved fingerprint before constructing the
+native model/AdamW. After construction, only the distribution hash changed:
+12 additional metadata records became discoverable, with no removals. All
+Torch/Weaver/interpreter/source/binary/license fields remained equal. The old
+inventory searched mutable sys.path, so imports could change its apparent
+package list without an installation change. The login-node RTX5060 warning
+does not describe the A6000 used by job354759.
+
+ENVIRONMENT/v2 inventories explicit interpreter installation roots, records
+canonical package origins, and ignores import-created discovery paths.
+Pinned core sources, libraries, licenses and real installed-package drift
+remain checked. Old v1 fingerprints fail validation. The new data-free CPU
+preflight constructs the native model/AdamW, verifies the inventory and restores
+RNG state before any population/particle preparation. It performs no optimizer
+step. Runtime failures retain exact expected/observed fingerprints and changed
+fields. The preflight is idempotent within a new source-bound execution.
+Rechecking an existing environment validates its original pinned fingerprint;
+it cannot replace that fingerprint with the currently observed runtime.
+
+Ten focused cases passed in29.52s. The complete focused suite passed
+**233 tests in294.66s**, excluding only the separately passed122-row synthetic
+cycle. Tests reproduce lazy vendor metadata discovery, reject actual package,
+Weaver-source and Torch-library mutation, reject old v1 fingerprints, preserve
+preflight RNG, forbid updates/data reads, retain failure evidence and recheck
+the same new root. After adding the saved-environment recheck regression, the
+final runtime/production-qualification subset passed12 tests in56.07s, including
+the new no-rebinding case and the disposable training/resume/bank lifecycle.
+All four shell workers and the new operator block pass Bash syntax checking;
+18 direct links in current documentation resolve.
+No objective, training, dataset or sampling change occurred.
+The344-file source audit and277 original donor pins remain intact; no new
+external or legacy donor code was ported. Genuine GPU requalification is still
+required using a fresh root; the failed root remains preserved.
+
+## Original implementation history
 
 The initial prepared source was the clean isolated commit
 `1b704837150b0927f814950807ac59f64957f691` on
 `codex/td600k-campaign-qualification`:101 files,15878 inserted lines including
 the active plan and required research context. Its344 consumed files match
 committed bytes exactly. Main remains at the original inspection commit and
-its unrelated dirty work/index are preserved. The source push was rejected by
-automatic approval review because explicit authorization to upload this code
-and documentation to the configured GitHub destination was missing. The user
-has been asked to approve that exact commit/repository/branch. It is not pushed;
-real Hydra model qualification and admission have not occurred. A local
+its unrelated dirty work/index are preserved. The initial source push was
+blocked pending explicit publication authorization. The user subsequently
+authorized it, the branch was pushed, and real qualification was attempted as
+recorded above. Admission has not occurred. A local
 follow-up adds the audit tests and read-only reporting/resource fixes below.
 Its refreshed isolated-source suite passed224 tests in291.27s, excluding only
 the separately completed whole-matrix case. The branch's current HEAD is the

@@ -2,6 +2,9 @@
 
 Status: scientific design v1.3, 2026-12-11. Implementation is in progress;
 scientific execution and real Hydra qualification remain outstanding.
+Runtime-contract correction on2026-12-12: ENVIRONMENT/v2 and a data-free import
+preflight replace import-dependent package discovery. The scientific registry,
+architectures, inputs, weights, draw clock and readout policy are unchanged.
 See the [current implementation evidence](../LUKA_TARGET_DIVERSITY_600K_HYDRA_VALIDATION.md)
 and [versioned contracts](../contracts/LUKA_TARGET_DIVERSITY_600K_HYDRA.md).
 Short name: TD600K. This document specifies the agreed scientific campaign:
@@ -1266,7 +1269,13 @@ Thin CLI/Slurm wrappers only; no runtime Fresh_check imports.
 | execution.py, submission.py | Source/runtime guards, planned DAG, exact IDs, detached release, explicit recovery |
 
 Future contract prefix: LUKA_TARGET_DIVERSITY_600K_HYDRA_<KIND>/v1.
-These schemas are to be implemented, not falsely reported as present today.
+The runtime-contract exception is ENVIRONMENT/v2: canonical installation roots,
+package origins and duplicate-finder normalization replace mutable sys.path
+discovery. A native/AdamW import-boundary preflight runs before particle reads.
+Actual package/version/source/binary changes still fail, with field-level
+diagnostics. ENVIRONMENT/v1 cannot satisfy the revised execution. This corrects
+qualification354759's reproduced metadata-discovery failure without altering
+scientific meaning. These schema specifications do not imply measured readiness.
 
 Required kinds:
 RECIPE; SCIENCE_REGISTRY; ARCHITECTURE; INPUTS; POPULATION_BINDING; CONVENTIONS;

@@ -1,5 +1,44 @@
 # Current Handoff
 
+## 2026-12-12: TD600K qualification runtime-inventory repair
+
+The operator ran exact pushed source
+`3b449fe207215956d71213ebb4b18995609e4c57` as Hydra job354759 in
+`runs/td600k_3b449fe2_r1`. It failed technically after09:04:11 on gpu2201:
+one check completed,24 reported installed-runtime drift and48 dependent checks
+were blocked. This is not a scientific result or an accuracy failure.
+
+A fresh-process operator probe matched the saved runtime exactly. Constructing
+the CPU native model and AdamW then exposed12 additional distribution metadata
+records; only the distribution inventory hash changed. Torch/Weaver versions,
+source/binary/license hashes and interpreter fields matched. Import-dependent
+package discovery caused a false installation-drift failure. The login-node
+RTX5060 warning is separate from the qualification's A6000 allocation.
+
+The repair introduces ENVIRONMENT/v2, with explicit interpreter installation
+roots and package origins instead of mutable sys.path discovery. Genuine
+package, Weaver-source and Torch-binary changes remain rejected. A data-free,
+RNG-preserving native/optimizer preflight now runs before population preparation
+and can run on the login CPU before sbatch. Exact field differences are retained
+on runtime failures. Old ENVIRONMENT/v1 evidence is not upgraded or reused.
+The science registry, targets, weights, training recipe and population remain
+unchanged. The failed execution is retained; retry requires a fresh run root.
+
+Validation:10 focused runtime cases passed in29.52s; the complete focused suite
+excluding the separately passed whole-matrix case passed233 tests in294.66s
+against installed Weaver0.5.3. The unchanged122-row synthetic cycle previously
+passed in2514.17s. A final saved-environment recheck guard and its regression
+then passed with the runtime/production-qualification subset:12 tests in56.07s.
+This confirms a repeated preflight cannot rebind a changed environment.
+Four shell workers and the operator block pass Bash syntax checking;18 current
+documentation links resolve. Source audit still covers344 consumed files and277 unchanged
+legacy donor pins at `e1ec5184f9d4ee7b315590a04cde03096017c0f5`.
+No new donor code was migrated. No Hydra environment or existing job changed.
+No repaired Hydra qualification has run yet; actual admission remains blocked
+until the new exact source passes CPU preflight and genuine GPU qualification.
+See the [runbook](LUKA_TARGET_DIVERSITY_600K_HYDRA_RUNBOOK.md) and
+[validation](LUKA_TARGET_DIVERSITY_600K_HYDRA_VALIDATION.md).
+
 ## 2026-12-11: TD600K implemented locally; Hydra qualification outstanding
 
 The user authorized implementation through queue readiness, leaving full science
@@ -94,16 +133,15 @@ audit passed. The initial freeze was
 `1b704837150b0927f814950807ac59f64957f691`; the branch's current follow-up HEAD
 adds the audited reporting/resource fixes and tests. Use the current exact HEAD
 for qualification. The main branch and index are unchanged.
-Automatic approval review rejected its GitHub push for missing explicit
-authorization to upload the research implementation/docs to that destination;
-the user has been asked to approve the exact commit/repository/new branch.
-No upload occurred. Next: obtain that authorization and authenticate the exact
-pushed source; run real Hydra
+The initial publication block was resolved by explicit user authorization.
+Source3b449fe2 was pushed and job354759 attempted qualification; see the
+2026-12-12 correction above. Next: authenticate the repaired exact pushed
+source; rerun real Hydra
 production miniatures using the [operator runbook](LUKA_TARGET_DIVERSITY_600K_HYDRA_RUNBOOK.md); qualify
 actual GPU-node scratch/RAM/time and HOME quota; produce the full admitted dry
 run. The 26-GiB layout is a design being measured, not an admitted capacity claim.
-Existing dirty research work is preserved. Required external steps remain
-blocked on publication authorization and authenticated Hydra execution.
+Existing dirty research work is preserved. Authenticated Hydra execution still
+uses the operator's terminal because agent SSH key authentication was rejected.
 
 ## 2026-12-06: Isolated D20 600k follow-up implementation
 

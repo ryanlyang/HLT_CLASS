@@ -24,6 +24,7 @@ def main(argv=None):
     setup = commands.add_parser("setup"); setup.add_argument("--root",required=True); setup.add_argument("--dataset",required=True); setup.add_argument("--original-population",required=True); setup.add_argument("--development",action="store_true"); setup.add_argument("--prepare-with-available-gib",type=float)
     setup.add_argument("--working-root")
     bind=commands.add_parser("bind-source"); bind.add_argument("--root",required=True); bind.add_argument("--development",action="store_true")
+    preflight=commands.add_parser("runtime-preflight"); preflight.add_argument("--root",required=True); preflight.add_argument("--development",action="store_true")
     for name in ("technical-setup","storage-probe","qualification-progress","qualify-all","admission-plan"):
         p=commands.add_parser(name); p.add_argument("--root",required=True)
     admit=commands.add_parser("admit"); admit.add_argument("--root",required=True); admit.add_argument("--quota-evidence",required=True)
@@ -77,6 +78,7 @@ def main(argv=None):
         if args.command == "setup": value=workers.setup(args.root,project=PROJECT,dataset=args.dataset,original_population=args.original_population,development=args.development,
             preparation_available_bytes=None if args.prepare_with_available_gib is None else int(args.prepare_with_available_gib*1024**3),working_root=args.working_root)
         elif args.command == "bind-source": value=workers.bind_source(args.root,PROJECT,development=args.development)
+        elif args.command == "runtime-preflight": value=workers.runtime_preflight(args.root,PROJECT,development=args.development)
         elif args.command == "technical-setup": value=workers.technical_setup(args.root)
         elif args.command == "qualify": value=workers.qualify(args.root,args.task)
         elif args.command == "qualify-all": value=workers.qualify_all(args.root)
