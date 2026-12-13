@@ -9,7 +9,8 @@ from . import artifacts as a,contracts as c,registry as r,source
 CONTROL = ("source","environment","population","inputs","workspace","qualification_proof","resources","storage","acceptance")
 CHECKS = frozenset(("installed_weaver_parity","contrastive_128_64_1025_4096",
     "all_student_target_layouts","maximum_train_validation_support","raw_export_reload",
-    "exact_epoch_restart","exact_RAM_bank_rebuild","ema_train_bn","actual_worker_chains","report_resources")+
+    "exact_epoch_restart","exact_RAM_bank_rebuild","ema_train_bn","actual_worker_chains","report_resources",
+    "four_gpu_forward_backward","four_gpu_rng_restart")+
     tuple(f"teacher_{name}" for name in ["O","U","C","F"]+[f"T{i:02d}" for i in range(1,12)]+[f"Q{i:02d}" for i in range(1,9)]))
 
 
@@ -28,17 +29,25 @@ def validate_resources(value):
     if len(students) != 1: raise ValueError("All HLT fits require the same qualified execution profile")
     for profile in profiles.values():
         if (profile["partition"] != "gpus" or profile["account"] != "default" or profile["qos"] != "normal"
-                or profile["gpu_count"] != 1 or not re.fullmatch(r"[a-zA-Z0-9_]+",profile["gpu_type"])
+                or profile["gpu_count"] != 4 or profile["gpu_type"]!="geforce_gtx_1080_ti"
+                or profile.get("execution_profile")!=c.execution_profile()
                 or profile["precision"] != "FP32_TF32_off" or profile["batch"] != 128
                 or profile["full_support"] is not True or profile["qualified"] is not True):
             raise ValueError("Unqualified scientific execution profile")
         for key in ("cpus","memory_mib","time_seconds","gpu_memory_bytes"):
             if type(profile[key]) is not int or profile[key] <= 0: raise ValueError("Invalid resource request")
+        identity=profile.get("gpu_identity",{})
+        if identity.get("gpu_count")!=4 or identity.get("memory_bytes")!=profile["gpu_memory_bytes"]:
+            raise ValueError("GPU memory capacity must be the measured per-card capacity, not pooled VRAM")
         if (profile["time_seconds"] > 172800 or profile["peak_gpu_bytes"] > .85*profile["gpu_memory_bytes"]
                 or profile["peak_host_bytes"] > .85*profile["memory_mib"]*1024**2
                 or profile["conservative_seconds"] > profile["time_seconds"]):
             raise ValueError("Measured resources exceed admission limits")
         if not profile.get("measurement_receipts"): raise ValueError("Resource profile lacks measured evidence")
+        peaks=profile.get("per_gpu_peak_bytes",[])
+        if (len(peaks)!=4 or any(type(value) is not int or value<0 or value>.85*profile["gpu_memory_bytes"] for value in peaks)
+                or max(peaks)!=profile["peak_gpu_bytes"]):
+            raise ValueError("Every allocated card requires separate qualified VRAM evidence")
         for key in ("peak_gpu_bytes","peak_host_bytes","conservative_seconds"):
             if not math.isfinite(profile[key]) or profile[key]<0: raise ValueError("Nonfinite resource measurement")
     helpers = value.get("helper_profiles",{})

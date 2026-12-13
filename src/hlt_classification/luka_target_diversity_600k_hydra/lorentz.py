@@ -2,6 +2,7 @@
 import torch
 from torch import nn
 from torch.utils.checkpoint import checkpoint
+from .graph_models import connected_zero
 
 
 def mlp(i,o):
@@ -41,7 +42,7 @@ class Block(nn.Module):
         n = len(x)
         if n == 1:
             aggregate = torch.zeros_like(h)
-            zero = sum((p.reshape(-1)[0]*0 for m in (self.edge,self.attention,self.coordinate) for p in m.parameters()),start=0.)
+            zero = sum((connected_zero(m) for m in (self.edge,self.attention,self.coordinate)),start=0.)
             updated = x+zero
             return self.norm(h+self.scalar(torch.cat((h,aggregate),dim=-1)))+zero,updated
         scalars,coordinates = [],[]

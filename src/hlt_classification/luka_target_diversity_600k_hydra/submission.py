@@ -138,7 +138,8 @@ def submit(root,task,*,spec,resources,plan,authorization,dependency_ids=(),resum
         f"--partition={profile['partition']}",f"--account={profile['account']}",f"--qos={profile['qos']}",
         f"--cpus-per-task={profile['cpus']}",f"--mem={profile['memory_mib']}M",f"--time={seconds//60+bool(seconds%60)}",
         f"--chdir={spec['project_dir']}",f"--output={folder.resolve()}/slurm-%j.out","--export=NONE","--kill-on-invalid-dep=yes"]
-    if task not in HELPERS: argv.append(f"--gres=gpu:{profile['gpu_type']}:{profile['gpu_count']}")
+    if task not in HELPERS:
+        argv += ["--nodes=1","--ntasks=1",f"--gres=gpu:{profile['gpu_type']}:{profile['gpu_count']}"]
     if dependency_ids: argv.append("--dependency="+node["dependency_type"]+":"+":".join(map(str,dependency_ids)))
     argv += [node["worker"],str(Path(root).resolve()),str(Path(spec["project_dir"]).resolve()),
              spec["python_executable"],task,str(attempt),spec["library_directory"]]

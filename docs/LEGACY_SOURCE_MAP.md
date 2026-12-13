@@ -1,5 +1,17 @@
 # Legacy Donor-Source Map
 
+## 2026-12-12: TD600K four-Pascal execution revision
+
+`luka_target_diversity_600k_hydra/parallel.py` is new campaign code using installed
+PyTorch replicate/parallel_apply, broadcast byte copies and original fixed-order
+FP32 autograd gradient reduction. No
+external implementation or historical distributed worker was copied. The
+earlier prospective `luka_subclass_ddp_hydra/distributed.py` donor remains unused
+by this execution path. Existing277 transitive legacy pins at inspection commit
+`e1ec5184f9d4ee7b315590a04cde03096017c0f5` remain unchanged. New code owns ordered
+index collation, per-replica temporary-hook isolation and global loss gathering.
+Installed-Weaver/fusion/cache interfaces remain the donors listed below.
+
 ## 2026-12-11: TD600K implementation inspection and semantic migration
 
 Inspection commit: `e1ec5184f9d4ee7b315590a04cde03096017c0f5`.

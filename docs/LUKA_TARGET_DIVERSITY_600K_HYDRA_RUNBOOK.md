@@ -1,6 +1,6 @@
 # TD600K operator runbook
 
-Status on2026-12-12: runtime-inventory repair locally validated; real Hydra model qualification
+Status on2026-12-12: four-GTX1080Ti revision locally validated; real Hydra model qualification
 and source-bound admission are still required. No scientific release is
 authorized. Authority: [plan](plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
 
@@ -19,6 +19,10 @@ The operator confirmed600k TRAIN /150k natural validation and the exact hash.
 Storage probe354375 reported gpu2201 with seven A6000 GPUs and515700 MiB RAM,
 22 GiB available in /ltmp and252 GiB available in /dev/shm. These are recorded
 operator observations, not model/resource qualification.
+That A6000 probe does not describe the new four-Pascal allocation. New node
+RAM/storage/capacity and every card's VRAM require fresh measurement. One host
+process shares caches across four GPU replicas; four full host-cache copies
+are not created. Per-card memory limits remain independent.
 
 Large working NPY/PT payloads use immutable byte buffers owned by the allocated
 Python process. NumPy views share those buffers. The kernel frees them on exit
@@ -36,6 +40,13 @@ of this procedure.
 
 ## Exact source and technical qualification
 
+The user requested switching the full campaign to four GTX1080Ti GPUs per fit.
+Use the new four-Pascal source/profile for qualification and all122 fresh fits.
+The earlier3b449fe2/33de89df single-A6000 blocks are superseded for this purpose.
+Their roots and any existing jobs are preserved; no cancellation is implied.
+Global128 updates split32/card; tail64 splits16/card. Normalization, padding,
+RNG and32-row EMA BN calibration are explicitly pinned in the revised plan.
+
 Job354759 at source3b449fe2 failed its runtime guard:1 completed check,
 24 technical failures and48 dependent blocked checks. A CPU probe reproduced
 import-dependent metadata discovery without changed installed runtime bytes.
@@ -49,7 +60,7 @@ commands below. Do not substitute the current dirty development checkout.
 Keep the existing qualified venv unchanged until its actual parity is measured.
 
 From the operator's authenticated login terminal, use the exact40-character
-repair commit supplied in the implementation handoff below. The placeholder is
+four-Pascal commit supplied in the implementation handoff below. The placeholder is
 intentional: the document cannot contain the identity of its own Git commit.
 The live handoff supplies a complete pinned copy/paste block. This fetches into
 the existing shared Git checkout and creates a separate detached checkout.
@@ -63,7 +74,7 @@ bash <<'BASH'
 set -euo pipefail
 BASE=/cs/home/rlyang/hlt_u100_pairs
 REPO="$BASE/code_65952ed3"
-COMMIT=REPLACE_WITH_EXACT_REPAIR_COMMIT
+COMMIT=REPLACE_WITH_EXACT_PASCAL_COMMIT
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
 PROJECT_DIR="$BASE/code_td600k_${COMMIT:0:8}"
 RUN_DIR="$BASE/runs/td600k_${COMMIT:0:8}_r1"
@@ -85,7 +96,7 @@ export LD_LIBRARY_PATH="$LIBRARY_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 \
   "$PYTHON" -I -u -B "$PROJECT_DIR/scripts/luka_target_diversity_600k_hydra.py" runtime-preflight --root "$RUN_DIR"
 sbatch --parsable --partition=gpus --account=default --qos=normal \
-  --gres=gpu:nvidia_rtx_a6000:1 --cpus-per-task=8 --mem=128000M \
+  --nodes=1 --ntasks=1 --gres=gpu:geforce_gtx_1080_ti:4 --cpus-per-task=8 --mem=128000M \
   --time=2-00:00:00 --export=NONE --chdir="$PROJECT_DIR" \
   --job-name=td6-qualification --comment="td600k-technical-${COMMIT:0:8}" \
   --output="$RUN_DIR/qualification-%j.out" \
@@ -105,11 +116,11 @@ witnesses. It executes all24 teacher/reference and49 student architecture/
 objective paths, the installed-Weaver/EMA/BN/contrastive checks, exact interrupted
 resume, exact cold bank regeneration, and CPU helper measurements. It seals
 verification before releasing process RAM. No scientific fit is initialized
-from these disposable weights or targets. The request remains one A6000,
+from these disposable weights or targets. The request is four GTX1080Ti GPUs,
 8 CPUs,128000 MiB RAM and48 hours; actual costs still require measurement.
 
 The CPU check hides the login GPU only for that command; the batch job receives
-its allocated A6000 normally. The existing venv and Run-2 dataset are reused.
+its four allocated GTX1080Ti GPUs normally. The existing venv and Run-2 dataset are reused.
 This preflight does not remove the need to repeat genuine GPU qualification.
 
 Retain its exact returned job ID and fresh logs/accounting. A source change or

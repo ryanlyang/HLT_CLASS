@@ -37,7 +37,14 @@ class EdgeConv(nn.Module):
 
 
 def connected_zero(module):
-    return sum((p.reshape(-1)[0]*0 for p in module.parameters() if p.numel()),start=0.)
+    # CUDA replicas expose autograd broadcast tensors through _former_parameters
+    # rather than parameters(). Empty graphs still need connected zero gradients.
+    values=[]; seen=set()
+    for child in module.modules():
+        for p in (*child._parameters.values(),*getattr(child,"_former_parameters",{}).values()):
+            if p is not None and p.numel() and id(p) not in seen:
+                seen.add(id(p)); values.append(p)
+    return sum((p.reshape(-1)[0]*0 for p in values),start=0.)
 
 
 def readout(in_dim, activation=nn.ReLU):

@@ -1,7 +1,8 @@
-# TD600K contracts v1
+# TD600K versioned contracts
 
 Authority: [implementation plan](../plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
-Prefix: `LUKA_TARGET_DIVERSITY_600K_HYDRA_<KIND>/v1`, except `ENVIRONMENT/v2`.
+Prefix: `LUKA_TARGET_DIVERSITY_600K_HYDRA_<KIND>/v1`, except
+`ENVIRONMENT/v2`, `RECIPE/v2`, `RESOURCES/v2` and `SPEC/v2`.
 Historical Luka artifacts
 retain their original contracts. No implicit upgrade or cross-campaign reuse.
 
@@ -28,6 +29,33 @@ artificial family serialization. Rational weights preserve additional budget
 `RECIPE` binds the exact population, six classes, 120 sampling cells, full support,
 B128 with tail64, 20 epochs, draw endpoint LR/ramp/EMA clocks, RAW teacher targets,
 RAW primary and EMA05 companion. Deployment remains native six-output HLT ParT.
+`RECIPE/v2` additionally binds `TD600K_FOUR_PASCAL_EXECUTION/v1`: four typed
+GTX1080Ti GPUs on one node, one process/shared host caches, master AdamW on
+cuda:0, four autograd-linked replicas, local32/full128 and local16/tail64.
+Task-specific index collation preserves ragged graphs and paired inputs.
+Ordered gathered outputs enter the original global loss, including Q07's
+global conditional means. Parameter gradients sum into one master step;
+no learning-rate or draw-clock scaling is introduced.
+Gradient addition uses a fixed FP32 device order0,1,2,3 after flattening; it
+does not inherit a different reduction order from another node's topology.
+
+Training BN uses local replica statistics and only master-replica running
+buffers. Padding is local while constituent support is complete. This revised
+policy is not interchangeable with the historical full-batch single-GPU
+trajectory. EMA BN calibration consumes every declared8192 TRAIN row in
+consecutive32-row batches on the isolated master copy. Four independent CUDA
+dropout generators are restored on exact resume. Temporary hooks and offload
+metadata are isolated across replicas. Validation, bank export and direct
+witness replays use the same ordered four-replica layout.
+
+`RESOURCES/v2` requires four cards and separate measured peak allocated/reserved
+VRAM for every card. Admission applies85% to each actual per-card capacity,
+never aggregate VRAM. `SPEC/v2` binds the revised recipe/resources. Old v1
+recipe/resource/spec envelopes cannot satisfy the revised execution. Fresh
+four-device production qualification is required for all architecture/objective
+paths; CPU references and old A6000 evidence cannot qualify it. The four cards
+must be co-located (`--nodes=1 --ntasks=1`); CPU release/report helpers remain
+GPU-free. Scheduler capacity uses floor(typed GTX1080Ti count/4) and host RAM.
 
 `SOURCE` inventories transitive internal imports and campaign entry files.
 Execution requires exact consumed bytes committed at the bound commit. A

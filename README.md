@@ -3,6 +3,9 @@
 The [600k target-diversity implementation plan](docs/plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md)
 specifies the proposed 122-fit Hydra campaign: fresh Multi3+C, offline
 representation teachers, class-specific evidence targets and fixed combinations.
+The user-requested execution profile uses four GTX1080Ti GPUs per training fit,
+global batch128 and one process with shared host caches. Fresh four-device
+qualification is required; earlier A6000 qualification is separate evidence.
 New-target budgets are 10 (main) and 5 (selected companions); student seeds 10/11
 share frozen RAW teacher banks. The implementation is locally tested; see the
 [current validation record](docs/LUKA_TARGET_DIVERSITY_600K_HYDRA_VALIDATION.md).

@@ -2,7 +2,7 @@
 import numpy as np
 import torch
 
-from . import registry as r,teacher_models,banks,native,metrics
+from . import registry as r,teacher_models,banks,native,metrics,parallel
 from .runtime_state import preserve
 from .initialization import isolated,seeds
 
@@ -21,8 +21,7 @@ def predict(net, task, inputs, *, device):
             if capture is not None: net.capture = False
             for start in range(0,len(inputs),128):
                 stop = min(start+128,len(inputs))
-                batch = inputs.batch(np.arange(start,stop,dtype=np.int64),device=device)
-                logits = net(**batch) if row["role"] == "student" else teacher_models.forward(net,task,batch)[0]
+                logits,_ = parallel.forward(net,task,inputs,np.arange(start,stop,dtype=np.int64),device=device)
                 if logits.shape != (stop-start,6) or logits.dtype != torch.float32 or not torch.isfinite(logits).all():
                     raise ValueError("Invalid native validation predictions")
                 logits_saved[start:stop] = logits.cpu().numpy()
@@ -51,8 +50,7 @@ def export_bank(folder, net, task, train, *, parents, technical=False,raw_root=N
     with preserve(net):
         net.eval()
         def export(start,stop):
-            batch = train.batch(np.arange(start,stop,dtype=np.int64),device=next(net.parameters()).device)
-            logits,slots = teacher_models.forward(net,task,batch)
+            logits,slots = parallel.forward(net,task,train,np.arange(start,stop,dtype=np.int64),device=next(net.parameters()).device)
             if logits.dtype != torch.float32 or any(x.dtype != torch.float32 for x in slots.values()):
                 raise ValueError("RAW bank export requires the qualified FP32 model path")
             result = {name:x.detach().float().cpu().numpy().copy() for name,x in slots.items()}

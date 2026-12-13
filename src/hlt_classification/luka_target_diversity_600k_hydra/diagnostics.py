@@ -5,7 +5,7 @@ import torch
 
 from hlt_classification.data.cache_contracts import canonical_sha256,array_sha256
 from hlt_classification.luka_sixclass_balanced_oscar.sampling import BalancedSampler
-from . import contracts as c,artifacts as a,teacher_models,metrics
+from . import contracts as c,artifacts as a,teacher_models,metrics,parallel
 from .initialization import auxiliary_seed
 from .runtime_state import preserve
 from .kernel import finite_tensors
@@ -34,8 +34,7 @@ def gradients(kernel, epoch):
     predictions,query=net.predictions,net.query
     try:
         with preserve(net):
-            torch.random.default_generator.manual_seed(seed)
-            if kernel.device.type == "cuda": torch.cuda.manual_seed_all(seed)
+            parallel.seed_dropout(seed,device=kernel.device)
             net.train(); net.capture = True
             sampler = kernel.sampler.diagnostic_sampler() if kernel.sampler is not None else None
             _,parts = kernel.objective(indices,epoch=epoch,position=c.position(kernel.draws),sampler=sampler)
@@ -115,7 +114,7 @@ def teacher_scores(net,task,train):
     indices = membership(train)
     with preserve(net):
         net.eval()
-        logits,_ = teacher_models.forward(net,task,train.batch(indices,device=next(net.parameters()).device))
+        logits,_ = parallel.forward(net,task,train,indices,device=next(net.parameters()).device)
         p = torch.softmax(logits.float(),dim=-1).cpu().numpy()
     return dict(scope="fixed_TRAIN_probe_nonselecting",selection_eligible=False,
         membership_hash=array_sha256("probe_train_identities",train.identities[indices]),

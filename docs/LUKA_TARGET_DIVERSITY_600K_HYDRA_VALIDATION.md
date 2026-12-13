@@ -1,10 +1,54 @@
 # TD600K implementation evidence
 
-Status on 2026-12-12: runtime-inventory repair locally validated; genuine Hydra
-requalification and admission outstanding. Not queue-ready.
+Status on2026-12-12: four-GTX1080Ti revision locally validated; genuine
+four-device Hydra qualification and admission outstanding. Not queue-ready.
 Authority: [active plan](plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
 Contract: [TD600K contracts](contracts/LUKA_TARGET_DIVERSITY_600K_HYDRA.md)
-(ENVIRONMENT/v2; other envelopes remain v1).
+(ENVIRONMENT/RECIPE/RESOURCES/SPEC v2; other envelopes remain v1).
+
+## Four-Pascal execution revision
+
+The user requested switching all scientific fits to four GTX1080Ti GPUs. The
+new one-process/four-replica path shares host caches and gathers logits, teacher
+slots, student predictions and contrastive queries before computing the exact
+global loss. Q07 conditional means are global. Ragged graphs and paired views
+are collated per ordered index shard. Full/tail rows split32/16 per card.
+Temporary hook maps and offload metadata are isolated between replicas.
+
+The revised profile explicitly uses local training BN/master running buffers,
+32-row EMA BN calibration covering every one of8192 TRAIN rows, and independent
+CUDA dropout generators saved/restored for all four cards. This differs from
+single-GPU batch normalization; old A6000 trajectory equivalence is not claimed.
+New recipe/resource/spec schemas and source-bound parents prevent silent reuse.
+VRAM admission checks every card individually. Scientific submission requests
+four typed cards on one node; CPU helpers remain GPU-free.
+Gradient reduction is an explicit fixed-order FP32 sum, independent of
+collective topology. Empty graph paths enumerate replica broadcast tensors as
+well as ordinary Parameters, retaining required connected zero gradients.
+
+Before edits,13 baseline tests passed in63.98s. The final complete focused suite
+passed **327 tests in496.95s**, excluding the long122-row synthetic matrix.
+One additional repeated-component-gradient regression passed in6.97s. All73
+real model/objective paths passed full128/tail64 replica-reference updates.
+Coverage includes non-leaf broadcast tensors, threaded hook isolation, empty
+graphs, ragged/paired inputs, global conditional means and component gradients,
+fixed floating-point addition order, exact miniature continuation/publication/
+bank regeneration, one-node typed GPU requests and separate VRAM admission.
+All four Bash workers and the operator block pass syntax checking;18 current
+documentation links resolve. The source audit covers345 consumed files.
+
+These are installed-Weaver0.5.3 CPU references. The CPU continuation trajectory
+disables dropout and fixes CPU execution order because its threads share one
+CPU generator; genuine CUDA qualification retains dropout and four independent
+generators. No CPU fixture may satisfy production admission. The long122-row
+synthetic matrix was not rerun for this execution revision; its earlier pass
+is historical evidence.
+
+There is no new donor port. New replica code uses installed PyTorch replicate/
+parallel_apply; the277 existing legacy byte pins remain unchanged at inspection
+commit `e1ec5184f9d4ee7b315590a04cde03096017c0f5`. Real four-device peak memory,
+timing, full-support behavior, exact continuation and all-method qualification
+remain outstanding. No job has been submitted or canceled for this switch.
 
 ## Qualification failure and repair, 2026-12-12
 

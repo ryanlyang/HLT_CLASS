@@ -2,7 +2,7 @@
 import math
 from pathlib import Path
 
-from . import artifacts as a,contracts as c,registry as r,execution,resources
+from . import artifacts as a,contracts as c,registry as r,execution,resources,parallel
 
 
 def tasks():
@@ -32,7 +32,8 @@ def coverage(root,*,source_hash,environment_hash,seal=False):
                 or receipt.get("cluster")!="hydra" or receipt.get("acceptance_eligible") is not True
                 or receipt.get("real_original_roles") is not True or receipt.get("production_worker") is not True
                 or receipt.get("final_test_reader") is not False or type(receipt.get("slurm_job_id")) is not int
-                or receipt["slurm_job_id"]<=0 or not receipt.get("gpu_identity")):
+                or receipt["slurm_job_id"]<=0 or not receipt.get("gpu_identity")
+                or receipt.get("execution_profile")!=parallel.profile() or receipt["gpu_identity"].get("gpu_count")!=4):
             raise ValueError("Missing or ineligible real Hydra qualification: "+name)
         if name not in ("core","helpers") and (receipt.get("task")!=name or receipt.get("production_updates")!=6 or receipt.get("miniature_draws")!=640):
             raise ValueError("Incomplete whole production miniature: "+name)
@@ -129,16 +130,19 @@ def scientific_resources(root,*,source_hash,environment_hash,inputs_hash):
         name="HLT_native" if r.cell(task)["role"]=="student" else task
         task_profiles[task]=name; by_profile.setdefault(name,[]).append((task,receipt))
     for name,rows in by_profile.items():
-        wall=peak_gpu=peak_host=0; proof=[]; pins=set()
+        wall=peak_gpu=peak_host=0; proof=[]; pins=set(); per_gpu_peak=[0]*4
         for task,receipt in rows:
-            if "nvidia_rtx_a6000" not in receipt["scontrol"] or receipt["cpus"]!=8:
-                raise ValueError("Preferred profile requires a measured A6000 / eight CPU allocation")
+            if "geforce_gtx_1080_ti" not in receipt["scontrol"] or receipt["cpus"]!=8 or receipt.get("execution_profile")!=parallel.profile():
+                raise ValueError("Profile requires four measured GTX1080Ti GPUs / eight CPUs")
             measures=[receipt["startup"]["full128"],receipt["startup"]["tail64"],receipt["maximum_shape_measure"],receipt["validation_maximum_measure"],receipt["export_measure"]]
             distribution=receipt.get("update_distribution",{})
             if len(distribution.get("full128",[]))!=30 or distribution.get("measured_updates")!=31: raise ValueError("Warmed sampled-update distribution is incomplete")
             measures+=distribution["full128"]+[distribution["tail64"]]
             if receipt.get("outgoing_bank_cold_rebuild") is not None: measures.append(receipt["outgoing_bank_cold_rebuild"])
             actual_gpu=max(max(m["peak_gpu_allocated_bytes"],m["peak_gpu_reserved_bytes"]) for m in measures)
+            for measure in measures:
+                if len(measure.get("per_gpu",[]))!=4 or [value["index"] for value in measure["per_gpu"]]!=list(range(4)):
+                    raise ValueError("Complete per-card VRAM measurements are required")
             actual_host=max(m["peak_host_bytes"] for m in measures)
             # The dense 600k key table adds a precisely bounded amount over the
             # technical pool. Mapped physical/bank pages are bounded by their
@@ -151,7 +155,10 @@ def scientific_resources(root,*,source_hash,environment_hash,inputs_hash):
             # from actual selected state bytes (never a tiny fixture network).
             selected=receipt["retained_bytes"].get("selected",0)
             extra_states=selected*6+c.COUNTS["validation"]*6*4*4
-            peak_gpu=max(peak_gpu,actual_gpu+key_gpu+selected*2)
+            for index in range(4):
+                actual=max(max(m["per_gpu"][index]["peak_allocated_bytes"],m["per_gpu"][index]["peak_reserved_bytes"]) for m in measures)
+                per_gpu_peak[index]=max(per_gpu_peak[index],actual+(key_gpu+selected*2 if index==0 else 0))
+            peak_gpu=max(per_gpu_peak)
             peak_host=max(peak_host,actual_host+mapped+extra_host+extra_states)
             epochs=receipt["epoch_measures"]
             validation=max(m["evaluation_seconds"] for m in epochs)*c.COUNTS["validation"]/receipt["validation_rows"]
@@ -176,10 +183,10 @@ def scientific_resources(root,*,source_hash,environment_hash,inputs_hash):
                 measured_authentication_seconds=authentication,authentication_upper_bound="2x fresh one-CPU exact source/runtime verification",
                 extra_key_gpu_bytes=key_gpu,extra_key_host_bytes=extra_host,extra_readout_state_bytes=extra_states,
                 conservative_seconds=seconds,largest_shape_measured=True))
-        profiles[name]=dict(partition="gpus",account="default",qos="normal",gpu_type="nvidia_rtx_a6000",gpu_count=1,
+        profiles[name]=dict(partition="gpus",account="default",qos="normal",gpu_type="geforce_gtx_1080_ti",gpu_count=4,
             cpus=8,memory_mib=128000,time_seconds=172800,gpu_memory_bytes=gpu["memory_bytes"],
             precision="FP32_TF32_off",batch=128,full_support=True,qualified=True,
-            gpu_identity=gpu,
+            gpu_identity=gpu,execution_profile=parallel.profile(),per_gpu_peak_bytes=per_gpu_peak,
             peak_gpu_bytes=peak_gpu,peak_host_bytes=peak_host,conservative_seconds=wall,
             measurement_receipts=sorted(pins),upper_bound_proofs=proof)
     helpers={name:dict(value,measurement_receipts=[receipts["helpers"]["content_hash"]]) for name,value in receipts["helpers"]["profiles"].items()}

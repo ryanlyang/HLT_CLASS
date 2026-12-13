@@ -42,7 +42,7 @@ def test_helper_requested_authentication_cannot_succeed_with_missing_controls(tm
 def fixture(tmp_path):
     spec=c.artifact("SPEC",project_dir=str(tmp_path),root=str(tmp_path),python_executable="/qualified/python",library_directory="/qualified/lib")
     profile=dict(partition="gpus",account="default",qos="normal",cpus=8,memory_mib=128000,time_seconds=172800,
-        gpu_type="nvidia_rtx_a6000",gpu_count=1)
+        gpu_type="geforce_gtx_1080_ti",gpu_count=4)
     cpu=dict(partition="batch",account="default",qos="normal",cpus=1,memory_mib=4000,time_seconds=600)
     resource=c.artifact("RESOURCES",profiles=dict(gpu=profile),task_profiles={t:"gpu" for t in r.fits()},helper_profiles=dict(release=cpu,report=cpu))
     return spec,resource,s.command_plan(spec,resource)
@@ -108,9 +108,11 @@ def test_complete_metadata_admission_binds_every_control_and_rejects_drift(tmp_p
         slurm_job_id=123,hostname="fixture_only",gpu_identity=dict(name="fixture_only"),passed_checks=sorted(execution.CHECKS))
     proof=c.artifact("TECHNICAL_RECEIPT",technical=True,parents=dict(source=src["content_hash"],environment=env["content_hash"],fixture=rec["content_hash"]),
         verified_before_process_ram_release=True,required_checks=sorted(execution.CHECKS))
-    profile=dict(partition="gpus",account="default",qos="normal",gpu_count=1,gpu_type="nvidia_rtx_a6000",precision="FP32_TF32_off",batch=128,
-        full_support=True,qualified=True,cpus=8,memory_mib=128000,time_seconds=172800,gpu_memory_bytes=48*1024**3,
-        peak_gpu_bytes=10,peak_host_bytes=10,conservative_seconds=10,measurement_receipts=[rec["content_hash"]])
+    profile=dict(partition="gpus",account="default",qos="normal",gpu_count=4,gpu_type="geforce_gtx_1080_ti",precision="FP32_TF32_off",batch=128,
+        full_support=True,qualified=True,cpus=8,memory_mib=128000,time_seconds=172800,gpu_memory_bytes=11*1024**3,
+        gpu_identity=dict(gpu_count=4,memory_bytes=11*1024**3),
+        peak_gpu_bytes=10,peak_host_bytes=10,conservative_seconds=10,measurement_receipts=[rec["content_hash"]],
+        execution_profile=c.execution_profile(),per_gpu_peak_bytes=[10]*4)
     helper=dict(partition="gpus",account="default",qos="normal",cpus=1,memory_mib=4096,time_seconds=1200,
         qualified=True,measurement_receipts=[rec["content_hash"]],peak_host_bytes=10,conservative_seconds=10)
     res=c.artifact("RESOURCES",profiles=dict(gpu=profile),task_profiles={t:"gpu" for t in r.fits()},helper_profiles=dict(release=helper,report=helper))

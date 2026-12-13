@@ -1,5 +1,48 @@
 # Current Handoff
 
+## 2026-12-12: user-requested TD600K four-GTX1080Ti switch
+
+The user requested four GTX1080Ti GPUs per training job. The isolated campaign
+checkout now implements one host process/shared RAM cache, four autograd-linked
+GPU replicas and one master optimizer. Full128/tail64 split32/16 per card;
+ordered predictions enter the unchanged global loss. Ragged graphs and FUSION
+views are collated by indices. Temporary embedding-hook dictionaries and
+offload metadata are isolated between concurrent replicas. Validation/export/
+witness replay use the same four-replica batching. No reconstruction is added.
+FP32 gradients add in fixed device order0,1,2,3 rather than a topology-dependent
+reduction. Empty graph/one-leaf paths include replica broadcast tensors when
+constructing connected zero gradients; replica hooks are thread-isolated.
+
+This is an explicit execution revision: BN is local per replica with master
+running buffers; EMA BN calibration consumes all8192 TRAIN rows in32-row
+batches. Four independent CUDA dropout states are restored. New RECIPE/v2,
+RESOURCES/v2 and SPEC/v2 bind the four-Pascal profile; ENVIRONMENT staysv2.
+All122 fits will be fresh in one qualified profile. Old A6000 acceptance,
+checkpoints and banks cannot satisfy the new execution's source/recipe parents.
+Per-card VRAM is measured separately; pooled VRAM cannot satisfy admission.
+Requests require four typed cards on one node, eight CPUs and128000 MiB RAM;
+scheduler capacity counts floor(cards/4) and host RAM. CPU helpers use no GPU.
+
+Before edits,13 training/execution baseline tests passed in63.98s. The final
+complete focused run passed327 tests in496.95s, excluding the long122-row
+synthetic matrix. One additional repeated-gradient-probe regression passed
+in6.97s. This covers all73 real model/objective paths with non-leaf replica
+parameter references, full128/tail64 updates, threaded taps, ragged/FUSION/query
+paths, empty graphs, global Q07 means, fixed-order gradient addition, exact
+miniature continuation/publication/bank regeneration and per-card admission.
+Tests use installed Weaver0.5.3 on CPU; they do not supply real CUDA acceptance.
+The historical long-matrix pass was not rerun for this execution revision.
+The audit covers345 consumed files,277 unchanged donor pins, four Bash workers,
+the exact four-GPU operator block and18 current documentation links.
+
+New `parallel.py` is original campaign code using installed PyTorch interfaces;
+no new external or historical distributed donor was ported. The277 existing
+legacy pins remain at `e1ec5184f9d4ee7b315590a04cde03096017c0f5`.
+No job submission, cancellation, dataset change or Hydra environment update
+occurred. Old failed roots and any operator-submitted retries remain preserved.
+Next: publish exact four-Pascal source and
+run the fresh four-device qualification in the authenticated operator terminal.
+
 ## 2026-12-12: TD600K qualification runtime-inventory repair
 
 The operator ran exact pushed source

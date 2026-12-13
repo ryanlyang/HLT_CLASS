@@ -8,7 +8,7 @@ import torch
 
 from hlt_classification.luka_sixclass_balanced_oscar.sampling import BalancedSampler
 from . import artifacts as a,contracts as c,registry as r,teacher_models,native,architecture
-from . import metrics,readouts,inference,diagnostics
+from . import metrics,readouts,inference,diagnostics,parallel
 from .students import Student
 from .kernel import Kernel,cpu
 from .checkpoints import Store
@@ -75,7 +75,7 @@ def fit(task, root, train, validation, banks, *, parents, job_id, device, budget
     restored = store.restore()
     if restored is None:
         seed = table["dropout"]
-        random.seed(seed); np.random.seed(seed); torch.manual_seed(seed)
+        random.seed(seed); np.random.seed(seed); parallel.seed_dropout(seed,device=device)
         selected = {}; completed = 0
     else:
         kernel.restore(restored["kernel"]); selected = restored["selected"]

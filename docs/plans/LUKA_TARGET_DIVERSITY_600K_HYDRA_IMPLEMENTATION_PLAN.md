@@ -1,10 +1,14 @@
 # Hydra 600k target-diversity campaign: full implementation plan
 
-Status: scientific design v1.3, 2026-12-11. Implementation is in progress;
+Status: scientific design v1.4, 2026-12-12. Four-Pascal execution is being implemented;
 scientific execution and real Hydra qualification remain outstanding.
 Runtime-contract correction on2026-12-12: ENVIRONMENT/v2 and a data-free import
 preflight replace import-dependent package discovery. The scientific registry,
 architectures, inputs, weights, draw clock and readout policy are unchanged.
+The user subsequently requested four GTX1080Ti GPUs per fit. Execution profile
+v2 below supersedes the single-A6000 profile for all122 fresh fits. The physical
+normalization/padding/RNG policy is explicitly revised; single-GPU trajectory
+equivalence is not claimed. Existing failed qualification roots remain historical.
 See the [current implementation evidence](../LUKA_TARGET_DIVERSITY_600K_HYDRA_VALIDATION.md)
 and [versioned contracts](../contracts/LUKA_TARGET_DIVERSITY_600K_HYDRA.md).
 Short name: TD600K. This document specifies the agreed scientific campaign:
@@ -84,8 +88,8 @@ preprocessing, fail-closed input rules, and final-test isolation remain required
     independently trained embedding axes.
 11. Declare all combinations now. No validation-selected mixture or automatic
     removal of a disappointing teacher is part of this registry.
-12. Prefer one 48-GiB RTX A6000 per fit with global batch 128 and FP32. Resource
-    requests and alternative execution profiles require measured qualification.
+12. Use four GTX1080Ti GPUs per fit with global batch128 and FP32. The full
+    four-replica profile requires new measured qualification before admission.
 13. Submit whole-fit jobs, with exact resume capability. Five-epoch science
     segments are not the initial execution design.
 14. Reuse physical preparation and target banks through authenticated interfaces.
@@ -912,14 +916,36 @@ One native HLT encoder forward per student update. Only Q10/B07 add auxiliary
 token-query pooling. Target tensors reach the loss interface, not the native
 model arguments.
 
-Primary execution is single RTX A6000, FP32/TF32-off, global physical 128.
+Primary execution is four GTX1080Ti GPUs, FP32/TF32-off, global physical128.
+One host process owns shared physical/target caches and a master AdamW state on
+cuda:0. Four autograd-linked model replicas process contiguous ordered shards:
+32 rows each for a full update and16 each for the real64-row tail. Ragged/tree
+graphs and paired FUSION views are collated independently by jet indices;
+generic tensor scattering of graph edges is forbidden. All logits, auxiliary
+predictions and contrastive queries are gathered in original row order before
+the unchanged global objective is evaluated. In particular Q07 computes its
+conditional class-pair means over the global batch, not four local means.
+One backward sums replica parameter gradients into one master optimizer step.
+Flattened FP32 gradients are added in device order0,1,2,3 on the master rather
+than through a topology-dependent reduction; byte broadcasts do no arithmetic.
+The learning-rate, loss-ramp, EMA and sampler clocks count actual global draws.
+
+Training BatchNorm uses replica-local statistics, local padding and the master
+replica's running buffers, matching the declared four-replica policy. This is
+an explicit execution change from full-batch single-GPU normalization. All
+teacher/reference and student fits are fresh under this policy; old single-GPU
+weights, banks, normalizers and acceptance are not interchangeable evidence.
+Temporary forward-hook dictionaries and FUSION offload counters are isolated
+between replicas. CUDA dropout generators have independent per-device seeds;
+all four generator states are saved/restored for exact continuation. No
+parameter replica or optimizer is persisted beyond the registered master state.
 Enable deterministic PyTorch algorithms; disable cuDNN benchmark; freeze
 attention backend and installed-Weaver source. If a required kernel cannot
 meet this policy, supply an exact deterministic kernel or version the execution
 policy before science; do not silently weaken flags.
 
 Teacher export and scientific validation use canonical consecutive row ranges
-of 128, including the tail, in eval mode. Their batching/padding policy is
+of128, including the tail, split over up to four replicas in eval mode. Their batching/padding policy is
 hashed because BN and numeric replay can depend on it.
 
 ### 12.2 RAW teacher selection and target source
@@ -944,7 +970,8 @@ Initialize averages on the first step with t>=3. Thereafter decay is
 only, excluding auxiliary parameters and live BN buffers.
 
 For EMA05, use a copy and recalibrate native BN on the fixed8192 balanced TRAIN
-draws from seed 2026111927, global batch128, dropout disabled. Reset BN statistics
+draws from seed2026111927, consecutive calibration batches32 on the isolated
+master copy, dropout disabled. Every one of the8192 rows is consumed. Reset BN statistics
 and counters and use the pinned donor's cumulative calibration procedure.
 Restore RNG/modes and never mutate live buffers. OFFLINE references calibrate
 on their OFFLINE TRAIN views, students on HLT TRAIN views.
@@ -960,7 +987,7 @@ sentinel as a nonfinite measured quantity.
 
 Atomically save model including auxiliaries, AdamW groups/moments/steps,
 draw/LR/ramp/EMA clocks, selected states, sampler cursor, epoch/update counts,
-Python/NumPy/PyTorch/CUDA RNG per rank, trimmer runtime flags, and all data,
+Python/NumPy/PyTorch RNG and all four CUDA generator states, trimmer runtime flags, and all data,
 source, bank and initialization parents.
 Resume must restore original upcoming batches and not restart warmup/ramp.
 
@@ -1263,6 +1290,7 @@ Thin CLI/Slurm wrappers only; no runtime Fresh_check imports.
 | banks.py, normalization.py | Typed sharded RAW exports, moments, aliases, joins, witnesses |
 | contrastive.py | Six-class reference/accelerated sampling, keys, parity and capacity guards |
 | training.py, readouts.py | Draw-clock updates, EMA/BN copies, exact restarts, selection and export |
+| parallel.py | Four CUDA replicas, ordered graph-safe index collation, isolated taps, global losses and fixed-order FP32 gradient reduction |
 | diagnostics.py | RNG-neutral TRAIN probes, gradients, target summaries, timing |
 | reporting.py, statistics.py | Partial progress/results, matched deltas/recovery, censoring, saved-prediction intervals |
 | resources.py, qualification.py | Actual full-support miniatures, profile admission and measured storage |
@@ -1276,6 +1304,12 @@ Actual package/version/source/binary changes still fail, with field-level
 diagnostics. ENVIRONMENT/v1 cannot satisfy the revised execution. This corrects
 qualification354759's reproduced metadata-discovery failure without altering
 scientific meaning. These schema specifications do not imply measured readiness.
+
+The four-Pascal revision adds RECIPE/v2, RESOURCES/v2 and SPEC/v2, with
+`TD600K_FOUR_PASCAL_EXECUTION/v1` embedded in recipe and measured resources.
+ENVIRONMENT remains v2; other envelopes remain v1. This prevents silent reuse
+of single-GPU recipe/resource/spec evidence under the new normalization/RNG/
+batching policy.
 
 Required kinds:
 RECIPE; SCIENCE_REGISTRY; ARCHITECTURE; INPUTS; POPULATION_BINDING; CONVENTIONS;
@@ -1307,18 +1341,20 @@ These are handoff locations, not a fresh availability/authentication audit.
 
 Preferred scientific profile:
 Hydra partition gpus, account default, QoS normal;
-one typed nvidia_rtx_a6000 GPU; global batch128; FP32;
+four typed geforce_gtx_1080_ti GPUs on one node; global batch128; FP32;
 initial resource envelope eight CPUs,128000 MiB host RAM,48h fit ceiling.
 These are proposed limits, not measured requests or a runtime claim.
 Bind actual scheduler spelling, CPU allocation, memory, GPU name/count,
 environment and projected walltime in RESOURCES after qualification.
 
-All 98 HLT fits use the same qualified layout/precision/normalization profile.
-Do not mix single-GPU and four-Pascal student trajectories as if hardware/RNG
-were irrelevant. Teacher-only layouts may differ only through an explicitly
-qualified and hashed execution profile with the same scientific architecture,
-batch, full support and objective. A profile change cannot silently shrink
-the scientific method or count as teacher-seed replication.
+All122 training fits use the four-Pascal layout; all98 HLT fits share the same
+qualified precision/normalization policy. Single-GPU acceptance is insufficient.
+Qualification records each device's actual model/capability/memory and maximum
+allocated/reserved memory separately. The85% VRAM bound applies to each card,
+never pooled VRAM. Scheduler capacity is floor(typed GPUs/4), additionally
+bounded by per-node host RAM. The four-device runtime must pass exact restart,
+all architecture/objective paths and full-support stress before release.
+A profile change cannot shrink the scientific method or count as seed replication.
 
 Workers set PYTHONNOUSERSITE=1 and PYTHONDONTWRITEBYTECODE=1.
 The initial exact CUDA profile additionally sets

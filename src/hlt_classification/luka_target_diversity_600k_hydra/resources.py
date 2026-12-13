@@ -25,14 +25,16 @@ def resident_bytes():
 
 def synchronize(device):
     import torch
-    if torch.device(device).type == "cuda": torch.cuda.synchronize(device)
+    if torch.device(device).type == "cuda":
+        for index in range(torch.cuda.device_count()): torch.cuda.synchronize(index)
 
 
 def measure(operation,*,device):
     import torch
     gpu = torch.device(device).type == "cuda"
     synchronize(device)
-    if gpu: torch.cuda.reset_peak_memory_stats(device)
+    if gpu:
+        for index in range(torch.cuda.device_count()): torch.cuda.reset_peak_memory_stats(index)
     observed=[resident_bytes()]; stop=threading.Event()
     def sample():
         while not stop.wait(.02): observed.append(resident_bytes())
@@ -45,11 +47,14 @@ def measure(operation,*,device):
         observed.append(resident_bytes()); stop.set(); monitor.join()
     elapsed = time.perf_counter()-begun
     values=[value for value in observed if value is not None]
+    per_gpu=[dict(index=index,peak_allocated_bytes=int(torch.cuda.max_memory_allocated(index)),
+        peak_reserved_bytes=int(torch.cuda.max_memory_reserved(index))) for index in range(torch.cuda.device_count())] if gpu else []
     return output,dict(seconds=elapsed,peak_host_bytes=max(values) if values else None,lifetime_host_peak_bytes=host_peak_bytes(),
         host_measurement="operation_RSS_sampled_20ms_including_endpoints; separate_lifetime_max; checked_state_bounds_added_at_admission",
         process_ram_payloads=ram_store.statistics(),
-        peak_gpu_allocated_bytes=int(torch.cuda.max_memory_allocated(device)) if gpu else None,
-        peak_gpu_reserved_bytes=int(torch.cuda.max_memory_reserved(device)) if gpu else None)
+        per_gpu=per_gpu,
+        peak_gpu_allocated_bytes=max(value["peak_allocated_bytes"] for value in per_gpu) if gpu else None,
+        peak_gpu_reserved_bytes=max(value["peak_reserved_bytes"] for value in per_gpu) if gpu else None)
 
 
 def conservative_seconds(*,update128,update64,validation,ema_bn,epoch_diagnostics,one_time):
@@ -133,20 +138,20 @@ def measured_tree_bytes(root):
     return inventory
 
 
-def site_inventory(*,gpu_type="nvidia_rtx_a6000",memory_mib=128000):
+def site_inventory(*,gpu_type="geforce_gtx_1080_ti",memory_mib=128000):
     result=subprocess.run(["sinfo","-N","-h","-p","gpus","-o","%N|%G|%m"],capture_output=True,text=True,check=True)
     nodes={}
     for line in result.stdout.splitlines():
         node,gres,memory=line.strip().split("|")
         match=re.search(r"(?:^|,)gpu:"+re.escape(gpu_type)+r":([0-9]+)(?:\(|,|$)",gres)
         if not match: continue
-        count=int(match.group(1)); slots=count
+        count=int(match.group(1)); slots=count//4
         if memory.isdigit(): slots=min(slots,int(memory)//memory_mib)
         value=dict(node=node,gres=gres,memory_mib=memory,typed_gpus=count,maximum_simultaneous_fits=slots)
         if node in nodes and nodes[node]!=value: raise ValueError("Inconsistent node-specific scheduler inventory")
         nodes[node]=value
     if not nodes or not sum(v["maximum_simultaneous_fits"] for v in nodes.values()): raise ValueError("No measured typed execution capacity")
-    return dict(gpu_type=gpu_type,per_fit_memory_mib=memory_mib,nodes=[nodes[k] for k in sorted(nodes)],
+    return dict(gpu_type=gpu_type,gpus_per_fit=4,per_fit_memory_mib=memory_mib,nodes=[nodes[k] for k in sorted(nodes)],
         maximum_simultaneous_fits=sum(v["maximum_simultaneous_fits"] for v in nodes.values()),
         evidence="fresh_sinfo_node_GRES_and_exact_memory_if_available",operational_cap_imposed=False)
 

@@ -69,6 +69,8 @@ def calibrated(state, train, *, seed, device, indices=None):
         for child in model.modules():
             if isinstance(child,nn.modules.batchnorm._BatchNorm):
                 child.reset_running_stats(); child.momentum = None; child.train()
-        for start in range(0,len(indices),128): model(**train.batch(indices[start:start+128],device=device))
+        # Cover all8192 declared rows on the isolated copy. Training BN sees
+        # local32 per replica; calibration uses32 consecutively on the master.
+        for start in range(0,len(indices),32): model(**train.batch(indices[start:start+32],device=device))
         result = {k:v.detach().cpu().clone() for k,v in model.state_dict().items()}
     return result

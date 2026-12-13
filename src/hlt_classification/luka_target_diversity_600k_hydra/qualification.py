@@ -5,12 +5,13 @@ from pathlib import Path
 import platform
 import subprocess
 import time
+import re
 import numpy as np
 import torch
 
 from hlt_classification.luka_sixclass_balanced_oscar.sampling import BalancedSampler
 from . import artifacts as a,contracts as c,registry as r,training,publication,data,loaders
-from . import resources,diagnostics,inference,readouts,native,contrastive,teacher_models,verification,bank_recipes
+from . import resources,diagnostics,inference,readouts,native,contrastive,teacher_models,verification,bank_recipes,parallel
 from .checkpoints import load
 from .students import Student
 from .initialization import state_hash
@@ -22,15 +23,22 @@ def allocation():
     job = os.environ.get("SLURM_JOB_ID","")
     if not job.isdigit() or int(job)<=0 or os.environ.get("SLURM_JOB_PARTITION") != "gpus":
         raise PermissionError("Real Hydra qualification requires an allocated gpus job")
-    if not torch.cuda.is_available() or torch.cuda.device_count() != 1:
-        raise PermissionError("Qualification profile requires one visible CUDA GPU")
+    if not torch.cuda.is_available() or torch.cuda.device_count() != 4:
+        raise PermissionError("Qualification profile requires four visible GTX1080Ti GPUs")
     if os.environ.get("CUBLAS_WORKSPACE_CONFIG")!=":4096:8": raise PermissionError("Qualified CUDA workspace policy is missing")
     torch.use_deterministic_algorithms(True); torch.backends.cudnn.benchmark=False
     result = subprocess.run(["scontrol","show","job","-o",job],capture_output=True,text=True,check=True)
     fields = dict(token.split("=",1) for token in result.stdout.split() if "=" in token)
     if fields.get("JobId") != job or fields.get("Partition") != "gpus":
         raise PermissionError("Scheduler allocation identity differs")
-    props = torch.cuda.get_device_properties(0)
+    properties=[torch.cuda.get_device_properties(index) for index in range(4)]
+    if any(not re.search(r"GTX\s*1080\s*Ti",value.name,re.I) or (value.major,value.minor)!=(6,1) for value in properties):
+        raise PermissionError("All four visible devices must be GTX1080Ti Pascal GPUs")
+    if "geforce_gtx_1080_ti" not in result.stdout:
+        raise PermissionError("Scheduler must confirm the typed GTX1080Ti allocation")
+    if len({(value.name,value.total_memory,value.major,value.minor) for value in properties})!=1:
+        raise PermissionError("Mixed four-GPU hardware has not been qualified")
+    props=properties[0]
     driver_result=subprocess.run(["nvidia-smi","--query-gpu=driver_version","--format=csv,noheader"],capture_output=True,text=True,check=True)
     drivers=sorted(set(x.strip() for x in driver_result.stdout.splitlines() if x.strip()))
     if len(drivers)!=1: raise ValueError("GPU driver identity is missing or inconsistent")
@@ -40,7 +48,8 @@ def allocation():
     torch.backends.cuda.matmul.allow_tf32=False
     torch.backends.cudnn.allow_tf32=False
     return dict(slurm_job_id=int(job),hostname=platform.node(),scontrol=result.stdout.strip(),
-        gpu_identity=dict(name=props.name,memory_bytes=props.total_memory,capability=[props.major,props.minor],driver=drivers[0]),
+        gpu_identity=dict(name=props.name,memory_bytes=props.total_memory,capability=[props.major,props.minor],driver=drivers[0],gpu_count=4),
+        execution_profile=parallel.profile(),
         cpus=cpus)
 
 
@@ -70,14 +79,17 @@ def startup(task,train,banks,*,device,technical):
     net = training.new_model(task).to(device)
     with preserve(net):
         kernel = Kernel(task,net,train,banks,device=device,technical=True,draws_per_epoch=192)
-        torch.manual_seed(table["dropout"])
+        parallel.seed_dropout(table["dropout"],device=device)
         kernel.update(order[:128],epoch=1); kernel.update(order[128:],epoch=1)
         # Distinct real TRAIN draws exercise exact exclusion/mining and all objectives.
         _,full = resources.measure(lambda:kernel.update(order[:128],epoch=2),device=device)
+        full_layout=getattr(net,"_td_parallel_layout",None)
         _,tail = resources.measure(lambda:kernel.update(order[128:],epoch=2),device=device)
+        tail_layout=getattr(net,"_td_parallel_layout",None)
     del kernel,net; gc.collect()
     if torch.device(device).type == "cuda": torch.cuda.empty_cache()
     return dict(full128=full,tail64=tail,draws=192,updates=2,all_components=True,
+        full_layout=full_layout,tail_layout=tail_layout,
         warmup_updates=2,no_scientific_initializer=True,reset_weights_optimizer_rng=True)
 
 
@@ -88,7 +100,7 @@ def update_distribution(task,train,banks,*,device):
     net=training.new_model(task).to(device); observations=[]
     with preserve(net):
         kernel=Kernel(task,net,train,banks,device=device,technical=True,draws_per_epoch=4160)
-        torch.manual_seed(table["dropout"])
+        parallel.seed_dropout(table["dropout"],device=device)
         for start in range(0,4096,128):
             if start<256: kernel.update(order[start:start+128],epoch=1)
             else:
@@ -112,6 +124,8 @@ def qualify_task(task,root,population,*,source_hash,environment_hash,device="cud
         memory=dict(host_peak_bytes=resources.host_peak_bytes())
         if torch.cuda.is_initialized():
             memory.update(gpu_allocated_bytes=torch.cuda.max_memory_allocated(),gpu_reserved_bytes=torch.cuda.max_memory_reserved())
+            memory["per_gpu"]=[dict(index=index,peak_allocated_bytes=torch.cuda.max_memory_allocated(index),
+                peak_reserved_bytes=torch.cuda.max_memory_reserved(index)) for index in range(torch.cuda.device_count())]
         receipt=c.artifact("TECHNICAL_RECEIPT",technical=True,task=task,source_hash=source_hash,
             environment_hash=environment_hash,passed=False,technical_error_type=type(error).__name__,
             technical_error=str(error),memory=memory,scientific_quality_gate=False)
@@ -144,8 +158,7 @@ def _qualify_task(task,root,population,*,source_hash,environment_hash,device="cu
         net.eval()
         with torch.no_grad():
             def val_forward():
-                batch=val.batch(val_ix,device=device)
-                logits=net(**batch) if r.cell(task)["role"] == "student" else teacher_models.forward(net,task,batch)[0]
+                logits,_=parallel.forward(net,task,val,val_ix,device=device)
                 if not torch.isfinite(logits).all(): raise ValueError("Nonfinite maximum validation forward")
             _,val_max_measure=resources.measure(val_forward,device=device)
     del kernel,net; gc.collect()
@@ -202,6 +215,14 @@ def _qualify_task(task,root,population,*,source_hash,environment_hash,device="cu
     store.retire_completed(c.artifact("TASK",technical=True,parents=dict(fit=published["content_hash"]),
         task=task,stage="published_and_verified"))
     passed = ["actual_worker_chains","raw_export_reload","exact_epoch_restart"]
+    if require_hydra:
+        for key,rows in (("full_layout",[32]*4),("tail_layout",[16]*4)):
+            if probe[key] is None or probe[key]["local_rows"]!=rows or probe[key]["profile"]!=parallel.profile()["contract"]:
+                raise ValueError("Four-GPU startup did not exercise the full/tail replica layout")
+        for measure in (probe["full128"],probe["tail64"]):
+            if len(measure["per_gpu"])!=4 or any(value["peak_allocated_bytes"]<=0 for value in measure["per_gpu"]):
+                raise ValueError("Every GPU must be exercised by a real production update")
+        passed += ["four_gpu_forward_backward","four_gpu_rng_restart"]
     row = r.cell(task)
     if row["role"] == "teacher": passed.append("teacher_"+(row.get("bank") or "O"))
     elif row["base"] == "MULTI3_C": passed.append("contrastive_128_64_1025_4096")
@@ -240,7 +261,10 @@ def core(root,population,*,source_hash,environment_hash,device="cuda:0",require_
     for values in (train,validation):
         indices,maximum=_max_indices(values,population)
         for size in (128,64):
-            batch=values.batch(indices[:size],device=device)
+            # Authoritative installed-Weaver parity is per physical replica;
+            # the production-chain checks separately exercise the global batch.
+            local_size=size//4 if require_hydra else size
+            batch=values.batch(indices[:local_size],device=device)
             left=batch["features"].clone().requires_grad_(); right=left.detach().clone().requires_grad_()
             net.zero_grad(set_to_none=True); direct.zero_grad(set_to_none=True)
             with torch.autocast(torch.device(device).type,enabled=False):
@@ -252,7 +276,7 @@ def core(root,population,*,source_hash,environment_hash,device="cuda:0",require_
             for p,q in zip(net.mod.parameters(),direct.parameters()):
                 if (p.grad is None)!=(q.grad is None): raise ValueError("Installed native gradient inventory differs")
                 if p.grad is not None: torch.testing.assert_close(p.grad,q.grad,rtol=0,atol=0)
-            evidence.append(dict(role=values.role,batch=size,maximum_support=maximum,logits_exact=True,gradients_exact=True))
+            evidence.append(dict(role=values.role,batch=size,local_batch=local_size,maximum_support=maximum,logits_exact=True,gradients_exact=True))
     deployed,_=inference.verify_native(net,"Q10_W10_s10",validation,net.native_state(),device=device)
     bank=loaders.targets(root,"B03_s10",population,source_hash=source_hash,technical=True,working_root=root)["O"]
     keys=contrastive.keys_from_targets(bank.gather(np.arange(bank.rows,dtype=np.int64))["global"])

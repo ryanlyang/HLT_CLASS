@@ -4,7 +4,7 @@ import numpy as np
 import torch
 import os
 
-from . import contracts as c,registry as r,teacher_models,losses
+from . import contracts as c,registry as r,teacher_models,losses,parallel
 from .contrastive import Sampler,keys_from_targets
 from .initialization import optimizer_groups
 from .readouts import Averages
@@ -91,7 +91,6 @@ class Kernel:
         return dict(losses=dict(zip(names,scalar)),draws=self.draws,updates=self.updates,position=t,lr=lr,batch=len(indices))
 
     def objective(self, indices, *, epoch, position, sampler=None):
-        batch = self.train.batch(indices,device=self.device)
         labels = torch.as_tensor(self.train.labels[indices],device=self.device,dtype=torch.long)
         keys = None
         if self.sampler is not None:
@@ -101,10 +100,10 @@ class Kernel:
         with torch.autocast(self.device.type,enabled=False):
             if self.definition["role"] == "student":
                 self.net.capture = True
-                logits = self.net(**batch)
+                logits,_ = parallel.forward(self.net,self.task,self.train,indices,device=self.device)
                 value,parts = losses.student(self.net,logits,labels,self.targets.gather(indices),position=position,keys=keys)
             else:
-                logits,_ = teacher_models.forward(self.net,self.task,batch)
+                logits,_ = parallel.forward(self.net,self.task,self.train,indices,device=self.device)
                 kind = self.definition.get("bank") or "O"
                 value,parts = losses.teacher_components(kind,logits,labels,
                     offline_logits=self.targets.incoming_logits(indices) if kind == "U" else None)
