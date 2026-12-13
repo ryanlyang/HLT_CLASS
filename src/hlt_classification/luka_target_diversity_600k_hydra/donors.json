@@ -1,5 +1,5 @@
 {
-  "content_hash": "41a5cd6d8904f5b09ee33d7107ef9181278fa9e5f5d605b845cce5b65dafdafe",
+  "content_hash": "24b0d168cb896a70ed309dbb42efbe7843cc9d6e6c7bbf00f7eef8c5dcaec674",
   "contract": "LUKA_TARGET_DIVERSITY_600K_HYDRA_UPSTREAM_PROVENANCE/v1",
   "evaluation_scope": "development_validation",
   "event_independence_verified": false,
@@ -1404,6 +1404,16 @@
   "old_trial_overlap_verified": false,
   "parents": {},
   "release_audit_complete": false,
+  "runtime_policy_references": [
+    {
+      "inspection_commit": "e1ec5184f9d4ee7b315590a04cde03096017c0f5",
+      "path": "src/hlt_classification/luka_balanced_reconstruction_hydra/transport.py",
+      "runtime_import": false,
+      "scientific_acceptance_inherited": false,
+      "scope": "historical_Hydra_no_P2P_transport_policy_only",
+      "sha256": "bd7273c8951463de314ed95b1e429906124dfbdff03d7c343b99c829eb3f1f48"
+    }
+  ],
   "schema_version": 1,
   "scope": "technical_disposable"
 }

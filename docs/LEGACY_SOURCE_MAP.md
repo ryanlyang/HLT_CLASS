@@ -1,5 +1,18 @@
 # Legacy Donor-Source Map
 
+## 2026-12-12: TD600K transport policy correction
+
+New `luka_target_diversity_600k_hydra/transport.py` owns exact-value checks and
+host-staged autograd copies. The NCCL_P2P_DISABLE=1 requirement is informed by
+`luka_balanced_reconstruction_hydra/transport.py` at inspection commit
+`e1ec5184f9d4ee7b315590a04cde03096017c0f5`, SHA256
+`bd7273c8951463de314ed95b1e429906124dfbdff03d7c343b99c829eb3f1f48`.
+That reference is recorded separately in donors.json; the277 runtime import
+pins are unchanged. No old distributed worker, Gloo control group,
+reconstruction objective, weights or acceptance receipt is reused. Historical
+219050/219051 failures and219052 no-P2P success motivate the policy; actual
+new four-device acceptance is still required. Root hardware cause is unproven.
+
 ## 2026-12-12: TD600K four-Pascal execution revision
 
 `luka_target_diversity_600k_hydra/parallel.py` is new campaign code using installed

@@ -40,7 +40,7 @@ def installed_fixture(tmp_path,monkeypatch):
 def test_installed_runtime_and_license_fingerprint_revalidation():
     value=environment.capture(source_hash="a"*64,technical=True)
     assert value["python"]["executable"]==os.path.abspath(sys.executable)
-    assert value["contract"].endswith("_ENVIRONMENT/v2") and value["inventory_contract"]==environment.INVENTORY
+    assert value["contract"].endswith("_ENVIRONMENT/v3") and value["inventory_contract"]==environment.INVENTORY
     assert value["weaver"]["version"]==importlib.metadata.version("weaver-core") and value["weaver"]["licenses"] and value["torch"]["licenses"]
     assert environment.verify(value,source_hash="a"*64,technical=True)==value
     tampered={k:v for k,v in value.items() if k not in ("contract","schema_version","content_hash","scope","parents",*c.FLAGS)}
@@ -76,9 +76,10 @@ def test_real_installation_changes_remain_rejected(installed_fixture,change):
     assert any(change.split("_")[0] in item["path"] or "distributions" in item["path"] for item in diagnostic["changed_fields"])
 
 
-def test_old_runtime_contract_cannot_be_reused(installed_fixture):
+@pytest.mark.parametrize("old_version",[1,2])
+def test_old_runtime_contract_cannot_be_reused(installed_fixture,old_version):
     value=environment.capture(source_hash="a"*64,technical=True)
-    old=dict(value,contract=c.PREFIX+"_ENVIRONMENT/v1",schema_version=1)
+    old=dict(value,contract=c.PREFIX+f"_ENVIRONMENT/v{old_version}",schema_version=old_version)
     old=c.with_content_hash(old)
     with pytest.raises(ValueError): environment.verify(old,source_hash="a"*64,technical=True)
 

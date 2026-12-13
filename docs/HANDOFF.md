@@ -1,5 +1,45 @@
 # Current Handoff
 
+## 2026-12-12: qualification360805 failed before jets; transport repair
+
+The operator reports job360805 FAILED/1:0 in00:01:31 on gpu1702,125G requested,
+at source3ac52c7901c11f703ebb358f0f532770090230ee and root
+`runs/td600k_3ac52c79_r1`. Runtime preflight passed; the first synthetic native
+forward failed the six-class logits/labels guard, before particle preparation.
+Replica output shapes and explicit long labels make nonfinite logits the likely
+failed predicate, but no offending tensors were retained. This is technical
+evidence, not a scientific classification outcome.
+
+Review found the new workers omitted NCCL_P2P_DISABLE=1, which existing Hydra
+four-GPU workers require. Historical operator diagnostics219050/219051 produced
+incorrect tensor values with default peer transport;219052 passed with P2P
+disabled on gpu1905. That evidence motivates the repair and does not establish
+job360805's precise cause or current-node correctness.
+
+Execution profile v2 now pins the flag before Python in every worker/preflight,
+stages ordinary inter-GPU Tensor.to copies through CPU for gathered outputs and
+ordered gradients, and checks exact synthetic broadcast/copy bytes and copy
+gradients on all four devices before models/particles. The NCCL flag alone does
+not govern ordinary CUDA peer copies. Core acceptance and scientific startup
+require the transfer proof. ENVIRONMENT/v3 records the actual transport flag;
+old env/profile artifacts are not upgraded. Native backend choice is recorded
+in architecture metadata, and nonfinite-logit errors include affected rows.
+No model, loss, sampling, target or clock change is made by this transport repair.
+
+Three focused baseline checks passed in 5.37s; 40 new/affected transport/runtime
+checks passed in 41.79s. The complete focused suite then passed **341 tests in
+481.37s**, with the long 122-row synthetic cycle matrix deselected. Coverage
+includes deliberate corruption detection, signed-zero byte equality,
+host-staged autograd, flag rejection before CUDA, shell ordering, runtime drift
+and the Pascal manual-attention branch on CPU. All 346 consumed files were
+audited; the 277 runtime donor byte pins remain unchanged. The historical policy
+reference is recorded in donors.json and LEGACY_SOURCE_MAP. All four Bash
+workers and the operator block pass syntax checks; 17 current document links
+resolve. These checks provide no four-CUDA acceptance evidence.
+No job was submitted or canceled by the agent. Preserve failed roots. Next:
+obtain genuine four-GPU qualification using the repaired exact pushed source
+and a fresh root; scientific admission remains blocked.
+
 ## 2026-12-12: user-requested TD600K four-GTX1080Ti switch
 
 The user requested four GTX1080Ti GPUs per training job. The isolated campaign

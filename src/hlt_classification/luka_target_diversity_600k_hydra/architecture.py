@@ -8,7 +8,7 @@ def bind(task, net, *, source_hash, technical=False):
                   for name,p in net.named_parameters()}
     modules = {}
     attributes = ("p","eps","momentum","in_features","out_features","num_heads","embed_dim",
-                  "normalized_shape","fixed","k","chunk","checkpoint_chunks","energy_flow")
+                  "normalized_shape","fixed","k","chunk","checkpoint_chunks","energy_flow","use_sdpa")
     for name,module in net.named_modules():
         fields = dict(type=type(module).__module__+"."+type(module).__qualname__)
         for attribute in attributes:

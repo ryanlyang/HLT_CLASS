@@ -9,6 +9,12 @@ The user subsequently requested four GTX1080Ti GPUs per fit. Execution profile
 v2 below supersedes the single-A6000 profile for all122 fresh fits. The physical
 normalization/padding/RNG policy is explicitly revised; single-GPU trajectory
 equivalence is not claimed. Existing failed qualification roots remain historical.
+Transport correction on2026-12-12: job360805 failed the first synthetic forward
+before particle preparation. Profile TD600K_FOUR_PASCAL_EXECUTION/v2 and
+ENVIRONMENT/v3 now pin NCCL_P2P_DISABLE=1, exact known-byte GPU checks and
+host-staged inter-GPU output/gradient copies. Historical Hydra evidence found
+corruption with default peer transport; this is a concrete missing setting,
+not proof of job360805's root cause. Fresh four-device acceptance remains required.
 See the [current implementation evidence](../LUKA_TARGET_DIVERSITY_600K_HYDRA_VALIDATION.md)
 and [versioned contracts](../contracts/LUKA_TARGET_DIVERSITY_600K_HYDRA.md).
 Short name: TD600K. This document specifies the agreed scientific campaign:
@@ -928,6 +934,10 @@ conditional class-pair means over the global batch, not four local means.
 One backward sums replica parameter gradients into one master optimizer step.
 Flattened FP32 gradients are added in device order0,1,2,3 on the master rather
 than through a topology-dependent reduction; byte broadcasts do no arithmetic.
+Inter-GPU Tensor.to calls stage through CPU explicitly, including their
+autograd copy-backward paths. NCCL_P2P_DISABLE=1 alone does not control those
+ordinary CUDA peer copies. All broadcasts are checked with known bytes before
+real inputs; no automatic transport fallback or approximate transfer is allowed.
 The learning-rate, loss-ramp, EMA and sampler clocks count actual global draws.
 
 Training BatchNorm uses replica-local statistics, local padding and the master
@@ -1297,17 +1307,18 @@ Thin CLI/Slurm wrappers only; no runtime Fresh_check imports.
 | execution.py, submission.py | Source/runtime guards, planned DAG, exact IDs, detached release, explicit recovery |
 
 Future contract prefix: LUKA_TARGET_DIVERSITY_600K_HYDRA_<KIND>/v1.
-The runtime-contract exception is ENVIRONMENT/v2: canonical installation roots,
+The runtime-contract exception is ENVIRONMENT/v3: canonical installation roots,
 package origins and duplicate-finder normalization replace mutable sys.path
 discovery. A native/AdamW import-boundary preflight runs before particle reads.
 Actual package/version/source/binary changes still fail, with field-level
-diagnostics. ENVIRONMENT/v1 cannot satisfy the revised execution. This corrects
+diagnostics. The v3 envelope also binds the actual required NCCL transport flag;
+ENVIRONMENT/v1/v2 cannot satisfy the repaired execution. The inventory correction addresses
 qualification354759's reproduced metadata-discovery failure without altering
 scientific meaning. These schema specifications do not imply measured readiness.
 
 The four-Pascal revision adds RECIPE/v2, RESOURCES/v2 and SPEC/v2, with
-`TD600K_FOUR_PASCAL_EXECUTION/v1` embedded in recipe and measured resources.
-ENVIRONMENT remains v2; other envelopes remain v1. This prevents silent reuse
+`TD600K_FOUR_PASCAL_EXECUTION/v2` embedded in recipe and measured resources.
+ENVIRONMENT is v3; other envelopes remain v1. This prevents silent reuse
 of single-GPU recipe/resource/spec evidence under the new normalization/RNG/
 batching policy.
 
@@ -1357,6 +1368,11 @@ all architecture/objective paths and full-support stress before release.
 A profile change cannot shrink the scientific method or count as seed replication.
 
 Workers set PYTHONNOUSERSITE=1 and PYTHONDONTWRITEBYTECODE=1.
+Every campaign worker and operator preflight exports NCCL_P2P_DISABLE=1 before
+Python; allocation guards reject a missing/different value before CUDA queries.
+Known-value checks cover coalesced broadcasts, host-staged output/gradient
+transfers and their copy-backward gradients on all four cards. Every scientific
+allocation repeats the check before rebuilding physical inputs or targets.
 The initial exact CUDA profile additionally sets
 CUBLAS_WORKSPACE_CONFIG=:4096:8 before importing Torch, enables deterministic
 algorithms, disables cuDNN benchmarking and disables TF32. Qualification must

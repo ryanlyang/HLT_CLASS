@@ -1,10 +1,44 @@
 # TD600K implementation evidence
 
-Status on2026-12-12: four-GTX1080Ti revision locally validated; genuine
-four-device Hydra qualification and admission outstanding. Not queue-ready.
+Status on 2026-12-12: GPU transport repair locally validated after failure 360805;
+genuine four-device Hydra qualification and admission outstanding. Not queue-ready.
 Authority: [active plan](plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
 Contract: [TD600K contracts](contracts/LUKA_TARGET_DIVERSITY_600K_HYDRA.md)
-(ENVIRONMENT/RECIPE/RESOURCES/SPEC v2; other envelopes remain v1).
+(ENVIRONMENT/v3; RECIPE/RESOURCES/SPEC v2; other envelopes remain v1).
+
+## Job360805 and repaired transport
+
+Operator accounting reports FAILED/1:0,00:01:31,125G,gpu1702 for360805 under
+source3ac52c79. The runtime check passed; the first synthetic forward hit the
+six-class logits/labels guard before jet preparation. Shapes had already passed
+replica validation and labels were explicitly long, so nonfinite logits are
+the likely predicate; the invalid tensors themselves were not retained.
+
+The new worker omitted the established Hydra NCCL_P2P_DISABLE=1 setting.
+Historical tests219050/219051 returned incorrect tensors with default peer
+transport;219052 passed with it disabled on gpu1905. See the historical
+[transport evidence](LUKA_BALANCED_RECONSTRUCTION_HYDRA_VALIDATION.md). This
+is not proof of the cause on gpu1702 or acceptance of the new execution.
+
+Profile TD600K_FOUR_PASCAL_EXECUTION/v2 exports/pins that flag before Python
+and additionally stages ordinary GPU-to-GPU Tensor.to operations through CPU;
+the NCCL setting does not govern those peer copies. Known-byte checks include
+multiple sizes/dtypes, all four broadcasts, host copies and their gradients.
+They precede model/particle work and repeat on scientific allocations. ENV/v3
+records the actual flag; core acceptance requires genuine CUDA transfer proof.
+No model/loss/target/population/clock setting changed. Nonfinite errors now
+identify affected rows, and architecture metadata records the installed
+attention-backend choice.
+
+Three baseline cases passed in 5.37s; 40 focused transport/runtime checks passed
+in 41.79s, including deliberate corruption rejection, host staging, autograd,
+flag propagation and the Pascal manual-attention CPU branch. The complete
+focused suite passed **341 tests in 481.37s**, with the long 122-row synthetic
+cycle matrix deselected. The audit covers 346 consumed files, 277 unchanged
+runtime donor pins and one separately recorded historical policy reference.
+All four Bash workers and the operator block pass syntax checks; 17 current
+document links resolve. All local model evidence remains CPU-only. Failed
+executions are retained; no job was submitted or canceled by this agent.
 
 ## Four-Pascal execution revision
 

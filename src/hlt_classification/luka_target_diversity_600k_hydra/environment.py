@@ -11,7 +11,7 @@ import site
 import sysconfig
 
 from hlt_classification.data.cache_contracts import canonical_sha256,sha256_file
-from . import contracts as c
+from . import contracts as c,transport
 
 
 INVENTORY = "TD600K_INTERPRETER_INSTALLATION_INVENTORY/v2"
@@ -107,6 +107,7 @@ def capture(*, source_hash, technical=False):
             python_init_sha256=sha256_file(torch.__file__),binaries=binaries),
         weaver=dict(version=core["weaver"].version,files=files,licenses=licenses("weaver-core",core["weaver"])),
         inventory_contract=INVENTORY,distribution_roots=roots,distribution_origins=origins,
+        transport_environment={name:os.environ.get(name) for name in transport.ENVIRONMENT},
         distributions=distributions,distributions_hash=canonical_sha256(distributions),
         library_directory=str(Path(sys.base_prefix)/("Library/bin" if os.name == "nt" else "lib")),
         lossless_arrays=dict(encoding="NPY_BYTESHUFFLE4_ZLIB/v1",zlib_compile=zlib.ZLIB_VERSION,zlib_runtime=zlib.ZLIB_RUNTIME_VERSION,level=6),
@@ -121,6 +122,7 @@ def verify(value, *, source_hash, technical=False):
         raise RuntimeDriftError(value,current)
     if not technical and (not value["isolated"] or not value["user_site_disabled"]):
         raise PermissionError("Scientific workers require isolated Python with user site disabled")
+    if not technical: transport.require_environment()
     return value
 
 

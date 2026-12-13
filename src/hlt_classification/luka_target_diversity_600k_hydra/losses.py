@@ -30,8 +30,11 @@ def family(name, predictions, targets, labels):
 
 def student(net, logits, labels, targets, *, position, keys=None):
     row = net.definition
-    if logits.shape != (len(labels),6) or labels.dtype != torch.long or not torch.isfinite(logits).all():
-        raise ValueError("Invalid six-class native logits/labels")
+    if logits.shape != (len(labels),6) or labels.dtype != torch.long:
+        raise ValueError(f"Invalid six-class native logits/labels: logits={tuple(logits.shape)}, labels_dtype={labels.dtype}")
+    if not torch.isfinite(logits).all():
+        bad=(~torch.isfinite(logits)).any(-1).detach().cpu()
+        raise ValueError(f"Nonfinite six-class native logits: bad_rows={int(bad.sum())}/{len(labels)}, first_rows={bad.nonzero().flatten()[:16].tolist()}")
     if set(targets) != set(net.predictors):
         raise ValueError("Undeclared student target inventory")
     values = {"ce":F.cross_entropy(logits.float(),labels)}

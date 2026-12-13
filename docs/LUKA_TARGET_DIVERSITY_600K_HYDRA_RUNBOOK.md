@@ -40,6 +40,13 @@ of this procedure.
 
 ## Exact source and technical qualification
 
+Job360805 at3ac52c79 failed on gpu1702 after00:01:31 in its first synthetic
+forward, before real jet preparation. The repaired transport profile restores
+the established NCCL_P2P_DISABLE=1 requirement and stages ordinary inter-GPU
+copies through CPU. The old failed root is retained. The new early guard checks
+exact synthetic bytes and copy gradients before any model/data work; subsequent
+native/full original-role qualification is still required.
+
 The user requested switching the full campaign to four GTX1080Ti GPUs per fit.
 Use the new four-Pascal source/profile for qualification and all122 fresh fits.
 The earlier3b449fe2/33de89df single-A6000 blocks are superseded for this purpose.
@@ -94,6 +101,7 @@ fi
 [[ "$(git -C "$PROJECT_DIR" rev-parse HEAD)" = "$COMMIT" ]]
 [[ -z "$(git -C "$PROJECT_DIR" -c core.autocrlf=false status --porcelain=v1 --untracked-files=all)" ]]
 export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+export NCCL_P2P_DISABLE=1
 LIBRARY_DIR="$("$PYTHON" -I -B -c 'import sys; print(sys.base_prefix + "/lib")')"
 export LD_LIBRARY_PATH="$LIBRARY_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 \

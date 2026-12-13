@@ -37,6 +37,11 @@ def coverage(root,*,source_hash,environment_hash,seal=False):
             raise ValueError("Missing or ineligible real Hydra qualification: "+name)
         if name not in ("core","helpers") and (receipt.get("task")!=name or receipt.get("production_updates")!=6 or receipt.get("miniature_draws")!=640):
             raise ValueError("Incomplete whole production miniature: "+name)
+        if name=="core":
+            proof=receipt.get("transport_proof",{})
+            if (proof.get("passed") is not True or proof.get("environment")!={"NCCL_P2P_DISABLE":"1"}
+                    or [value.get("device") for value in proof.get("devices",[])]!=[f"cuda:{index}" for index in range(4)]):
+                raise ValueError("Missing actual four-GPU exact-value transport proof")
         if name not in ("core","helpers") and (receipt.get("weights_optimizer_predictions_exact") is not True
                 or receipt.get("restart_trajectory_updates")!=6 or receipt.get("export_only_updates")!=0):
             raise ValueError("Missing exact interrupted-update/restart evidence: "+name)
@@ -169,6 +174,7 @@ def scientific_resources(root,*,source_hash,environment_hash,inputs_hash):
             if preparation["parents"]!=dict(source=source_hash,environment=environment_hash,population=inputs["parents"]["population"],inputs=inputs_hash) or preparation.get("cpus")!=8:
                 raise ValueError("Full scientific input preparation was not measured under this source/eight-CPU profile")
             one_time+=preparation["measurement"]["seconds"]
+            one_time+=2*base["transport_measure"]["seconds"]
             authentication=max(value["authentication"]["seconds"] for value in receipts["helpers"]["measurements"].values())
             one_time+=2*authentication
             for producer in r.dependencies()[task]:

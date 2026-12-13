@@ -208,6 +208,7 @@ def test_real_allocation_guard_checks_every_device(monkeypatch,count,name,capabi
     from hlt_classification.luka_target_diversity_600k_hydra import qualification
     monkeypatch.setenv('SLURM_JOB_ID','42001'); monkeypatch.setenv('SLURM_JOB_PARTITION','gpus')
     monkeypatch.setenv('SLURM_CPUS_PER_TASK','8'); monkeypatch.setenv('CUBLAS_WORKSPACE_CONFIG',':4096:8')
+    monkeypatch.setenv('NCCL_P2P_DISABLE','1')
     monkeypatch.setattr(torch.cuda,'is_available',lambda:True)
     monkeypatch.setattr(torch.cuda,'device_count',lambda:count)
     visited=[]

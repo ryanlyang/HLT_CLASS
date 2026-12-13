@@ -9,7 +9,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from . import contracts as c,registry as r,teacher_models
+from . import contracts as c,registry as r,teacher_models,transport
 
 
 def profile():
@@ -34,8 +34,8 @@ def ordered_sum(values,device):
     """FP32 rank0+rank1+rank2+rank3, independent of collective topology."""
     if not values or any(value.dtype!=torch.float32 or value.shape!=values[0].shape for value in values):
         raise ValueError("Ordered gradient reduction requires equal FP32 flat buffers")
-    result=values[0].to(device).clone()
-    for value in values[1:]: result=result+value.to(device)
+    result=transport.to_device(values[0],device).clone()
+    for value in values[1:]: result=result+transport.to_device(value,device)
     return result
 
 
@@ -125,7 +125,7 @@ def gather(outputs,device):
     if isinstance(first,torch.Tensor):
         if any(not isinstance(value,torch.Tensor) or value.shape[1:]!=first.shape[1:] for value in outputs):
             raise ValueError("Replica tensor output shapes differ")
-        return torch.cat([value.to(device) for value in outputs],dim=0)
+        return torch.cat([transport.to_device(value,device) for value in outputs],dim=0)
     if isinstance(first,dict):
         if any(not isinstance(value,dict) or set(value)!=set(first) for value in outputs):
             raise ValueError("Replica semantic output inventories differ")

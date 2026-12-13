@@ -2,7 +2,7 @@
 
 Authority: [implementation plan](../plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
 Prefix: `LUKA_TARGET_DIVERSITY_600K_HYDRA_<KIND>/v1`, except
-`ENVIRONMENT/v2`, `RECIPE/v2`, `RESOURCES/v2` and `SPEC/v2`.
+`ENVIRONMENT/v3`, `RECIPE/v2`, `RESOURCES/v2` and `SPEC/v2`.
 Historical Luka artifacts
 retain their original contracts. No implicit upgrade or cross-campaign reuse.
 
@@ -29,7 +29,7 @@ artificial family serialization. Rational weights preserve additional budget
 `RECIPE` binds the exact population, six classes, 120 sampling cells, full support,
 B128 with tail64, 20 epochs, draw endpoint LR/ramp/EMA clocks, RAW teacher targets,
 RAW primary and EMA05 companion. Deployment remains native six-output HLT ParT.
-`RECIPE/v2` additionally binds `TD600K_FOUR_PASCAL_EXECUTION/v1`: four typed
+`RECIPE/v2` additionally binds `TD600K_FOUR_PASCAL_EXECUTION/v2`: four typed
 GTX1080Ti GPUs on one node, one process/shared host caches, master AdamW on
 cuda:0, four autograd-linked replicas, local32/full128 and local16/tail64.
 Task-specific index collation preserves ragged graphs and paired inputs.
@@ -38,6 +38,15 @@ global conditional means. Parameter gradients sum into one master step;
 no learning-rate or draw-clock scaling is introduced.
 Gradient addition uses a fixed FP32 device order0,1,2,3 after flattening; it
 does not inherit a different reduction order from another node's topology.
+
+Execution profile v2 pins NCCL_P2P_DISABLE=1 before the first Python/CUDA use.
+NCCL broadcasts must pass exact known-byte checks on every allocated card.
+Direct inter-GPU Tensor.to copies are separately forbidden: output gathering
+and fixed-order gradient transfers stage through CPU, preserving autograd and
+FP32 values. The flag does not govern these ordinary CUDA copies. No automatic
+transport fallback is permitted. Core qualification and every scientific
+allocation check synthetic broadcast/copy bytes and copy-backward gradients
+before particle preparation; those checks cannot replace real-data acceptance.
 
 Training BN uses local replica statistics and only master-replica running
 buffers. Padding is local while constituent support is complete. This revised
@@ -64,14 +73,17 @@ qualify a scientific execution. A clean checkout must also authenticate pushed
 source and the exact installed runtime before Hydra acceptance. Source inventory
 does not imply that a new architecture has passed runtime qualification.
 
-`ENVIRONMENT/v2` inventories canonical interpreter site directories plus the
+`ENVIRONMENT/v3` retains the v2 inventory of canonical interpreter site directories plus the
 resolved Torch/Weaver installation roots. Records are identified by installation
 root, package name and version; duplicate finder results for the same installation
 are collapsed. Lazy imports can expose bundled distribution metadata through
 `sys.path` without changing an installation, so that mutable search path is not
 the inventory boundary. Interpreter identity, package roots/origins/versions,
 Torch binary/init hashes, Weaver source hashes and licenses remain pinned.
-Old `ENVIRONMENT/v1` artifacts fail closed rather than being implicitly upgraded.
+It additionally records the actual transport environment; missing/drifting
+NCCL_P2P_DISABLE fails closed. Every worker, including CPU authentication helpers,
+and operator preflight explicitly export1. Old ENVIRONMENT/v1/v2 artifacts and
+execution-profile/v1 cannot satisfy this repaired execution.
 
 The data-free `runtime-preflight` constructs native/AdamW objects, restores RNG
 state and revalidates the runtime without optimizer updates or particle reads.

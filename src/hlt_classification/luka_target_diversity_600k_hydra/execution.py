@@ -10,7 +10,7 @@ CONTROL = ("source","environment","population","inputs","workspace","qualificati
 CHECKS = frozenset(("installed_weaver_parity","contrastive_128_64_1025_4096",
     "all_student_target_layouts","maximum_train_validation_support","raw_export_reload",
     "exact_epoch_restart","exact_RAM_bank_rebuild","ema_train_bn","actual_worker_chains","report_resources",
-    "four_gpu_forward_backward","four_gpu_rng_restart")+
+    "four_gpu_forward_backward","four_gpu_rng_restart","known_gpu_transport")+
     tuple(f"teacher_{name}" for name in ["O","U","C","F"]+[f"T{i:02d}" for i in range(1,12)]+[f"Q{i:02d}" for i in range(1,9)]))
 
 

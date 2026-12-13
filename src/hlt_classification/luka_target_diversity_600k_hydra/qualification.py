@@ -11,7 +11,7 @@ import torch
 
 from hlt_classification.luka_sixclass_balanced_oscar.sampling import BalancedSampler
 from . import artifacts as a,contracts as c,registry as r,training,publication,data,loaders
-from . import resources,diagnostics,inference,readouts,native,contrastive,teacher_models,verification,bank_recipes,parallel
+from . import resources,diagnostics,inference,readouts,native,contrastive,teacher_models,verification,bank_recipes,parallel,transport
 from .checkpoints import load
 from .students import Student
 from .initialization import state_hash
@@ -20,6 +20,7 @@ from .runtime_state import preserve
 
 
 def allocation():
+    transport.require_environment() # Must precede even CUDA availability/identity queries.
     job = os.environ.get("SLURM_JOB_ID","")
     if not job.isdigit() or int(job)<=0 or os.environ.get("SLURM_JOB_PARTITION") != "gpus":
         raise PermissionError("Real Hydra qualification requires an allocated gpus job")
@@ -73,6 +74,8 @@ def mechanics(root,*,source_hash,environment_hash,device="cuda:0"):
     parents=dict(source=source_hash,environment=environment_hash)
     print("TD600K synthetic four-GPU mechanics check started; no jet data",flush=True)
     try:
+        wire=None
+        if torch.device(device).type=="cuda": wire=transport.verify_known_values()
         train=Synthetic(); net=training.new_model(train.task).to(device)
         with preserve(net):
             def exercise():
@@ -88,6 +91,7 @@ def mechanics(root,*,source_hash,environment_hash,device="cuda:0"):
             raise ValueError("Synthetic mechanics did not exercise all four devices")
         receipt=c.artifact("TECHNICAL_RECEIPT",technical=True,parents=parents,passed=True,
             check="four_gpu_synthetic_mechanics",execution_profile=parallel.profile(),
+            transport_proof=wire,
             full_layout=full,tail_layout=tail,measurement=measurement,mechanical_updates=2,
             scientific_updates=0,particle_reads=False,synthetic_inputs=True,real_original_roles=False,
             weights_retained=False,rng_restored=True,acceptance_eligible=False)
@@ -302,6 +306,7 @@ def _qualify_task(task,root,population,*,source_hash,environment_hash,device="cu
 def core(root,population,*,source_hash,environment_hash,device="cuda:0",require_hydra=True):
     """Installed-runtime parity, all allowed support, full candidate reference and EMA/BN."""
     site = allocation() if require_hydra else dict(slurm_job_id=0,hostname=platform.node(),gpu_identity=None)
+    wire,wire_measure=resources.measure(transport.verify_known_values,device=device) if require_hydra else (None,None)
     root=Path(root)
     train=data.TaskInputs(root/"inputs",population,"Q10_W10_s10","train",source_hash=source_hash,technical=True)
     validation=data.TaskInputs(root/"inputs",population,"Q10_W10_s10","validation",source_hash=source_hash,technical=True)
@@ -351,7 +356,9 @@ def core(root,population,*,source_hash,environment_hash,device="cuda:0",require_
     receipt=c.artifact("TECHNICAL_RECEIPT",technical=True,parents=dict(population=population.manifest["content_hash"]),
         source_hash=source_hash,environment_hash=environment_hash,cluster="hydra" if require_hydra else "local",**site,
         real_original_roles=require_hydra,production_worker=True,final_test_reader=False,
-        passed_checks=["installed_weaver_parity","contrastive_128_64_1025_4096","ema_train_bn"],
+        passed_checks=["installed_weaver_parity","contrastive_128_64_1025_4096","ema_train_bn"]+(["known_gpu_transport"] if require_hydra else []),
+        transport_proof=wire,
+        transport_measure=wire_measure,
         native=evidence,deployment=deployed,contrastive=candidate,bn_measure=bn,
         ema_clock_probe="disposable_boundary_only_no_scientific_draw_claim",acceptance_eligible=require_hydra)
     return a.publish(root,"qualification/core.json",receipt)

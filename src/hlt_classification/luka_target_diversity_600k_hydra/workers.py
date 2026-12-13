@@ -6,7 +6,7 @@ from pathlib import Path
 from . import artifacts as a,contracts as c,registry as r,source,environment,population,data
 from . import technical_population,execution,submission,qualification,loaders,training,publication,verification
 from . import resources
-from . import working_cache,ram_store
+from . import working_cache,ram_store,transport
 
 
 def bind_source(root,project,*,development=False):
@@ -222,11 +222,15 @@ def _fit(root,task,attempt):
     site = qualification.allocation()
     accepted = submission.accepted_attempt(root,task,site["slurm_job_id"])
     if accepted["attempt"] != attempt: raise PermissionError("Worker attempt differs from exact accepted journal")
+    wire=transport.verify_known_values()
     def mark(number,stage):
         a.publish(root,f"attempts/{task}/{attempt:04d}/stages/{number:02d}_{stage}.json",c.artifact("TASK",
             parents=dict(spec=spec["content_hash"],accepted=accepted["content_hash"]),
             task=task,attempt=attempt,accepted_job_id=site["slurm_job_id"],stage=stage))
     mark(1,"authenticated_allocation")
+    a.publish(root,f"attempts/{task}/{attempt:04d}/transport.json",c.artifact("TECHNICAL_RECEIPT",technical=True,
+        parents=dict(spec=spec["content_hash"],accepted=accepted["content_hash"]),passed=True,
+        transport_proof=wire,particle_reads=False,acceptance_eligible=False))
     profile = values["resources"]["profiles"][values["resources"]["task_profiles"][task]]
     if (site["cpus"] != profile["cpus"] or site["gpu_identity"]["memory_bytes"] < profile["gpu_memory_bytes"]
             or profile["gpu_type"] not in site["scontrol"] or site["gpu_identity"]!=profile["gpu_identity"]):

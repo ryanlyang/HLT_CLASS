@@ -10,7 +10,7 @@ from hlt_classification.data.cache_contracts import (
 )
 
 PREFIX = "LUKA_TARGET_DIVERSITY_600K_HYDRA"
-VERSIONS = {"ENVIRONMENT": 2,"RECIPE":2,"RESOURCES":2,"SPEC":2}
+VERSIONS = {"ENVIRONMENT": 3,"RECIPE":2,"RESOURCES":2,"SPEC":2}
 KINDS = frozenset("""RECIPE SCIENCE_REGISTRY ARCHITECTURE INPUTS POPULATION_BINDING
 CONVENTIONS SOURCE ENVIRONMENT UPSTREAM_PROVENANCE INITIALIZATION DRAW_ORDER
 PHYSICAL_CACHE TREE_CACHE BANK BANK_RECIPE BANK_ALIAS NORMALIZATION TECHNICAL_SPEC
@@ -100,11 +100,13 @@ def ramp(t):
 
 
 def execution_profile():
-    return dict(contract="TD600K_FOUR_PASCAL_EXECUTION/v1",gpu_type="geforce_gtx_1080_ti",gpu_count=4,
+    return dict(contract="TD600K_FOUR_PASCAL_EXECUTION/v2",gpu_type="geforce_gtx_1080_ti",gpu_count=4,
         host_processes=1,master="cuda:0",parallelism="four_replica_autograd_broadcast_reduce",
         global_batch=128,local_batch=32,global_tail=64,local_tail=16,
         loss_reduction="gather_rows_then_original_global_objective",
         gradient_reduction="flat_FP32_fixed_device_order_0_1_2_3",
+        transport=dict(environment={"NCCL_P2P_DISABLE":"1"},broadcast="nccl_no_p2p_known_bytes_checked",
+            point_to_point="blocking_host_staged_autograd_copy",automatic_fallback=False),
         normalization="replica_local_BN_master_replica_running_buffers",
         padding="task_collation_per_replica_full_constituent_support",
         ema_bn_rows=BN_ROWS,ema_bn_batch=32,validation_export_global_batch=128,
