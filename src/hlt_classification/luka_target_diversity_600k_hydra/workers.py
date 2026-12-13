@@ -186,6 +186,9 @@ def qualify_all(root):
 def qualification_campaign(root,*,project,dataset,original_population,working_root,ram_bytes):
     """One allocated process: full metadata preparation, disposable chains, sealed proof."""
     qualification.allocation() # Reject wrong/partial GPU allocations before particle preparation.
+    runtime_preflight(root,project)
+    src=a.read(root,"control/source.json"); env=a.read(root,"control/environment.json")
+    qualification.mechanics(root,source_hash=src["content_hash"],environment_hash=env["content_hash"])
     setup(root,project=project,dataset=dataset,original_population=original_population,
         working_root=working_root,preparation_available_bytes=ram_bytes)
     runtime=working_cache.runtime(root)

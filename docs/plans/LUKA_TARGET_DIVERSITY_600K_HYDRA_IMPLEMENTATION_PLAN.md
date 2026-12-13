@@ -1376,6 +1376,15 @@ science workers. Site credentials are entered only in the user's terminal.
 
 ### 16.2 Qualification must measure the actual methods
 
+Before expensive particle preparation, an explicitly synthetic GPU mechanics
+guard may exercise the actual native model, four replicas, parameter broadcast,
+full128/tail64 loss/backward/AdamW and per-device RNG restoration using generated
+eight-constituent inputs. It reads no jet data, retains no weights or targets,
+and has acceptance_eligible=false and real_original_roles=false. It is a cheap
+ABI/driver/transport check only; it cannot satisfy any real-role, full-support,
+resource or scientific qualification requirement below. A failure stops before
+population/particle preparation and retains its technical error receipt.
+
 Before full science release:
 1. Authenticate population, conventions, source, environment and allowed views.
 2. Run installed-Weaver authoritative FP32 parity for the six-output native

@@ -68,6 +68,9 @@ It authenticates pushed source and runs a CPU-only native/optimizer preflight
 before submitting exactly one technical job. If preflight fails, no GPU job is
 submitted. It reads no jet data and makes no optimizer update. The allocated
 job repeats the same check before full population preparation.
+It then runs a small synthetic four-GPU full/tail update check before reading
+jet particles. This catches basic GPU/transport errors early; its disposable
+receipt cannot satisfy real-data or resource qualification.
 
 ```bash
 bash <<'BASH'

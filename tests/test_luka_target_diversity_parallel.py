@@ -252,3 +252,31 @@ def test_empty_graph_replicas_keep_all_required_gradients(cpu_replicas,monkeypat
     kernel=training.Kernel(task,training.new_model(task),train,{},device='cpu',technical=True,draws_per_epoch=192)
     value=kernel.update(indices,epoch=1)
     assert np.isfinite(value['losses']['total']) and kernel.updates==1
+
+
+def test_synthetic_mechanics_is_data_free_disposable_and_rng_neutral(cpu_replicas,monkeypatch,tmp_path):
+    from hlt_classification.luka_target_diversity_600k_hydra import qualification,runtime_state
+    monkeypatch.setattr(parallel,'forward',lambda net,task,inputs,indices,**kwargs:cpu_replicas(net,task,inputs,indices))
+    before=runtime_state.rng_state()
+    value=qualification.mechanics(tmp_path,source_hash='a'*64,environment_hash='b'*64,device='cpu')
+    after=runtime_state.rng_state()
+    assert value['passed'] and value['mechanical_updates']==2 and value['scientific_updates']==0
+    assert not value['particle_reads'] and not value['real_original_roles'] and not value['acceptance_eligible']
+    assert value['full_layout']['local_rows']==[32]*4 and value['tail_layout']['local_rows']==[16]*4
+    torch.testing.assert_close(before['torch'],after['torch'],rtol=0,atol=0)
+    np.testing.assert_array_equal(before['numpy'][1],after['numpy'][1])
+    assert before['python']==after['python'] and not list(tmp_path.rglob('*.pt'))
+
+
+def test_failed_gpu_mechanics_prevents_population_preparation(monkeypatch,tmp_path):
+    from hlt_classification.luka_target_diversity_600k_hydra import workers,artifacts as a
+    src=c.artifact('SOURCE'); env=c.artifact('ENVIRONMENT',parents=dict(source=src['content_hash']))
+    a.publish(tmp_path,'control/source.json',src); a.publish(tmp_path,'control/environment.json',env)
+    monkeypatch.setattr(workers.qualification,'allocation',lambda:{})
+    monkeypatch.setattr(workers,'runtime_preflight',lambda *args,**kwargs:None)
+    def fail(*args,**kwargs): raise RuntimeError('Synthetic mechanics failed')
+    monkeypatch.setattr(workers.qualification,'mechanics',fail)
+    monkeypatch.setattr(workers,'setup',lambda *args,**kwargs:pytest.fail('Real population preparation must not run'))
+    with pytest.raises(RuntimeError):
+        workers.qualification_campaign(tmp_path,project=tmp_path,dataset=tmp_path/'data',original_population=tmp_path/'original',
+            working_root=tmp_path/'working',ram_bytes=90*1024**3)

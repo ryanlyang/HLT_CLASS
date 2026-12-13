@@ -53,6 +53,57 @@ def allocation():
         cpus=cpus)
 
 
+def mechanics(root,*,source_hash,environment_hash,device="cuda:0"):
+    """Cheap synthetic transport guard before expensive real-particle preparation.
+
+    This cannot satisfy real-role, resource, teacher or scientific acceptance.
+    No synthetic weights, inputs or targets are published for later reuse.
+    """
+    class Synthetic:
+        role="train"; task="B00_s10"
+        labels=np.arange(192,dtype=np.int64)%6
+        features=np.random.default_rng(901).normal(size=(192,17,8)).astype(np.float32)
+        vectors=np.zeros((192,4,8),np.float32)
+        vectors[:,0]=np.arange(1,9); vectors[:,1]=.1; vectors[:,2]=.2
+        vectors[:,3]=np.sqrt((vectors[:,:3]**2).sum(1)+1)
+        mask=np.ones((192,1,8),bool)
+        def __len__(self): return 192
+        def batch(self,indices,*,device):
+            return {name:torch.tensor(getattr(self,name)[indices],device=device) for name in ("features","vectors","mask")}
+    parents=dict(source=source_hash,environment=environment_hash)
+    print("TD600K synthetic four-GPU mechanics check started; no jet data",flush=True)
+    try:
+        train=Synthetic(); net=training.new_model(train.task).to(device)
+        with preserve(net):
+            def exercise():
+                kernel=Kernel(train.task,net,train,{},device=device,technical=True,draws_per_epoch=192)
+                parallel.seed_dropout(901,device=device)
+                kernel.update(np.arange(128),epoch=1)
+                full=getattr(net,"_td_parallel_layout",None)
+                kernel.update(np.arange(128,192),epoch=1)
+                tail=getattr(net,"_td_parallel_layout",None)
+                return full,tail
+            (full,tail),measurement=resources.measure(exercise,device=device)
+        if torch.device(device).type=="cuda" and (full["local_rows"]!=[32]*4 or tail["local_rows"]!=[16]*4):
+            raise ValueError("Synthetic mechanics did not exercise all four devices")
+        receipt=c.artifact("TECHNICAL_RECEIPT",technical=True,parents=parents,passed=True,
+            check="four_gpu_synthetic_mechanics",execution_profile=parallel.profile(),
+            full_layout=full,tail_layout=tail,measurement=measurement,mechanical_updates=2,
+            scientific_updates=0,particle_reads=False,synthetic_inputs=True,real_original_roles=False,
+            weights_retained=False,rng_restored=True,acceptance_eligible=False)
+    except Exception as error:
+        a.publish(root,"technical/qualification/mechanics_failure.json",c.artifact("TECHNICAL_RECEIPT",technical=True,
+            parents=parents,passed=False,check="four_gpu_synthetic_mechanics",error_type=type(error).__name__,
+            error=str(error),particle_reads=False,synthetic_inputs=True,acceptance_eligible=False))
+        raise
+    del net; gc.collect()
+    if torch.device(device).type=="cuda":
+        for index in range(4):
+            with torch.cuda.device(index): torch.cuda.empty_cache()
+    print("TD600K synthetic four-GPU mechanics passed; real-data qualification still required",flush=True)
+    return a.publish(root,"technical/qualification/mechanics.json",receipt)
+
+
 def _max_indices(train,population):
     kind = r.cell(train.task).get("bank")
     view = "D000" if train.definition["role"] == "student" else "U100" if kind == "U" else "CONCAT" if kind == "C" else "OFFLINE"

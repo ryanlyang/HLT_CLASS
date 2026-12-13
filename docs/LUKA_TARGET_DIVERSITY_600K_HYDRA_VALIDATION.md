@@ -44,6 +44,14 @@ generators. No CPU fixture may satisfy production admission. The long122-row
 synthetic matrix was not rerun for this execution revision; its earlier pass
 is historical evidence.
 
+An early synthetic mechanics guard was then added before full real-particle
+preparation, using the actual native model and four-replica full/tail updates.
+Eleven focused mechanics/runtime/production-miniature checks passed in73.42s.
+It restores RNG, writes no weights, reads no jet data and stops before population
+preparation on failure. Its synthetic receipt cannot satisfy real-role,
+resource or scientific acceptance. The four-device CUDA check still has to run
+on Hydra; these new checks used the explicit CPU replica reference.
+
 There is no new donor port. New replica code uses installed PyTorch replicate/
 parallel_apply; the277 existing legacy byte pins remain unchanged at inspection
 commit `e1ec5184f9d4ee7b315590a04cde03096017c0f5`. Real four-device peak memory,

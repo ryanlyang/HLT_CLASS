@@ -80,6 +80,12 @@ login CPU before submitting qualification. Its deterministic receipt permits
 the allocated job to recheck the same fresh root. It is not GPU qualification.
 Failures retain exact expected/observed fingerprints and changed fields; guard
 failures in per-task qualification also receive durable failure records.
+The allocated qualification command also runs an explicitly synthetic,
+eight-constituent native full128/tail64 GPU mechanics check before real particle
+preparation. Its generated inputs and weights are discarded, RNG is restored,
+and its receipt has real_original_roles=false and acceptance_eligible=false.
+It catches transport/driver errors cheaply and cannot replace production-path
+qualification, real-data replay, resource admission or scientific initialization.
 
 ## Population, physical inputs and trees
 

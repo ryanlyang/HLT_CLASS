@@ -34,6 +34,12 @@ Tests use installed Weaver0.5.3 on CPU; they do not supply real CUDA acceptance.
 The historical long-matrix pass was not rerun for this execution revision.
 The audit covers345 consumed files,277 unchanged donor pins, four Bash workers,
 the exact four-GPU operator block and18 current documentation links.
+An additional early guard now runs the real native full128/tail64 GPU mechanics
+on explicitly synthetic eight-particle inputs before expensive jet preparation.
+It retains no weights and cannot supply real-role/resource/scientific acceptance.
+Eleven focused guard/runtime/production-qualification checks passed in73.42s,
+including its RNG neutrality and stopping before population preparation on
+failure. Genuine original-role qualification is still mandatory afterward.
 
 New `parallel.py` is original campaign code using installed PyTorch interfaces;
 no new external or historical distributed donor was ported. The277 existing
