@@ -1,10 +1,11 @@
-# FullStat pure OFFLINE KD v1
+# FullStat historical direct test and pure OFFLINE KD v2
 
 [Experiment plan](../plans/LUKA_FULLSTAT_OFFLINE_KD_PLAN.md)
 
-All new records use `LUKA_FULLSTAT_OFFLINE_KD_<kind>/v1`, schema 1, with
+All new records use `LUKA_FULLSTAT_OFFLINE_KD_<kind>/v2`, schema 2, with
 canonical content hashes and explicit parent bindings. The original inputs
-retain their native contracts. Execution hashes the exact pushed clean
+retain their native contracts. The previous single-test v1 campaign cannot
+be resumed under v2. Execution hashes the exact pushed clean
 source tree and requires the repetition runtime and installed environment.
 The [donor manifest](../../src/hlt_classification/luka_fullstat_offline_kd/donors.json)
 records the inspected source paths, Git revision and file hashes. Local
@@ -18,10 +19,18 @@ uncommitted references are labeled separately.
   and validation membership. Recheck staged cache chunks and exact ordered
   TRAIN identities and labels before fitting. Require finite normalized
   temperature-two probabilities from the original OFFLINE checkpoint.
+- Bind `train_DIRECT_D000` to the same recovery owner and submission ledger
+  as M0HLT. Authenticate its original U000 dependency, D000 view, selected
+  weights, 20-pass report, receipt and saved validation predictions. Recheck
+  the epoch-20 selection and the ordered validation identities and labels.
+  The original U000 TRAIN bank is unnecessary for inference.
 - `REVIEW`, `SUBMISSION_INTENT`, `JOB` and `SUBMISSION` bind the full
   dry-reviewed commands, accepted IDs, stage order and dependencies. Only
-  preflight can run initially. Require successful accounting and a verified
-  receipt with both discarded miniature results before releasing the
+  `direct_test` can run initially. Require successful accounting and
+  verified publication before submitting `preflight`. Bind its historical
+  report digest in each later review. The fit workers check that digest
+  without reading scores into training. Require successful preflight
+  accounting and both discarded miniature results before releasing the
   remaining five jobs. Run the two auxiliary fits first. Chain the main
   fits and test with Slurm afterok. Refuse concurrent, ambiguous or
   partially journaled attempts on recovery.
@@ -38,14 +47,16 @@ uncommitted references are labeled separately.
 
 ## Automatic test protocol
 
-The operator authorizes both phases with
-`AUTHORIZE_FULLSTAT_OFFLINE_KD_AND_LOCKED_TEST_V1`. Training processes
+The operator authorizes the full sequence with
+`AUTHORIZE_FULLSTAT_DIRECT_TEST_THEN_OFFLINE_KD_V2`. Training processes
 cannot open test particles. Raw input byte hashes and shared scalar
-membership may be checked before inference. Only the final allocated worker
-creates the two immutable locks under `test/`.
+membership may be checked before inference. Each evaluation worker creates
+its own immutable locks under `direct_test/` or `test/`.
 
-1. `FINALIST` fixes all four validation-selected students, both controls,
-   ordered classes, population, efficiencies, batches and metrics.
+1. `FINALIST` fixes the task, ordered classes, population, efficiencies,
+   batches, metrics and model set. The first lock includes the two controls
+   and DIRECT_D000. The second names only the four validation-selected
+   students and binds the previously published three-model report.
 2. `EXECUTION` binds that lock to the source, runtime, command, environment
    and authorization. Verify both locks against the original receipts.
 3. `ACCEPTANCE` binds both locks and the test job. Replay saved validation
@@ -57,8 +68,9 @@ creates the two immutable locks under `test/`.
    all students and M0HLT. Only the OFFLINE control receives offline
    features. Each `SHARD` binds its prediction payload and acceptance.
    Check identities, labels, pT, probabilities and complete registered
-   coverage before publishing `TEST_REPORT` as `test/task_receipt.json`.
-   Shards and the final report carry the test access flag.
+   coverage before publishing `TEST_REPORT` as the task's `task_receipt.json`.
+   The second worker decodes only HLT particles and joins the earlier
+   results unchanged. Shards and both reports carry the test access flag.
 
 For class i, rank signal and QCD by p_i/(p_i+p_QCD), with zero for a
 zero denominator. Use the descending signal score at rank ceil(efficiency

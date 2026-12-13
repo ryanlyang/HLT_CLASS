@@ -3,7 +3,7 @@ set -euo pipefail
 [[ $# -eq 4 && "$1" == /* && "$2" == /* && "$3" == /* ]]
 export PROJECT_DIR="$1"
 ROOT="$2" RUNTIME="$3" TASK="$4"
-case "${TASK}" in preflight|aux_1101|aux_1102|main_1101|main_1102|test) ;; *) exit 1 ;; esac
+case "${TASK}" in direct_test|preflight|aux_1101|aux_1102|main_1101|main_1102|test) ;; *) exit 1 ;; esac
 unset PYTHONHOME PYTHONPATH LD_LIBRARY_PATH LD_PRELOAD
 export CONDA_PREFIX="${RUNTIME}"
 export PATH="${RUNTIME}/bin:/usr/bin:/bin:${PATH}"

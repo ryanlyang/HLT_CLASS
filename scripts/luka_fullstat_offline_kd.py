@@ -39,15 +39,17 @@ def main():
         from hlt_classification.luka_fullstat_offline_kd import evaluation, reporting
         spec = c.load(args.root)
         results = dict(validation=reporting.validation(spec))
-        if (Path(spec['root'])/'test/task_receipt.json').exists():
-            results['test'] = evaluation.published(spec)['results']
+        for task in ('test','direct_test'):
+            if (Path(spec['root'])/task/'task_receipt.json').exists():
+                results[task] = evaluation.published(spec,task)['results']
+                break
         if args.json:
             print(json.dumps(results,indent=2,allow_nan=False))
         else:
             for split,rows in results.items():
                 print(reporting.render(rows,split.upper()))
             if 'test' not in results:
-                print('Test report pending. This command reads saved results only.')
+                print('Student test report pending. This command reads saved results only.')
 
 
 if __name__ == '__main__':

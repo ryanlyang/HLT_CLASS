@@ -42,17 +42,36 @@ if ($Mode -eq 'PublishAndQueue') {
     if (Invoke-KdGit status --porcelain --untracked-files=all -- @Files) {
         Invoke-KdGit add -- @Files
         Invoke-KdGit diff --cached --check -- @Files
-        Invoke-KdGit commit --only -m 'Compare pure OFFLINE auxiliary and main KD with locked test evaluation' -- @Files
+        Invoke-KdGit commit --only -m 'Test historical DIRECT_D000 before paired pure OFFLINE KD' -- @Files
         Invoke-KdGit push origin HEAD:main
     }
 }
 if ($Mode -in 'Queue','PublishAndQueue','Preview') {
     if (-not $Commit) { $Commit = Invoke-KdGit rev-parse HEAD }
-    if ($Mode -ne 'Preview') { Invoke-KdGit cat-file -e "$Commit~0:scripts/launch_luka_fullstat_offline_kd.sh" }
+    if ($Mode -ne 'Preview') {
+        & git -C $Project grep -q -F 'AUTHORIZE_FULLSTAT_DIRECT_TEST_THEN_OFFLINE_KD_V2' $Commit -- scripts/launch_luka_fullstat_offline_kd.sh
+        if ($LASTEXITCODE -ne 0) { throw 'This commit does not contain the historical-test-first launcher. Use PublishAndQueue with the updated files.' }
+    }
     $Action = @'
-checkquota
-read -r -p 'Free unreserved HOME GiB rounded down (minimum 4): ' HOME_GIB </dev/tty
-[[ "$HOME_GIB" =~ ^[0-9]+$ && "$HOME_GIB" -ge 4 ]] || { echo 'Insufficient HOME allowance'; exit 1; }
+# The remote script arrives on stdin. Oscar may provide no controlling terminal.
+QUOTA="$(checkquota)"
+printf '%s\n' "$QUOTA"
+HOME_GIB=4
+FREE_HOME="$(printf '%s\n' "$QUOTA" | LC_ALL=C awk '
+    $1 == "rlyang" && $2 == "/oscar/home" {
+        rows++
+        if ($3 ~ /^[0-9]+([.][0-9]+)?$/ && $5 ~ /^[0-9]+([.][0-9]+)?$/) {
+            valid++
+            free = $5 - $3
+        }
+    }
+    END { if (rows != 1 || valid != 1) exit 1; print int(free > 0 ? free : 0) }
+')" || { echo 'Could not verify the Oscar HOME soft quota. No launch attempted.' >&2; exit 1; }
+if (( FREE_HOME < HOME_GIB )); then
+    echo "Only $FREE_HOME whole GiB free on HOME. Need $HOME_GIB GiB. No launch attempted." >&2
+    exit 1
+fi
+echo "HOME has $FREE_HOME whole GiB free. Campaign allowance is $HOME_GIB GiB."
 REPO="$BASE/source/HLT_Classification_balanced_ff22b20f"
 PROJECT="$BASE/source/HLT_Classification_offline_kd_${COMMIT:0:8}"
 git -C "$REPO" fetch origin main
@@ -62,7 +81,7 @@ if [[ ! -e "$PROJECT" && ! -L "$PROJECT" ]]; then
 fi
 test "$(git -C "$PROJECT" rev-parse HEAD)" = "$COMMIT"
 bash "$PROJECT/scripts/launch_luka_fullstat_offline_kd.sh" "$COMMIT" "$HOME_GIB" \
-    --authorize AUTHORIZE_FULLSTAT_OFFLINE_KD_AND_LOCKED_TEST_V1
+    --authorize AUTHORIZE_FULLSTAT_DIRECT_TEST_THEN_OFFLINE_KD_V2
 '@
 } else {
     $Action = @'
@@ -93,5 +112,5 @@ if ($Mode -eq 'Preview') {
     return
 }
 $Payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Command.Replace("`r",'')))
-& ssh -t -o ServerAliveInterval=30 -o ServerAliveCountMax=6 rlyang@ssh.ccv.brown.edu "printf %s '$Payload' | base64 -d | bash"
+& ssh -T -o ServerAliveInterval=30 -o ServerAliveCountMax=6 rlyang@ssh.ccv.brown.edu "printf %s '$Payload' | base64 -d | bash"
 if ($LASTEXITCODE -ne 0) { throw 'The SSH session ended. Check Status before attempting another launch.' }

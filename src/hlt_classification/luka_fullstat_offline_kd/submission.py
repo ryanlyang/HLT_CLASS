@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 import time
+from hlt_classification.cms_proxy_ladder.contracts import file_ref
 from hlt_classification.data.cache_contracts import write_immutable_json
 from hlt_classification.luka_fullstat_ensemble_test.submission import environment, attempts
 from . import contracts as c, registration
@@ -18,12 +19,18 @@ def commands(spec):
     for task in c.TASKS:
         args = ['sbatch', '--parsable', '--no-requeue', '--nodes=1', '--ntasks=1', '--export=NONE',
             '--account=default', '--partition=gpu', '--cpus-per-task=6',
-            '--mem='+('192000M' if task != 'test' else '64000M'),
+            '--mem='+('64000M' if task in c.EVALUATIONS else '192000M'),
             '--time='+('04:00:00' if task == 'preflight' else '48:00:00'),
             '--job-name=lukafskd_'+task, '--chdir='+project, '--output='+str(root/(task+'-%j.out'))]
         args += ['--gres=gpu:l40s:1', '--qos=norm-gpu']
         result[task] = args+[project+'/sbatch/run_luka_fullstat_offline_kd.sh', project, str(root), spec['runtime'], task]
     return result
+
+
+def historical_receipt(spec, task):
+    if task == 'direct_test':
+        return None
+    return file_ref(Path(spec['root'])/'direct_test/task_receipt.json')
 
 
 def accepted(spec, task, job=None):
@@ -39,10 +46,11 @@ def accepted(spec, task, job=None):
             raise ValueError('Saved accepted job differs')
         review = c.read(folder/'review.json','REVIEW')
         tasks = review['tasks']
-        if (tasks != (['preflight'] if task=='preflight' else list(c.TASKS[-len(tasks):]))
-                or task not in tasks or ('preflight' in tasks and len(tasks) != 1)
-                or review['dry_tasks'] != (list(c.TASKS) if task=='preflight' else tasks)
+        if (tasks != ([task] if task in c.GATES else list(c.TASKS[-len(tasks):]))
+                or task not in tasks or (task not in c.GATES and set(tasks).intersection(c.GATES))
+                or review['dry_tasks'] != list(c.TASKS[c.TASKS.index(tasks[0]):])
                 or review['dependencies'] != 'serial_afterok'
+                or review['historical_receipt'] != historical_receipt(spec,task)
                 or review['templates'] != commands(spec) or review['parents'] != row['parents']):
             raise ValueError('KD task order differs')
         expected = commands(spec)[task]
@@ -82,7 +90,7 @@ def accounting(task, job):
 def submit(root, *, authorization, resume=False):
     spec = c.load(root)
     if authorization != c.AUTHORIZE:
-        raise PermissionError('Explicit four-fit and locked-test authorization required')
+        raise PermissionError('Explicit direct test, four fits and student test authorization required')
     registration.check_inputs(spec,training=any(not (Path(root)/t/'task_receipt.json').exists() for t in c.FITS))
     templates = commands(spec)
     env = environment()
@@ -107,10 +115,11 @@ def submit(root, *, authorization, resume=False):
             state = accounting(task,job)
             if state is None or state[0] not in TERMINAL:
                 raise ValueError('Every prior bound job must be terminal before retry')
-            if task == 'preflight' and (Path(root)/task/'task_receipt.json').is_file():
-                rec = c.read(Path(root)/task/'task_receipt.json','TASK')
+            if task in c.GATES and (Path(root)/task/'task_receipt.json').is_file():
+                kind = 'TEST_REPORT' if task == 'direct_test' else 'TASK'
+                rec = c.read(Path(root)/task/'task_receipt.json',kind)
                 if rec['job_id'] == job and state != ('COMPLETED','0:0'):
-                    raise ValueError('Published preflight did not finish successfully')
+                    raise ValueError('Published gate did not finish successfully: '+task)
     from .worker import completed
     tasks = []
     for task in c.TASKS:
@@ -122,8 +131,8 @@ def submit(root, *, authorization, resume=False):
             tasks.append(task)
     if not tasks:
         raise FileExistsError('KD and test already published')
-    if tasks[0] != 'preflight' and not previous:
-        raise PermissionError('Missing preflight submission history')
+    if tasks[0] != c.TASKS[0] and not previous:
+        raise PermissionError('Missing direct test submission history')
     for task in tasks:
         cmd = [templates[task][0], '--test-only', *templates[task][1:]]
         result = subprocess.run(cmd, env=env, capture_output=True, text=True)
@@ -131,12 +140,14 @@ def submit(root, *, authorization, resume=False):
         if result.returncode:
             raise RuntimeError('Scheduler dry review failed: '+task)
     dry_tasks = list(tasks)
-    if tasks[0] == 'preflight':
-        tasks = ['preflight']
+    if tasks[0] in c.GATES:
+        tasks = tasks[:1]
+    historical = historical_receipt(spec,tasks[0])
     folder = Path(root)/'submissions'/f'{len(previous):04d}'
     folder.mkdir(parents=True, exist_ok=False)
     write_immutable_json(folder/'review.json', c.artifact('REVIEW', parents=dict(spec=spec['content_hash']),
         tasks=tasks, dry_tasks=dry_tasks, templates=templates, dependencies='serial_afterok', teacher_fits=0,
+        historical_receipt=historical,
         preflight_jobs=int(tasks==['preflight'])))
     jobs = {}
     for task in tasks:
@@ -159,25 +170,34 @@ def submit(root, *, authorization, resume=False):
 
 
 def launch(root, *, authorization, resume=False):
-    """Detached login-side launcher. Never submit the science chain on a failed probe."""
+    """Release each gate only after its predecessor has a verified publication."""
     ledger = submit(root,authorization=authorization,resume=resume)
-    if 'preflight' not in ledger['jobs']:
-        return ledger
-    job = ledger['jobs']['preflight']
-    print('Waiting for Oscar preflight '+job+' before submitting the four fits and test.',flush=True)
+    for task in c.GATES:
+        if task in ledger['jobs']:
+            wait_for_gate(root,task,ledger['jobs'][task])
+            ledger = submit(root,authorization=authorization,resume=True)
+    return ledger
+
+
+def wait_for_gate(root,task,job):
+    print(f'Waiting for Oscar {task} {job} before releasing the next stage.',flush=True)
     unavailable = 0
     while True:
         try:
-            state = accounting('preflight',job)
+            state = accounting(task,job)
         except subprocess.CalledProcessError:
             state = None
         unavailable = unavailable+1 if state is None else 0
         if unavailable >= 15:
-            raise RuntimeError('Cannot confirm preflight accounting. Inspect the exact job before resume.')
+            raise RuntimeError(f'Cannot confirm {task} accounting. Inspect the exact job before resume.')
         if state is not None and state[0] in TERMINAL:
-            if state != ('COMPLETED','0:0') or not (Path(root)/'preflight/task_receipt.json').is_file():
-                raise RuntimeError('Preflight did not pass. No full jobs submitted.')
-            return submit(root,authorization=authorization,resume=True)
+            receipt = Path(root)/task/'task_receipt.json'
+            if state != ('COMPLETED','0:0') or not receipt.is_file():
+                raise RuntimeError(f'{task} did not pass. No further jobs submitted.')
+            rec = c.read(receipt,'TEST_REPORT' if task=='direct_test' else 'TASK')
+            if rec['job_id'] != job:
+                raise ValueError('Wrong gate job ID')
+            return
         time.sleep(60)
 
 
@@ -204,7 +224,7 @@ def execution(spec, task):
             or allocation_minutes(fields.get('TimeLimit','')) != (240 if task == 'preflight' else 2880)
             or os.environ.get('SLURM_CLUSTER_NAME') != 'slurmctld'
             or os.environ.get('SLURM_CPUS_PER_TASK') != '6'
-            or os.environ.get('SLURM_MEM_PER_NODE') != ('192000' if task != 'test' else '64000')
+            or os.environ.get('SLURM_MEM_PER_NODE') != ('64000' if task in c.EVALUATIONS else '192000')
             or Path(sys.prefix).resolve() != Path(spec['runtime']).resolve()
             or os.environ.get('PYTHONNOUSERSITE') != '1'
             or os.environ.get('CUBLAS_WORKSPACE_CONFIG') != ':4096:8'

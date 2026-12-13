@@ -4,8 +4,10 @@
 
 Does applying the same frozen OFFLINE supervision through a training-only
 classifier or directly through the deployed classifier lead to better HLT-only
-predictions? In the original regular ladder, `DIRECT_D000` used `U000`.
-This comparison uses the native pure OFFLINE control for both arms.
+predictions? The historical `DIRECT_D000` used the `U000` teacher, whose
+view includes unmatched HLT particles. Its fixed checkpoint provides a
+historical reference. Only the two new arms isolate head placement using
+the same pure OFFLINE teacher and matched seeds.
 
 ## Population and runs
 
@@ -17,10 +19,17 @@ permutation without replacement each epoch. Use no pT cuts, reweighting,
 oversampling, EMA, embedding regression, contrastive matching, subclass loss,
 other teachers or ensembling.
 
-1. Fit `aux_1101`, then `aux_1102`.
-2. Fit `main_1101`, then `main_1102`.
-3. Freeze every selected student and the original M0HLT and OFFLINE controls.
-   Evaluate all six models together after both locks and acceptance pass.
+Freeze this sequence, the recipes and selection rules before seeing any
+new test scores. No test result can change the fits or their order.
+
+1. Lock and evaluate the existing `DIRECT_D000` (epoch 20, validation AUC
+   0.96602829), M0HLT and OFFLINE on the original test population. Publish
+   all three results. There is no training in this step.
+2. After a successful preflight for both heads, fit `aux_1101`, then `aux_1102`.
+3. Fit `main_1101`, then `main_1102`.
+4. Lock all four validation-selected students together and evaluate them
+   on exactly the same test population. Reuse the three frozen results
+   from step 1 for the seven-model comparison.
 
 The two seeds reuse the student repetitions' native initialization and sample
 order streams. Each student starts from scratch. Pair comparisons by seed.

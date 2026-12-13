@@ -131,9 +131,9 @@ def verify_probe(spec, task, proof):
 
 
 def completed(spec, task, *, verify_metrics=True):
-    if task == 'test':
+    if task in c.EVALUATIONS:
         from .evaluation import published
-        return published(spec)
+        return published(spec,task)
     if task not in c.TASKS:
         raise ValueError('Unknown KD fit')
     base = Path(spec['root'])/task
@@ -220,10 +220,14 @@ def run(spec,task,device='cuda'):
     job = submission.execution(spec,task)
     with exclusive(spec['root'],task):
         for previous in c.TASKS[:c.TASKS.index(task)]:
+            if previous == 'direct_test':
+                # execution() checks the receipt digest frozen after the launcher
+                # verified the historical report. Fits never parse test results.
+                continue
             completed(spec,previous,verify_metrics=False)
         if (Path(spec['root'])/task/'task_receipt.json').exists():
             raise FileExistsError('Task already published')
-        if task == 'test':
+        if task in c.EVALUATIONS:
             from .evaluation import evaluate
-            return evaluate(spec,job,device)
+            return evaluate(spec,job,device,task)
         return train(spec,task,job,device,started)

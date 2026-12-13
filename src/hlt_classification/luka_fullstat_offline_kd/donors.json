@@ -1,4 +1,48 @@
 {
+  "historical_test_revision": {
+    "inspection_commit": "492be765f43fb7e1937cc9c68bd4b4a30b2c2947",
+    "files": {
+      "docs/LUKA_FULLSTAT_OFFLINE_KD_OSCAR.md": "e08197169039e6b571886998fe2b3f4d6449afcb4e2f247c0d5f435c3441647f",
+      "docs/contracts/LUKA_FULLSTAT_OFFLINE_KD.md": "f910dc4f2dd2ed531e5e0a95bf34ddbe97a827945390c30b80836625e6fe3bd7",
+      "docs/plans/LUKA_FULLSTAT_OFFLINE_KD_PLAN.md": "a1247dc7870f9409ff3e3b7213cc6abee2ed1d4eaac5aaba83bfdd7ec99bc1f0",
+      "sbatch/run_luka_fullstat_offline_kd.sh": "bf2260b7bd092ac34e8fffdb7d45cb2914c0504bd6fbe016f8285ea771e90cff",
+      "scripts/launch_luka_fullstat_offline_kd.sh": "11428005ab84b8ad8e58b851488c2ad2de9eb9e75495eda7dcc32c75c09c7776",
+      "scripts/luka_fullstat_offline_kd.py": "a89e1746a0cb72be5a0c5ca21f03c2f316dda6b818a1c76c55271fad71d60e08",
+      "scripts/queue_luka_fullstat_offline_kd.ps1": "499ee53b5a5e6a50907b9112591429e6abf0f7abc413e84d3c6d14c22a537311",
+      "src/hlt_classification/jetclass2_delphes/contracts.py": "0332b7507ea29cc6409cf81042fa9c8fcc066cbae5d2dd0525aa5f16c6136da2",
+      "src/hlt_classification/luka_fullsim/regular_campaign.py": "e4dc811d0fc5413bdd595724867cf84c670158078b6d19b0fc8b394c0d3111ba",
+      "src/hlt_classification/luka_fullstat/contracts.py": "91e335a2df99c0f34ebaba307af66b517d067823a75c05d7330b5a34b9185c32",
+      "src/hlt_classification/luka_fullstat/recipe.py": "9e3187bb4e40b609949aceb81ced79736ae91ecf4bfa93618e7b7709f1b8f61c",
+      "src/hlt_classification/luka_fullstat/worker.py": "edc051d9bceeecdc3175633c676c470402beb3c6ec55f7ac11990777b4d9b00b",
+      "src/hlt_classification/luka_fullstat_ensemble_test/contracts.py": "51901f4b8f6b1fa32b10478b380093a5b021a9b785d3eff8227029ea6b3edfa5",
+      "src/hlt_classification/luka_fullstat_ensemble_test/registration.py": "2e2e2517da23cebd143ed5f7a8c0fe6db9559548a6c652537e83fbdb0cdac508",
+      "src/hlt_classification/luka_fullstat_offline_kd/__init__.py": "6071b4f365c7304d6e3bb93c31ce826b3d799d30a05e68db8a35c5500129d443",
+      "src/hlt_classification/luka_fullstat_offline_kd/contracts.py": "2450e6cbba7cf255a31de585b7e99f7433bc9a803918c89e3a53a599d70fd1d8",
+      "src/hlt_classification/luka_fullstat_offline_kd/donors.json": "abf07857c684f647c088297aa3494cae6fc7802d72f119e8df02fc88de3d59be",
+      "src/hlt_classification/luka_fullstat_offline_kd/evaluation.py": "5b6e672f35c35d3d9f672586ea0d2a064b3155fa73a1fa88fbd3bb0db24467ef",
+      "src/hlt_classification/luka_fullstat_offline_kd/registration.py": "af4704e953c22f2a2913f9fed8fe20a95f9cac1551065da56580fd9cbd0256f8",
+      "src/hlt_classification/luka_fullstat_offline_kd/reporting.py": "f94728564a0182d5445b405a38366cbfff0d14d11b1366c36856340044861987",
+      "src/hlt_classification/luka_fullstat_offline_kd/submission.py": "5d30e6d08ce073adba9ac2b30187ada45bf1af56fe6322d646dd21cfa8070505",
+      "src/hlt_classification/luka_fullstat_offline_kd/training.py": "b8da98a34840af2c902c75e9047acdb758563cdb4862c4ce3838b2ffd4cbd474",
+      "src/hlt_classification/luka_fullstat_offline_kd/worker.py": "7abedbfe77f4498a700601020b24406084b59ab233eec71833b0b5e0c1b46e5f",
+      "src/hlt_classification/scouting/hcwdl_recovery.py": "f7c1a9abb07d7e1d807b6af38ff0b119190988224519784f137a161a53351fca",
+      "tests/test_luka_fullstat_ensemble_test.py": "d929bdcbf6c93c624aab2b6d6717d1d306cea02b821804c05273f93b7b08d4cd",
+      "tests/test_luka_fullstat_offline_kd.py": "bf8851d6fd702428d3fa544d09b9b2c9f0938fcafa36cb2363abd975b68fe2f2"
+    }
+  },
+  "direct_training_reference": {
+    "inspection_commit": "9bc3cae082915259ad569a46eefa348ddce74ea3",
+    "files": {
+      "src/hlt_classification/jetclass2_delphes/campaign.py": "968e039f3deffa4ff9c77423c2fb80d21299c54ac777a19e09aa5ac3ded66178",
+      "src/hlt_classification/luka_fullsim/regular_campaign.py": "e4dc811d0fc5413bdd595724867cf84c670158078b6d19b0fc8b394c0d3111ba",
+      "src/hlt_classification/luka_fullstat/campaign.py": "3e37729207c6ae8da15a3e9fadba830045944d9f55e20d969781b964577b24d5",
+      "src/hlt_classification/luka_fullstat/recipe.py": "9e3187bb4e40b609949aceb81ced79736ae91ecf4bfa93618e7b7709f1b8f61c",
+      "src/hlt_classification/luka_fullstat/worker.py": "edc051d9bceeecdc3175633c676c470402beb3c6ec55f7ac11990777b4d9b00b"
+    }
+  },
+  "uncommitted_selection_reference": {
+    "docs/LUKA_DISTILLATION_RESEARCH_HANDOFF.md": "beee479ccee331d43dcdd7da48c7a68af7a6f6281f3ef82db7059531be277ed3"
+  },
   "inspection_commit": "e1ec5184f9d4ee7b315590a04cde03096017c0f5",
   "hash": "SHA-256 with LF newlines",
   "files": {

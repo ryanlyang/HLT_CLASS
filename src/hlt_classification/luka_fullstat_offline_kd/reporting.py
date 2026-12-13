@@ -43,11 +43,12 @@ def compare(rows):
 
 def validation(spec):
     from .worker import completed
+    from .registration import reference as historical_reference
     rows = {}
     reference = None
     for name in c.MODELS:
-        if name in c.ANCHORS:
-            item = spec['parent']['references'][name]
+        if name in c.HISTORICAL:
+            item = historical_reference(spec,name)
             epoch = item['epoch']
             ref = item['refs']['predictions']
         else:
@@ -78,7 +79,7 @@ def render(rows, split):
                          f'{m["cross_entropy"]:10.6f}')
     for k in ('R50','R30'):
         for field,label in (('rejection','QCD rejection'),('recovery_pct','recovery %')):
-            names = [n for n in c.MODELS if n in rows and (field=='rejection' or n in c.FITS)]
+            names = [n for n in c.MODELS if n in rows and (field=='rejection' or n not in c.ANCHORS)]
             if not names:
                 continue
             lines += ['',k+' '+label, f'{"Class":<14}'+''.join(f'{n:>13}' for n in names)]
@@ -86,5 +87,6 @@ def render(rows, split):
                 values = [rows[n][k][name][field] for n in names]
                 missing = 'censored' if field=='rejection' else 'n/a'
                 lines.append(f'{name:<14}'+''.join(f'{fmt(v,2,missing):>13}' for v in values))
+    lines.append('DIRECT_D000 used U000. The paired aux and main students use pure OFFLINE.')
     lines.append('Original anchors on this split. Zero QCD passing is censored. Nonpositive gaps give n/a.')
     return '\n'.join(lines)

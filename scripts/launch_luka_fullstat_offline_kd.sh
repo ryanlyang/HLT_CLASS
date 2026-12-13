@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run in a clean committed Oscar worktree. No existing job is cancelled.
 set -euo pipefail
-[[ $# -eq 4 && "$3" == --authorize && "$4" == AUTHORIZE_FULLSTAT_OFFLINE_KD_AND_LOCKED_TEST_V1 ]]
+[[ $# -eq 4 && "$3" == --authorize && "$4" == AUTHORIZE_FULLSTAT_DIRECT_TEST_THEN_OFFLINE_KD_V2 ]]
 COMMIT="$1" HOME_GIB="$2" AUTH="$4"
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$HOME_GIB" =~ ^[0-9]+$ && "$HOME_GIB" -ge 4 ]]
 BASE=/oscar/home/rlyang/hlt_classification

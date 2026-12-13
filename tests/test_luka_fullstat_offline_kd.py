@@ -1,6 +1,8 @@
 """Paired gradients, donor equivalence, scheduler order and locked synthetic test."""
 from copy import deepcopy
 from pathlib import Path
+import shutil
+import subprocess
 from types import SimpleNamespace
 
 import numpy as np
@@ -23,6 +25,36 @@ from hlt_classification.luka_fullstat_offline_kd import (
     contracts as c, evaluation as ev, registration, reporting, submission, training, worker)
 
 
+def test_powershell_quota_gate_without_remote_terminal():
+    """Execute the real preview's quota check in a pipe, stopping before remote Git."""
+    shell = shutil.which('powershell.exe') or shutil.which('pwsh')
+    git_bash = Path('C:/Program Files/Git/bin/bash.exe')
+    bash = str(git_bash) if git_bash.is_file() else shutil.which('bash')
+    if not shell or not bash:
+        pytest.skip('PowerShell and Bash are required to exercise the Windows launcher')
+    launcher = Path(__file__).resolve().parents[1]/'scripts/queue_luka_fullstat_offline_kd.ps1'
+    preview = subprocess.run(
+        [shell,'-NonInteractive','-NoProfile','-ExecutionPolicy','RemoteSigned','-File',str(launcher),
+         '-Mode','Preview','-Commit','a'*40],check=True,capture_output=True,text=True).stdout
+    script = preview[preview.index('set -euo pipefail'):]
+    assert '/dev/tty' not in script and c.AUTHORIZE in script
+    gate = script[:script.index('REPO=')]
+    scratch = 'rlyang /oscar/scratch 198.81 38.83 512 10240'
+    home = 'rlyang /oscar/home 73.37 73.37 100 125 352527 2000000 3000000 OK None'
+    for row,expected in [(home,26),(home.replace('73.37','96.00'),4),
+                         (home.replace('73.37','96.01'),None),('',None),
+                         (home.replace('73.37','N/A'),None),(home+'\n'+home,None)]:
+        fake = "checkquota() { printf '%s\\n' '"+scratch+"\n"+row+"'; }\n"
+        result = subprocess.run([bash,'-s'],input=fake+gate+'echo "PASSED $HOME_GIB"\n',
+                                text=True,capture_output=True)
+        if expected is None:
+            assert result.returncode != 0 and 'PASSED' not in result.stdout
+        else:
+            assert result.returncode == 0, result.stderr
+            assert f'HOME has {expected} whole GiB free' in result.stdout
+            assert 'PASSED 4' in result.stdout
+
+
 @pytest.fixture(autouse=True)
 def threads():
     old = torch.get_num_threads()
@@ -37,6 +69,7 @@ def example(tmp_path):
              cudnn_v8_disabled='unset',foundation={},raw_source_binding={})
     p = with_content_hash(p)
     return c.artifact('SPEC',parents=dict(repeats=p['content_hash']),parent=p,
+        direct=dict(epoch=20,teacher='U000',coordinate='D000',validation_auc=.96602829),
         nodes={k:c.node(k) for k in c.FITS},counts=c.COUNTS,recipe=c.recipe(),root=str(tmp_path.resolve()),
         source=dict(project='/project',commit='a'*40),source_commit='a'*40,authorization=c.AUTHORIZE,
         home_gib=4,environment={},runtime='/runtime',cudnn_v8_disabled='unset',prepared_hash=p['prepared_hash'],
@@ -58,7 +91,8 @@ def small(tmp_path):
 
 def test_exact_pairs_and_protocol(tmp_path):
     spec = c.check_spec(example(tmp_path))
-    assert c.TASKS == ('preflight','aux_1101','aux_1102','main_1101','main_1102','test')
+    assert c.TASKS == ('direct_test','preflight','aux_1101','aux_1102','main_1101','main_1102','test')
+    assert c.HISTORICAL == ('M0HLT','OFFLINE','DIRECT_D000')
     assert spec['counts']['final_test'] == 1500000
     for t in c.FITS:
         assert c.node(t)['teacher']=='OFFLINE' and c.node(t)['coordinate']=='D000'
@@ -68,9 +102,61 @@ def test_exact_pairs_and_protocol(tmp_path):
         with pytest.raises(ValueError):
             c.check_spec(with_content_hash(bad))
     bad = deepcopy(spec)
-    bad['recipe']['test_protocol']['models'].pop()
+    bad['recipe']['test_protocol']['test']['models'].pop()
     with pytest.raises(ValueError):
         c.check_spec(with_content_hash(bad))
+    with pytest.raises(ValueError):
+        c.check_spec(with_content_hash(dict(spec,direct=dict(spec['direct'],teacher='OFFLINE'))))
+    with pytest.raises(ValueError):
+        c.check_spec(with_content_hash(dict(spec,schema_version=1,contract=c.PREFIX+'SPEC/v1')))
+
+
+@pytest.mark.parametrize('batch',[128,256])
+def test_historical_direct_owner_and_payload(tmp_path,monkeypatch,batch):
+    from hlt_classification.jetclass2_delphes.contracts import artifact
+    from hlt_classification.luka_fullsim.regular_campaign import nodes
+    from hlt_classification.luka_fullstat.recipe import learning_rate
+    from hlt_classification.scouting.hcwdl_recovery import build_submission_ledger
+    root = tmp_path/'luka_fullstat_recovery_9bc3cae0_r1/science'
+    task = 'train_DIRECT_D000'
+    d = root/task
+    d.mkdir(parents=True)
+    a = arrays(cache('validation','D000',44))
+    metrics = registration.evaluate_probabilities(a['labels'],a['probabilities'])
+    monkeypatch.setattr(c,'COUNTS',dict(c.COUNTS,validation=44))
+    monkeypatch.setattr(c,'DIRECT_AUC',metrics['macro_ovr_auc'])
+    owner = registration.historical.artifact('RECOVERY_SPEC',root=str(root),counts=c.COUNTS,
+        prepared_sha256='c'*64,source_commit='9bc3cae082915259ad569a46eefa348ddce74ea3',
+        nodes=nodes(),training_recipe=c.kernel_recipe(batch))
+    write_immutable_json(root/'campaign_spec.json',owner)
+    ledger = build_submission_ledger(campaign_spec_sha256=owner['content_hash'],
+        jobs={task:'100'},commands={task:['sbatch','worker.sh']},dry_run=False)
+    write_immutable_json(root/'submission/submission_ledger.json',ledger)
+    anchor = dict(owner=file_ref(root/'campaign_spec.json'),batch_size=batch,
+                  ledger=file_ref(root/'submission/submission_ledger.json'))
+    parent = dict(root=str(tmp_path/c.PARENT_NAME),references=dict(M0HLT=anchor),prepared_hash='c'*64)
+    history = [dict(pass_number=i,learning_rate=learning_rate(i),update=100*i,
+                    validation=metrics if i==20 else dict(metrics,macro_ovr_auc=c.DIRECT_AUC-.01))
+               for i in range(1,21)]
+    node, = [n for n in owner['nodes'] if n['node_id']==c.DIRECT]
+    report = artifact('KERNEL_TRAINING_REPORT',node=node,recipe_sha256=owner['training_recipe']['content_hash'],
+        foundation_sha256='c'*64,scientific_fit=True,acceptance_only=False,final_test_accessed=False,
+        selected_weights_restored=True,passes=20,validation_history=history,validation=metrics,selected_pass=20)
+    write_immutable_json(d/'training_report.json',report)
+    atomic_publish_bytes(d/'validation_predictions.npz',deterministic_npz_bytes(a))
+    (d/'selected.pt').write_bytes(b'checkpoint bytes')
+    receipt = registration.historical.artifact('TASK',parents=dict(spec=owner['content_hash']),
+        task_id=task,source_commit=owner['source_commit'],job_id='100',final_test_accessed=False,
+        result=dict(report_sha256=report['content_hash']),dependencies={'reduce_U000':'d'*64},
+        outputs=[file_ref(d/name,root=root) for name in ('selected.pt','training_report.json','validation_predictions.npz')])
+    write_immutable_json(d/'receipt.json',receipt)
+    ref = registration.direct_reference(parent,a['identities'],a['labels'])
+    assert (ref['batch_size'],ref['epoch'],ref['job_id'],ref['teacher']) == (batch,20,'100','U000')
+    with pytest.raises(ValueError,match='validation differs'):
+        registration.direct_reference(parent,a['identities'][::-1],a['labels'])
+    (d/'selected.pt').write_bytes(b'wrong weights')
+    with pytest.raises(ValueError,match='payload differs'):
+        registration.direct_reference(parent,a['identities'],a['labels'])
 
 
 def test_paired_native_rng_and_init():
@@ -159,7 +245,7 @@ def scheduler(monkeypatch, fail=None):
     return calls
 
 
-@pytest.mark.parametrize('fail',[None,6,7,12,14])
+@pytest.mark.parametrize('fail',[None,7,8,14,15,20,22])
 def test_authorized_serial_dag(tmp_path,monkeypatch,fail):
     s = example(tmp_path)
     write_immutable_json(tmp_path/'campaign_spec.json',s)
@@ -167,38 +253,44 @@ def test_authorized_serial_dag(tmp_path,monkeypatch,fail):
     with pytest.raises(PermissionError):
         submission.submit(tmp_path,authorization='train_only')
     assert not calls
+    ids = {'direct_test':'808','preflight':'815'}
     def accounting(task,job):
-        assert task=='preflight' and job=='807' and len(calls) in (7,14)
-        (tmp_path/'preflight').mkdir(exist_ok=True)
-        receipt = c.artifact('TASK',parents=dict(spec=s['content_hash']),task_id=task,job_id=job)
-        write_immutable_json(tmp_path/'preflight/task_receipt.json',receipt)
+        assert ids[task]==job
+        (tmp_path/task).mkdir(exist_ok=True)
+        kind = 'TEST_REPORT' if task=='direct_test' else 'TASK'
+        receipt = c.artifact(kind,parents=dict(spec=s['content_hash']),task_id=task,job_id=job)
+        write_immutable_json(tmp_path/task/'task_receipt.json',receipt)
         return 'COMPLETED','0:0'
     monkeypatch.setattr(submission,'accounting',accounting)
-    monkeypatch.setattr(worker,'completed',lambda spec,task:submission.accepted(spec,task,'807'))
+    monkeypatch.setattr(worker,'completed',lambda spec,task:submission.accepted(spec,task,ids[task]))
     if fail is not None:
         with pytest.raises(RuntimeError):
             submission.launch(tmp_path,authorization=c.AUTHORIZE)
         assert len(calls)==fail
-        if fail in (7,14):
+        if fail in (8,15,22):
             with pytest.raises(ValueError,match='Ambiguous'):
                 submission.submit(tmp_path,authorization=c.AUTHORIZE,resume=True)
         return
     jobs = submission.launch(tmp_path,authorization=c.AUTHORIZE)['jobs']
-    assert all('--test-only' in cmd for cmd in calls[:6]+calls[7:12])
-    assert '--time=04:00:00' in calls[6]
+    assert all('--test-only' in cmd for cmd in calls[:7]+calls[8:14]+calls[15:20])
+    assert '--mem=64000M' in calls[7] and '--time=04:00:00' in calls[14]
     assert [cmd[-1] for cmd in calls if '--test-only' not in cmd]==list(c.TASKS)
-    for i,cmd in enumerate(calls[12:]):
-        task = c.TASKS[i+1]
+    for i,cmd in enumerate(calls[20:]):
+        task = c.TASKS[i+2]
         submission.accepted(s,task,jobs[task])
         assert '--gres=gpu:l40s:1' in cmd
         assert [x for x in cmd if x.startswith('--dependency')] == (
-            [] if not i else ['--dependency=afterok:'+jobs[c.TASKS[i]]])
+            [] if not i else ['--dependency=afterok:'+jobs[c.TASKS[i+1]]])
     assert '--mem=64000M' in calls[-1]
     with pytest.raises(ValueError):
         submission.accepted(s,'test',jobs['main_1102'])
+    (tmp_path/'direct_test/task_receipt.json').write_bytes(b'changed')
+    with pytest.raises(ValueError):
+        submission.accepted(s,'aux_1101',jobs['aux_1101'])
 
 
 @pytest.mark.parametrize('task,minutes,mem',[
+    ('direct_test','2-00:00:00','64000'),
     ('preflight','04:00:00','192000'),('aux_1101','2-00:00:00','192000'),('test','2-00:00:00','64000')])
 def test_oscar_execution_checks_job_and_resources(tmp_path,monkeypatch,task,minutes,mem):
     from hlt_classification.jetclass2_delphes import model
@@ -225,14 +317,22 @@ def test_oscar_execution_checks_job_and_resources(tmp_path,monkeypatch,task,minu
 
 
 @pytest.mark.parametrize('state',[('FAILED','1:0'),('COMPLETED','0:0')])
-def test_failed_or_missing_probe_blocks_submission(tmp_path,monkeypatch,state):
+@pytest.mark.parametrize('gate',c.GATES)
+def test_failed_or_missing_gate_blocks_submission(tmp_path,monkeypatch,state,gate):
     s = example(tmp_path)
     write_immutable_json(tmp_path/'campaign_spec.json',s)
     calls = scheduler(monkeypatch)
-    monkeypatch.setattr(submission,'accounting',lambda *a:state)
-    with pytest.raises(RuntimeError,match='Preflight'):
+    def accounting(task,job):
+        if task==gate:
+            return state
+        receipt = c.artifact('TEST_REPORT',parents=dict(spec=s['content_hash']),job_id=job)
+        write_immutable_json(tmp_path/task/'task_receipt.json',receipt)
+        return 'COMPLETED','0:0'
+    monkeypatch.setattr(submission,'accounting',accounting)
+    monkeypatch.setattr(worker,'completed',lambda spec,task:submission.accepted(spec,task,'808'))
+    with pytest.raises(RuntimeError,match=gate):
         submission.launch(tmp_path,authorization=c.AUTHORIZE)
-    assert [cmd[-1] for cmd in calls if '--test-only' not in cmd]==['preflight']
+    assert [cmd[-1] for cmd in calls if '--test-only' not in cmd]==list(c.GATES[:c.GATES.index(gate)+1])
 
 
 def test_read_before_locks_forbidden(tmp_path,monkeypatch):
@@ -243,9 +343,10 @@ def test_read_before_locks_forbidden(tmp_path,monkeypatch):
     with pytest.raises(PermissionError):
         list(ev.decode_entries('absent',{}, {'roles':np.array([2])},[0],{},role=1))
     s = example(tmp_path)
-    with pytest.raises((KeyError,FileNotFoundError)):
-        ev.locks(s,create=True)
-    assert not (tmp_path/'test/finalist_lock.json').exists()
+    for task in c.EVALUATIONS:
+        with pytest.raises((KeyError,FileNotFoundError)):
+            ev.locks(s,task,create=True)
+        assert not (tmp_path/task/'finalist_lock.json').exists()
 
 
 def test_censoring_and_negative_recovery():
@@ -284,7 +385,7 @@ def test_real_startup_probes(tmp_path,monkeypatch,task):
 
 
 def test_real_root_four_fits_through_locked_test(fullstat,tmp_path,monkeypatch):
-    """Real ROOT, native HLT cache, registered KD bank, CPU training and six-model test."""
+    """Real ROOT, separate locks, native HLT cache, four fits and seven-model comparison."""
     tiny(monkeypatch)
     raw,froot,foundation = fullstat
     _,members = data.load(froot)
@@ -308,9 +409,9 @@ def test_real_root_four_fits_through_locked_test(fullstat,tmp_path,monkeypatch):
         row['label'] = 0
         row['pt'] = 1.
     other = ev.predict(nets,altered,batch,'cpu')
-    for name in (*c.FITS,'M0HLT'):
+    for name in (*c.FITS,'M0HLT',c.DIRECT):
         np.testing.assert_array_equal(saved[name],other[name])
-    for name in c.ANCHORS:
+    for name in c.HISTORICAL:
         model = tmp_path/(name+'.pt')
         preds = tmp_path/(name+'.npz')
         worker.save_state(model,nets[name].state_dict())
@@ -318,6 +419,7 @@ def test_real_root_four_fits_through_locked_test(fullstat,tmp_path,monkeypatch):
             probabilities=saved[name],labels=saved['labels'],identities=saved['identities'])))
         parent['references'][name] = dict(refs=dict(checkpoint=file_ref(model),
             predictions=file_ref(preds),report=file_ref(preds)),epoch=14,batch_size=128)
+    spec['direct'] = dict(parent['references'].pop(c.DIRECT),**spec['direct'])
     worker.cache.prepare(parent,foundation,members,workers=1)
     tr,val,_ = worker.cache.load(parent,foundation,members)
     folder = Path(parent['work_root'])/'banks/kd/OFFLINE'
@@ -358,28 +460,40 @@ def test_real_root_four_fits_through_locked_test(fullstat,tmp_path,monkeypatch):
         write_immutable_json(args[-1]/'startup_measurements.json',proof)
         return proof
     monkeypatch.setattr(worker,'startup',probe)
+    first = ev.evaluate(spec,'73','cpu','direct_test')
+    assert first == ev.published(spec,'direct_test')
+    assert set(first['results']) == set(c.HISTORICAL)
+    assert set(reporting.validation(spec)) == set(c.HISTORICAL)
     for task in ('preflight',*c.FITS):
         worker.train(spec,task,'73','cpu',worker.time.monotonic())
-    result = ev.evaluate(spec,'73','cpu')
-    assert result==ev.published(spec)
+    result = ev.evaluate(spec,'73','cpu','test')
+    assert result==ev.published(spec,'test')
+    assert all(result['results'][n]==first['results'][n] for n in c.HISTORICAL)
     assert result['rows']==counts['final_test'] and set(result['results'])==set(c.MODELS)
     assert set(reporting.validation(spec))==set(c.MODELS)
-    f,x = ev.locks(spec)
+    f,x = ev.locks(spec,'test')
+    assert set(f['models']) == set(c.FITS)
     proof = c.read(tmp_path/'test/acceptance/73.json','ACCEPTANCE')
     with pytest.raises(PermissionError):
         ev.require_access(f,x,with_content_hash(dict(proof,passed=False)))
     with pytest.raises(PermissionError):
-        ev.require_access(f,x,with_content_hash(dict(proof,errors=dict(proof['errors'],OFFLINE=.5))))
+        ev.require_access(f,x,with_content_hash(dict(proof,errors=dict(proof['errors'],aux_1101=.5))))
     with pytest.raises(PermissionError):
         ev.require_access(f,with_content_hash(dict(x,authorization='changed')),proof)
     with pytest.raises(PermissionError):
         list(ev.decode_entries('never',{},dict(roles=np.array([1])),[0],{},role=2,permission=(f,x,proof)))
     key,fi,entries = next(ev.expected_shards(foundation,members))
+    previous = tmp_path/'direct_test/predictions'/key/'predictions.npz'
+    original = previous.read_bytes()
+    previous.write_bytes(b'broken')
+    with pytest.raises(ValueError):
+        ev.published(spec,'test')
+    previous.write_bytes(original)
     (tmp_path/'test/predictions'/key/'predictions.npz').write_bytes(b'broken')
     with pytest.raises(ValueError):
         ev.check_shard(spec,f,x,key,foundation['files'][fi],members[fi],entries)
     with pytest.raises(ValueError):
-        ev.published(spec)
+        ev.published(spec,'test')
     (tmp_path/'aux_1101/runs/73/selected.pt').write_bytes(b'broken')
     with pytest.raises(ValueError):
-        ev.published(spec)
+        ev.published(spec,'test')

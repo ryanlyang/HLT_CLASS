@@ -1,4 +1,4 @@
-"""One predeclared evaluation of all four students and both original controls."""
+"""Two locked evaluations on the same jets, with no repeated model inference."""
 import time
 from pathlib import Path
 
@@ -20,33 +20,41 @@ from hlt_classification.luka_fullstat_fine_tail.kd_banks import validate_probabi
 from . import contracts as c, reporting, registration, submission, worker
 
 
-def finalists(spec):
+def finalists(spec, task):
     models = {}
-    for name in c.ANCHORS:
-        item = spec['parent']['references'][name]
-        models[name] = dict(epoch=item['epoch'], refs=item['refs'], batch_size=item['batch_size'])
-    for task in c.FITS:
-        rec = worker.completed(spec,task)
+    previous = None
+    if task == 'test':
+        published(spec,'direct_test')
+        previous = file_ref(Path(spec['root'])/'direct_test/task_receipt.json')
+    for name in c.EVALUATIONS[task]:
+        if name in c.HISTORICAL:
+            item = registration.reference(spec,name)
+            for ref in item['refs'].values():
+                validate_file_ref(ref)
+            models[name] = dict(epoch=item['epoch'], refs=item['refs'], batch_size=item['batch_size'])
+            continue
+        rec = worker.completed(spec,name)
         refs = rec['outputs']
         report = c.read(validate_file_ref(refs['training_report.json']),'TRAINING_REPORT')
-        models[task] = dict(epoch=report['selected_pass'], batch_size=128,
+        models[name] = dict(epoch=report['selected_pass'], batch_size=128,
             refs=dict(checkpoint=refs['selected.pt'], predictions=refs['validation_predictions.npz'],
                       report=refs['training_report.json'],
-                      receipt=file_ref(Path(spec['root'])/task/'task_receipt.json')))
+                      receipt=file_ref(Path(spec['root'])/name/'task_receipt.json')))
     return c.artifact('FINALIST', parents=dict(spec=spec['content_hash']),
-                      models=models, protocol=spec['recipe']['test_protocol'],
+                      task=task,models=models, protocol=spec['recipe']['test_protocol'][task],
+                      reference_report=previous,
                       foundation=spec['parent']['foundation'], raw=spec['parent']['raw_source_binding'])
 
 
 def execution(spec, lock):
     return c.artifact('EXECUTION', parents=dict(finalist=lock['content_hash']),
         authorization=spec['authorization'], source=spec['source'], environment=spec['environment'],
-        runtime=spec['runtime'], command=submission.commands(spec)['test'], root=spec['root'])
+        runtime=spec['runtime'], command=submission.commands(spec)[lock['task']], root=spec['root'])
 
 
-def locks(spec, *, create=False):
-    path = Path(spec['root'])/'test'
-    expected = finalists(spec)
+def locks(spec, task, *, create=False):
+    expected = finalists(spec,task)
+    path = Path(spec['root'])/task
     if create:
         write_immutable_json(path/'finalist_lock.json',expected)
         write_immutable_json(path/'execution_lock.json',execution(spec,expected))
@@ -65,26 +73,30 @@ def require_access(f,x,proof):
     c.validate(f,'FINALIST')
     c.validate(x,'EXECUTION')
     c.validate(proof,'ACCEPTANCE')
-    if (x['parents'] != dict(finalist=f['content_hash']) or x['authorization'] != c.AUTHORIZE
-            or f['protocol'] != c.recipe()['test_protocol'] or set(f['models']) != set(c.MODELS)
+    task = f['task']
+    if (task not in c.EVALUATIONS or x['command'][-1] != task
+            or x['parents'] != dict(finalist=f['content_hash']) or x['authorization'] != c.AUTHORIZE
+            or f['protocol'] != c.recipe()['test_protocol'][task] or set(f['models']) != set(c.EVALUATIONS[task])
+            or (f['reference_report'] is None) != (task == 'direct_test')
             or proof['parents'] != parents(f,x) or proof['passed'] is not True
-            or proof['validation_rows'] <= 0 or set(proof['errors']) != set(c.MODELS)
+            or proof['validation_rows'] <= 0 or set(proof['errors']) != set(f['models'])
             or any(not 0 <= error <= 4e-5 for error in proof['errors'].values())
             or not 0 < proof['projected_seconds'] <= 46*3600):
         raise PermissionError('Both frozen locks and successful validation replay are required')
-    base = Path(x['root'])/'test'
+    base = Path(x['root'])/task
     if (c.read(base/'finalist_lock.json','FINALIST') != f
             or c.read(base/'execution_lock.json','EXECUTION') != x
             or c.read(base/'acceptance'/(proof['job_id']+'.json'),'ACCEPTANCE') != proof):
         raise PermissionError('On-disk authorization changed')
 
 
-def decode_entries(path, record, member, entries, convention, *, role, permission=None):
+def decode_entries(path, record, member, entries, convention, *, role, permission=None, offline=True):
     # All permission and entry checks precede uproot.open or tree.arrays.
     if role == 2:
         if permission is None:
             raise PermissionError('Final-test decoder needs both locks and acceptance')
         require_access(*permission)
+        offline = 'OFFLINE' in permission[0]['models']
     elif role != 1:
         raise PermissionError('Only validation acceptance or locked final test is supported')
     entries = np.asarray(entries, dtype=np.int64)
@@ -92,16 +104,17 @@ def decode_entries(path, record, member, entries, convention, *, role, permissio
             or np.any(np.diff(entries) <= 0) or np.any(member['roles'][entries] != role)):
         raise PermissionError('Requested entries differ from the authorized role')
     import uproot
-    branches = ['hlt_jet_nparticles', 'jet_nparticles']
-    branches += [prefix+field for prefix in ('hlt_part_', 'part_') for field in FIELDS]
+    sides = [('hlt','hlt_part_','hlt_jet_nparticles')]
+    if offline:
+        sides.append(('offline','part_','jet_nparticles'))
+    branches = [count for _,_,count in sides]+[prefix+field for _,prefix,_ in sides for field in FIELDS]
     with uproot.open(path, array_cache=None) as handle:
         tree = handle[record['tree_key']]
         for lo, hi in _ranges(entries.tolist(), 2048):
             arrays = tree.arrays(branches, entry_start=lo, entry_stop=hi, library='ak', how=dict)
             for offset, entry in enumerate(range(lo, hi)):
                 values = {}
-                for side, prefix, count_key in (('hlt', 'hlt_part_', 'hlt_jet_nparticles'),
-                                                ('offline', 'part_', 'jet_nparticles')):
+                for side, prefix, count_key in sides:
                     n = int(arrays[count_key][offset])
                     if n != int(member[count_key][entry]):
                         raise ValueError('Scalar/particle cardinality changed')
@@ -115,7 +128,7 @@ def predict(models, rows, batches, device):
     with torch.inference_mode():
         for side in ('hlt','offline'):
             # Validation can have a different historic batch for an anchor.
-            names = [n for n in c.MODELS if (n == 'OFFLINE') == (side == 'offline')]
+            names = [n for n in models if (n == 'OFFLINE') == (side == 'offline')]
             for size in sorted({batches[n] for n in names}):
                 if size not in (128,256):
                     raise ValueError('Unexpected inference batch size')
@@ -126,7 +139,7 @@ def predict(models, rows, batches, device):
                             continue
                         logits = _forward(models[name],raw,device,bf16=torch.device(device).type=='cuda')
                         out.setdefault(name,[]).append(logits.float().softmax(1).cpu().numpy())
-    for name in c.MODELS:
+    for name in models:
         out[name] = np.concatenate(out[name])
         validate_probabilities(out[name],len(rows))
     return dict(identities=np.stack([r['identity'] for r in rows]), labels=np.array([r['label'] for r in rows],np.int64),
@@ -135,14 +148,14 @@ def predict(models, rows, batches, device):
 
 def accept(f,x,foundation,members,paths,models,device,job):
     refs = {n:load_npz_arrays(validate_file_ref(m['refs']['predictions'])) for n,m in f['models'].items()}
-    errors = dict.fromkeys(c.MODELS,0.)
+    errors = dict.fromkeys(f['models'],0.)
     probes = 0
     t = time.monotonic()
     for indices,files,entries in probe_groups(foundation,members):
         rows = []
         for fi in np.unique(files):
             rows.extend(decode_entries(paths[fi],foundation['files'][fi],members[fi],entries[files==fi],
-                        conventions(foundation['content_hash']),role=1))
+                        conventions(foundation['content_hash']),role=1,offline='OFFLINE' in models))
         a = predict(models,rows,{n:m['batch_size'] for n,m in f['models'].items()},device)
         for n,ref in refs.items():
             if any(not np.array_equal(a[k],ref[k][indices]) for k in ('identities','labels')):
@@ -161,7 +174,7 @@ def accept(f,x,foundation,members,paths,models,device,job):
 
 
 def check_shard(spec,f,x,key,record,member,entries):
-    base = Path(spec['root'])/'test'
+    base = Path(spec['root'])/f['task']
     folder = base/'predictions'/key
     receipt = c.read(folder/'receipt.json','SHARD')
     if (receipt['parents'] != parents(f,x) or receipt['key'] != key
@@ -171,32 +184,34 @@ def check_shard(spec,f,x,key,record,member,entries):
     require_access(f,x,proof)
     if Path(receipt['acceptance']['path']) != base/'acceptance'/(proof['job_id']+'.json'):
         raise ValueError('Acceptance location changed')
-    submission.accepted(spec,'test',proof['job_id'])
+    submission.accepted(spec,f['task'],proof['job_id'])
     a = load_npz_arrays(validate_file_ref(receipt['payload']))
     ids = np.frombuffer(b''.join(bytes.fromhex(identity(record,int(e))) for e in entries),np.uint8).reshape(-1,32)
-    if (np.any(member['roles'][entries] != 2) or set(a) != {'labels','identities','offline_pt',*c.MODELS}
+    if (np.any(member['roles'][entries] != 2) or set(a) != {'labels','identities','offline_pt',*f['models']}
             or not np.array_equal(a['identities'],ids) or not np.array_equal(a['labels'],member['labels'][entries])
             or not np.array_equal(a['offline_pt'],member['jet_pt'][entries])):
         raise ValueError('Test coverage, order or labels differ')
-    for n in c.MODELS:
+    for n in f['models']:
         validate_probabilities(a[n],len(entries))
     return a
 
 
-def evaluate(spec,job,device):
-    base = Path(spec['root'])/'test'
+def evaluate(spec,job,device,task):
+    if task not in c.EVALUATIONS or submission.execution(spec,task) != job:
+        raise PermissionError('Wrong test allocation')
+    base = Path(spec['root'])/task
     foundation,members = registration.check_inputs(spec,training=False)
-    f,x = locks(spec,create=True)
+    f,x = locks(spec,task,create=True)
     paths = [data.authenticate_source(spec['parent']['raw_container'],r) for r in foundation['files']]
     models = {n:worker.native(validate_file_ref(m['refs']['checkpoint']),device) for n,m in f['models'].items()}
     proof = accept(f,x,foundation,members,paths,models,device,job)
     proof_path = base/'acceptance'/(job+'.json')
     write_immutable_json(proof_path,proof)
     require_access(f,x,c.read(proof_path,'ACCEPTANCE'))
-    if submission.execution(spec,'test') != job:
+    if submission.execution(spec,task) != job:
         raise PermissionError('Test allocation differs')
     shards, refs, total = [], [], 0
-    batches = dict.fromkeys(c.MODELS,f['protocol']['test_batch_size'])
+    batches = dict.fromkeys(models,f['protocol']['test_batch_size'])
     for key,fi,entries in expected_shards(foundation,members,f['protocol']['shard_rows']):
         folder = base/'predictions'/key
         record,member = foundation['files'][fi],members[fi]
@@ -214,14 +229,18 @@ def evaluate(spec,job,device):
     if total != c.COUNTS['final_test']:
         raise ValueError('Test population incomplete')
     labels = np.concatenate([a['labels'] for a in shards])
-    results = reporting.compare({n:reporting.metrics(labels,np.concatenate([a[n] for a in shards]),
-                                f['models'][n]['epoch']) for n in c.MODELS})
+    results = {n:reporting.metrics(labels,np.concatenate([a[n] for a in shards]),
+                                   f['models'][n]['epoch']) for n in models}
+    if task == 'test':
+        old = c.read(validate_file_ref(f['reference_report']),'TEST_REPORT')
+        results.update(old['results'])
+    reporting.compare(results)
     registration.check_inputs(spec,training=False)
-    if locks(spec) != (f,x) or submission.execution(spec,'test') != job:
+    if locks(spec,task) != (f,x) or submission.execution(spec,task) != job:
         raise ValueError('Execution changed')
     for record in foundation['files']:
         data.authenticate_source(spec['parent']['raw_container'],record)
-    report = c.artifact('TEST_REPORT',parents=parents(f,x),job_id=job,shards=refs,rows=total,
+    report = c.artifact('TEST_REPORT',parents=parents(f,x),job_id=job,task=task,shards=refs,rows=total,
                         results=results,protocol=f['protocol'])
     summary = reporting.render(results,'TEST')
     atomic_publish_bytes(base/'results.txt',(summary+'\n').encode())
@@ -230,15 +249,20 @@ def evaluate(spec,job,device):
     return report
 
 
-def published(spec):
-    f,x = locks(spec)
-    base = Path(spec['root'])/'test'
+def published(spec,task):
+    f,x = locks(spec,task)
+    base = Path(spec['root'])/task
     report = c.read(base/'task_receipt.json','TEST_REPORT')
-    submission.accepted(spec,'test',report['job_id'])
-    if (report['parents'] != parents(f,x) or set(report['results']) != set(c.MODELS)
+    submission.accepted(spec,task,report['job_id'])
+    if (report['parents'] != parents(f,x) or report['task'] != task
+            or set(report['results']) != set(c.MODELS if task=='test' else c.HISTORICAL)
             or report['protocol'] != f['protocol'] or report['rows'] != c.COUNTS['final_test']
-            or any(report['results'][n]['epoch'] != f['models'][n]['epoch'] for n in c.MODELS)):
+            or any(report['results'][n]['epoch'] != f['models'][n]['epoch'] for n in f['models'])):
         raise ValueError('Test result binding differs')
+    if task == 'test':
+        old = c.read(validate_file_ref(f['reference_report']),'TEST_REPORT')
+        if any(report['results'][n] != old['results'][n] for n in c.HISTORICAL):
+            raise ValueError('Historical results changed')
     if (base/'results.txt').read_bytes() != (reporting.render(report['results'],'TEST')+'\n').encode():
         raise ValueError('Published summary changed')
     if not report['shards'] or len({r['path'] for r in report['shards']}) != len(report['shards']):
