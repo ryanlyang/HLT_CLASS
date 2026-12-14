@@ -130,6 +130,11 @@ def scientific_resources(root,*,source_hash,environment_hash,inputs_hash):
     receipts,checks=coverage(root,source_hash=source_hash,environment_hash=environment_hash)
     inputs=c.validate(a.read(root,"control/inputs.json"),"INPUTS")
     if inputs["content_hash"]!=inputs_hash: raise ValueError("Resource inputs differ")
+    boundary=c.validate(a.read(root,"technical/qualification/mechanics_process.json"),"TECHNICAL_RECEIPT",technical=True)
+    if (boundary["parents"].get("source")!=source_hash or boundary["parents"].get("environment")!=environment_hash
+            or boundary.get("separate_process") is not True or boundary.get("child_returncode")!=0
+            or boundary.get("process_owned_allocator_state_released_by_child_exit") is not True):
+        raise ValueError("Synthetic guard process isolation was not measured under this source/runtime")
     base=receipts["core"]; gpu=base["gpu_identity"]
     profiles={}; task_profiles={}
     by_profile={}
@@ -194,15 +199,19 @@ def scientific_resources(root,*,source_hash,environment_hash,inputs_hash):
                 measured_authentication_seconds=authentication,authentication_upper_bound="2x fresh one-CPU exact source/runtime verification",
                 extra_key_gpu_bytes=key_gpu,extra_key_host_bytes=extra_host,extra_readout_state_bytes=extra_states,
                 conservative_seconds=seconds,largest_shape_measured=True))
+        memory_mib=resources.host_request_mib(peak_host)
+        placement=resources.placement_for_memory(receipts["helpers"]["site_inventory"],memory_mib)
         profiles[name]=dict(partition="gpus",account="default",qos="normal",gpu_type="geforce_gtx_1080_ti",gpu_count=4,
-            cpus=8,memory_mib=128000,time_seconds=172800,gpu_memory_bytes=gpu["memory_bytes"],
+            cpus=8,memory_mib=memory_mib,time_seconds=172800,gpu_memory_bytes=gpu["memory_bytes"],
             precision="FP32_TF32_off",batch=128,full_support=True,qualified=True,
+            host_memory_placement=placement,
             gpu_identity=gpu,execution_profile=parallel.profile(),per_gpu_peak_bytes=per_gpu_peak,
             peak_gpu_bytes=peak_gpu,peak_host_bytes=peak_host,conservative_seconds=wall,
             measurement_receipts=sorted(pins),upper_bound_proofs=proof)
     helpers={name:dict(value,measurement_receipts=[receipts["helpers"]["content_hash"]]) for name,value in receipts["helpers"]["profiles"].items()}
-    return c.artifact("RESOURCES",parents=dict(source=source_hash,environment=environment_hash,inputs=inputs_hash),
+    return c.artifact("RESOURCES",parents=dict(source=source_hash,environment=environment_hash,inputs=inputs_hash,mechanics_process=boundary["content_hash"]),
         profiles=profiles,task_profiles=task_profiles,helper_profiles=helpers,
+        host_ram_policy=resources.HOST_RAM_POLICY,
         site_inventory=receipts["helpers"]["site_inventory"],
         admission_policy="85_percent_memory_and_2x_full_twenty_epoch_cost_plus_900s")
 

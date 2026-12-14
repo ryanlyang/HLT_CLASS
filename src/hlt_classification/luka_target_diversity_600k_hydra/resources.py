@@ -11,6 +11,55 @@ import math
 
 from . import contracts as c,registry as r,ram_store
 
+QUALIFICATION_MEMORY_MIB=196608 # 192 GiB; the earlier 125-GiB request was insufficient.
+HOST_RAM_POLICY=dict(contract="TD600K_HOST_RAM_REQUEST/v1",minimum_mib=128000,
+    above_minimum_rounding_mib=16384,maximum_measured_fraction=[85,100],
+    basis="measured_role_peak_plus_authenticated_full_input_bank_and_state_bounds")
+
+
+def host_request_mib(peak_bytes):
+    if type(peak_bytes) is not int or peak_bytes<0:raise ValueError("Invalid measured host memory bound")
+    required=(peak_bytes*100+85*1024**2-1)//(85*1024**2)
+    if required<=HOST_RAM_POLICY["minimum_mib"]:return HOST_RAM_POLICY["minimum_mib"]
+    quantum=HOST_RAM_POLICY["above_minimum_rounding_mib"]
+    return ((required+quantum-1)//quantum)*quantum
+
+
+def allocated_host_memory_mib(fields,*,environ=None):
+    environ=os.environ if environ is None else environ
+    if fields.get("NumNodes")!="1":raise PermissionError("Qualified host-memory budget requires exactly one node")
+    value=environ.get("SLURM_MEM_PER_NODE")
+    if value is None:
+        per_cpu=environ.get("SLURM_MEM_PER_CPU","");cpus=environ.get("SLURM_CPUS_PER_TASK","")
+        if not per_cpu.isdigit() or not cpus.isdigit():raise PermissionError("Explicit allocated host memory is missing")
+        value=str(int(per_cpu)*int(cpus))
+    if not value.isdigit() or int(value)<=0:raise PermissionError("Explicit positive allocated host memory is required")
+    tres=dict(item.split("=",1) for item in fields.get("ReqTRES","").split(",") if "=" in item)
+    match=re.fullmatch(r"([1-9][0-9]*)([MGT])",tres.get("mem",""))
+    if not match:raise PermissionError("Scheduler host-memory request is missing or unsupported")
+    requested=int(match.group(1))*dict(M=1,G=1024,T=1024**2)[match.group(2)]
+    if requested!=int(value):raise PermissionError("Scheduler and environment host-memory budgets differ")
+    return requested
+
+
+def require_qualification_memory(site):
+    value=site.get("allocated_memory_mib")
+    if type(value) is not int or value<QUALIFICATION_MEMORY_MIB:
+        raise PermissionError("Qualification requires at least 196608 MiB (192 GiB) host RAM")
+
+
+def placement_for_memory(site,memory_mib):
+    if type(memory_mib) is not int or memory_mib<=0:raise ValueError("Invalid placement memory request")
+    nodes=[]
+    for item in site.get("nodes",[]):
+        memory=str(item.get("memory_mib",""));cards=item.get("typed_gpus")
+        if not memory.isdigit() or type(cards) is not int:continue
+        slots=min(cards//4,int(memory)//memory_mib)
+        if slots>0:nodes.append(dict(node=item["node"],memory_mib=int(memory),maximum_simultaneous_fits=slots))
+    if not nodes:raise ValueError(f"No inventoried four-GTX1080Ti node can satisfy {memory_mib} MiB host RAM")
+    return dict(request_mib=memory_mib,nodes=sorted(nodes,key=lambda item:item["node"]),
+        maximum_simultaneous_fits=sum(item["maximum_simultaneous_fits"] for item in nodes))
+
 
 def host_peak_bytes():
     if os.name != "posix": return None
@@ -139,21 +188,21 @@ def measured_tree_bytes(root):
 
 
 def site_inventory(*,gpu_type="geforce_gtx_1080_ti",memory_mib=128000):
+    if type(memory_mib) is not int or memory_mib<=0:raise ValueError("Invalid inventory host-memory request")
     result=subprocess.run(["sinfo","-N","-h","-p","gpus","-o","%N|%G|%m"],capture_output=True,text=True,check=True)
     nodes={}
     for line in result.stdout.splitlines():
         node,gres,memory=line.strip().split("|")
         match=re.search(r"(?:^|,)gpu:"+re.escape(gpu_type)+r":([0-9]+)(?:\(|,|$)",gres)
         if not match: continue
-        count=int(match.group(1)); slots=count//4
-        if memory.isdigit(): slots=min(slots,int(memory)//memory_mib)
+        count=int(match.group(1)); slots=min(count//4,int(memory)//memory_mib) if memory.isdigit() else 0
         value=dict(node=node,gres=gres,memory_mib=memory,typed_gpus=count,maximum_simultaneous_fits=slots)
         if node in nodes and nodes[node]!=value: raise ValueError("Inconsistent node-specific scheduler inventory")
         nodes[node]=value
     if not nodes or not sum(v["maximum_simultaneous_fits"] for v in nodes.values()): raise ValueError("No measured typed execution capacity")
     return dict(gpu_type=gpu_type,gpus_per_fit=4,per_fit_memory_mib=memory_mib,nodes=[nodes[k] for k in sorted(nodes)],
         maximum_simultaneous_fits=sum(v["maximum_simultaneous_fits"] for v in nodes.values()),
-        evidence="fresh_sinfo_node_GRES_and_exact_memory_if_available",operational_cap_imposed=False)
+        evidence="fresh_sinfo_node_GRES_and_known_sufficient_memory",operational_cap_imposed=False)
 
 
 def storage_estimate(population,*,checkpoint_bytes,prepared_bytes,tree_bytes,prediction_rows=150000):

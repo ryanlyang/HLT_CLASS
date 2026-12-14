@@ -98,7 +98,7 @@ def test_fusion_selection_does_not_run_other_shapes_or_weaken_support(monkeypatc
     assert len(mechanics.selected('all'))==4
     with pytest.raises(ValueError):mechanics.selected('unsupported')
     calls=[]
-    monkeypatch.setattr(workers.qualification,'allocation',lambda:calls.append('allocation'))
+    monkeypatch.setattr(workers.qualification,'allocation',lambda:calls.append('allocation') or {'allocated_memory_mib':196608})
     monkeypatch.setattr(workers,'runtime_preflight',lambda *args:calls.append('runtime'))
     monkeypatch.setattr(workers.a,'read',lambda *args:{'content_hash':'a'*64})
     monkeypatch.setattr(workers.qualification,'mechanics',lambda *args,**kwargs:calls.append(kwargs) or {})
@@ -126,9 +126,9 @@ def test_probe_pass_is_published_before_later_probe_failure(monkeypatch,tmp_path
 def test_full_qualification_requires_all_probes_even_after_targeted_debugging(monkeypatch,tmp_path):
     class StopBeforeData(RuntimeError):pass
     calls=[]
-    def mechanics(root,*,project,task):
-        calls.append(task);raise StopBeforeData()
-    monkeypatch.setattr(workers,'qualify_mechanics',mechanics)
+    def mechanics(root,*,project):
+        calls.append('all');raise StopBeforeData()
+    monkeypatch.setattr(workers,'_mechanics_process',mechanics)
     monkeypatch.setattr(workers,'setup',lambda *args,**kwargs:pytest.fail('Early checks must precede data'))
     with pytest.raises(StopBeforeData):
         workers.qualification_campaign(tmp_path,project=tmp_path,dataset='unused',original_population='unused',working_root=tmp_path/'work',ram_bytes=1)

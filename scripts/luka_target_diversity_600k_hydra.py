@@ -16,6 +16,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command",required=True)
     commands.add_parser("registry")
+    site=commands.add_parser("site-inventory");site.add_argument("--memory-mib",type=int,default=196608)
     describe = commands.add_parser("describe"); describe.add_argument("task",choices=registry.fits())
     dry = commands.add_parser("dry-run"); dry.add_argument("--root")
     for name in ("progress","results","verify"):
@@ -42,6 +43,9 @@ def main(argv=None):
         p=commands.add_parser(name); p.add_argument("--root",required=True); p.add_argument("--attempt",type=int,required=True)
     args = parser.parse_args(argv)
     if args.command == "registry": value = registry.registry()
+    elif args.command == "site-inventory":
+        from hlt_classification.luka_target_diversity_600k_hydra import resources
+        value=resources.site_inventory(memory_mib=args.memory_mib)
     elif args.command == "describe": value = planning.describe(args.task)
     elif args.command == "dry-run":
         if args.root:

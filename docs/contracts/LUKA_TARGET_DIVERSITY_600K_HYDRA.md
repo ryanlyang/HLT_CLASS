@@ -2,7 +2,7 @@
 
 Authority: [implementation plan](../plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
 Prefix: `LUKA_TARGET_DIVERSITY_600K_HYDRA_<KIND>/v1`, except
-`ENVIRONMENT/v3`, `RECIPE/v2`, `RESOURCES/v2` and `SPEC/v2`.
+`ENVIRONMENT/v3`, `RECIPE/v2`, `RESOURCES/v3` and `SPEC/v2`.
 Historical Luka artifacts
 retain their original contracts. No implicit upgrade or cross-campaign reuse.
 
@@ -79,7 +79,16 @@ fails; existing evidence namespaces cannot be overwritten.
 `qualify-mechanics --task` accepts only all or the four registered synthetic
 paths. A selected subset remains acceptance-ineligible. Full qualification
 explicitly selects all before particles. These controls do not change recipe,
-numerics, execution profilev3, memory request, scientific registry or batch/support.
+numerics, execution profilev3, scientific registry or batch/support.
+
+TD600K_MECHANICS_PROCESS_BOUNDARY/v1 records successful exit of a separate
+all-probe Python child before parent CUDA initialization or real preparation.
+It binds source/runtime/mechanics hashes and the same positive Slurm job,
+node, CPU/RAM/GPU identity and execution profile. All four restored-tail probes
+are mandatory. Failure or partial/foreign evidence stops preparation. This
+releases process-owned pinned/host/CUDA allocator caches; it is not a new Slurm
+job or scientific acceptance. The current technical request is196608 MiB
+(192 GiB); smaller qualification allocations fail before model/data work.
 
 Training BN uses local replica statistics and only master-replica running
 buffers. Padding is local while constituent support is complete. This revised
@@ -90,9 +99,17 @@ dropout generators are restored on exact resume. Temporary hooks and offload
 metadata are isolated across replicas. Validation, bank export and direct
 witness replays use the same ordered four-replica layout.
 
-`RESOURCES/v2` requires four cards and separate measured peak allocated/reserved
+`RESOURCES/v3` requires four cards and separate measured peak allocated/reserved
 VRAM for every card. Admission applies85% to each actual per-card capacity,
-never aggregate VRAM. `SPEC/v2` binds the revised recipe/resources. Old v1
+never aggregate VRAM. TD600K_HOST_RAM_REQUEST/v1 derives host RAM from the
+measured role peak plus authenticated full-input/bank/state bounds at85%, with
+a128000 MiB floor and16 GiB upward rounding above that floor. It records
+per-profile placements from known sufficient node RAM and four typed cards.
+An unknown node-memory value cannot prove capacity. Scientific workers check
+the exact accepted RAM request against positive Slurm environment and ReqTRES
+budgets on one node. Host85% admission and working-payload75% limits remain.
+RESOURCES binds the successful child-exit boundary hash. `SPEC/v2` binds the
+revised recipe/resources. Old RESOURCES/v2 and single-GPU v1
 recipe/resource/spec envelopes cannot satisfy the revised execution. Fresh
 four-device production qualification is required for all architecture/objective
 paths; CPU references and old A6000 evidence cannot qualify it. The four cards

@@ -170,8 +170,11 @@ def test_per_card_resource_admission_rejects_pooled_memory_and_one_hot_card():
     helper=dict(partition='gpus',account='default',qos='normal',cpus=1,memory_mib=4096,time_seconds=1200,
         qualified=True,measurement_receipts=['fixture'],peak_host_bytes=10,conservative_seconds=10)
     from hlt_classification.luka_target_diversity_600k_hydra import registry
-    def resource(value): return c.artifact('RESOURCES',profiles=dict(gpu=value),task_profiles={task:'gpu' for task in registry.fits()},
-        helper_profiles=dict(release=helper,report=helper))
+    def resource(value):
+        site=dict(nodes=[dict(node='fixture_node',typed_gpus=8,memory_mib='524288')])
+        value=dict(value,host_memory_placement=resources.placement_for_memory(site,value['memory_mib']))
+        return c.artifact('RESOURCES',profiles=dict(gpu=value),task_profiles={task:'gpu' for task in registry.fits()},
+            helper_profiles=dict(release=helper,report=helper),site_inventory=site,host_ram_policy=resources.HOST_RAM_POLICY)
     assert execution.validate_resources(resource(profile))
     with pytest.raises(ValueError): execution.validate_resources(resource(dict(profile,gpu_memory_bytes=4*cap)))
     with pytest.raises(ValueError): execution.validate_resources(resource(dict(profile,peak_gpu_bytes=cap,per_gpu_peak_bytes=[cap,1024,1024,1024])))
@@ -209,6 +212,7 @@ def test_real_allocation_guard_checks_every_device(monkeypatch,count,name,capabi
     monkeypatch.setenv('SLURM_JOB_ID','42001'); monkeypatch.setenv('SLURM_JOB_PARTITION','gpus')
     monkeypatch.setenv('SLURM_CPUS_PER_TASK','8'); monkeypatch.setenv('CUBLAS_WORKSPACE_CONFIG',':4096:8')
     monkeypatch.setenv('NCCL_P2P_DISABLE','1')
+    monkeypatch.setenv('SLURM_MEM_PER_NODE','196608')
     monkeypatch.setattr(torch.cuda,'is_available',lambda:True)
     monkeypatch.setattr(torch.cuda,'device_count',lambda:count)
     visited=[]
@@ -219,7 +223,7 @@ def test_real_allocation_guard_checks_every_device(monkeypatch,count,name,capabi
     monkeypatch.setattr(torch,'use_deterministic_algorithms',lambda value:None)
     monkeypatch.setattr(torch,'set_num_threads',lambda value:None)
     monkeypatch.setattr(qualification.subprocess,'run',lambda argv,**kwargs:SimpleNamespace(stdout=
-        'JobId=42001 Partition=gpus AllocTRES=gres/gpu:geforce_gtx_1080_ti=4' if argv[0]=='scontrol' else '535.1\n'))
+        'JobId=42001 Partition=gpus NumNodes=1 ReqTRES=cpu=8,mem=192G,node=1 AllocTRES=gres/gpu:geforce_gtx_1080_ti=4' if argv[0]=='scontrol' else '535.1\n'))
     if valid:
         value=qualification.allocation()
         assert visited==list(range(4)) and value['gpu_identity']['gpu_count']==4
@@ -276,7 +280,7 @@ def test_failed_gpu_mechanics_prevents_population_preparation(monkeypatch,tmp_pa
     monkeypatch.setattr(workers.qualification,'allocation',lambda:{})
     monkeypatch.setattr(workers,'runtime_preflight',lambda *args,**kwargs:None)
     def fail(*args,**kwargs): raise RuntimeError('Synthetic mechanics failed')
-    monkeypatch.setattr(workers.qualification,'mechanics',fail)
+    monkeypatch.setattr(workers,'_mechanics_process',fail)
     monkeypatch.setattr(workers,'setup',lambda *args,**kwargs:pytest.fail('Real population preparation must not run'))
     with pytest.raises(RuntimeError):
         workers.qualification_campaign(tmp_path,project=tmp_path,dataset=tmp_path/'data',original_population=tmp_path/'original',

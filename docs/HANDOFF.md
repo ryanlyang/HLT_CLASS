@@ -1,5 +1,45 @@
 # Current Handoff
 
+## 2026-12-14: TD600K measured FUSION host RAM; larger requests and process isolation
+
+Operator job362209 at6f20e5af5ce413f0664e0589688a71c146a4cfd8 COMPLETED/0:0
+in00:06:51 on gpu1703. Its FUSION-only synthetic receipt passed support280/316,
+two full/tail updates and CPU snapshot restoration in212.5s. Peak process RSS
+and lifetime HWM were141.76 GiB, above the125 GiB Slurm request. Successful exit
+cannot establish enforcement of that budget. GPU0 allocated/reserved7.13/9.67 GiB;
+GPUs1-3 allocated/reserved7.08/9.58 GiB. These conservative synthetic shapes do
+not substitute for real-role resource measurements or85% per-card admission.
+The earlier362009 signal9 cause remains unproven. Job361115's final summary is
+11 completed,12 device-placement failures,1 CONCAT OOM and49 dependent blocked;
+its23:48:05 failure is technical, not a scientific performance result.
+
+The user explicitly requested more RAM. The full technical request is now
+196608 MiB (192 GiB), preserving four typed1080Ti GPUs,8 CPUs,48h, full support,
+FP32 and all scientific batches/targets/models. The large synthetic guard runs
+in a separate Python child within that allocation; successful child exit frees
+its process-owned pinned/host/CUDA allocator caches before the parent initializes
+CUDA or prepares real inputs. A complete same-source/runtime/allocation receipt
+is required. No extra Slurm job is submitted by the child. This removes carryover
+from the guard; it is not a claim to speed up the17h39m observed preparation.
+
+RESOURCES/v3 and TD600K_HOST_RAM_REQUEST/v1 replace hard-coded125 GiB scientific
+requests with each measured role peak plus full-input/bank/state bounds at85%,
+keeping a125 GiB floor and16 GiB upward rounding above it. Each profile proves
+known sufficient per-node RAM/four-card capacity; workers authenticate exact
+RAM requests against Slurm. ENVIRONMENT/v3, RECIPE/v2, SPEC/v2 and execution
+profilev3 remain. TD600K_MECHANICS_PROCESS_BOUNDARY/v1 binds successful guard
+exit; no new donor file or pin is imported. The registry is unchanged.
+
+Local baseline:4 passed,100 deselected in11.97s. TD600K suite:383 passed,
+1 long-matrix deselection in724.99s. Final RAM/execution/parallel checks:
+124 passed in288.96s. The final audit covers349 consumed files,277 unchanged
+donor pins,4 scripts,5 runbook Bash blocks,17 links and the122-fit dry run.
+Publication is recorded in the live campaign validation note.
+No new Hydra proof or scientific submission is claimed. The next operator step
+is the runbook's full192 GiB technical qualification, using exact pushed source.
+It cannot auto-queue science; the existing resource/storage and explicit
+scientific-release gates remain in force.
+
 ## 2026-12-14: TD600K synthetic HLT/OFFLINE/CONCAT passes; FUSION kill
 
 Operator job362009 atbbc7fa618e54433276b567edb4d703aa32b63427 FAILED/0:9

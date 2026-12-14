@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import math
 
-from . import artifacts as a,contracts as c,registry as r,source
+from . import artifacts as a,contracts as c,registry as r,source,resources
 
 CONTROL = ("source","environment","population","inputs","workspace","qualification_proof","resources","storage","acceptance")
 CHECKS = frozenset(("installed_weaver_parity","contrastive_128_64_1025_4096",
@@ -22,6 +22,8 @@ def control(root, name, kind=None):
 
 def validate_resources(value):
     c.validate(value,"RESOURCES")
+    if value.get("host_ram_policy")!=resources.HOST_RAM_POLICY:
+        raise ValueError("Measured host-RAM request policy is missing or different")
     if set(value["task_profiles"]) != set(r.fits()): raise ValueError("Resources must cover all 122 fits")
     profiles = value["profiles"]
     if set(value["task_profiles"].values()) != set(profiles): raise ValueError("Unused or missing execution profile")
@@ -36,6 +38,9 @@ def validate_resources(value):
             raise ValueError("Unqualified scientific execution profile")
         for key in ("cpus","memory_mib","time_seconds","gpu_memory_bytes"):
             if type(profile[key]) is not int or profile[key] <= 0: raise ValueError("Invalid resource request")
+        if (profile["memory_mib"]!=resources.host_request_mib(profile["peak_host_bytes"])
+                or profile.get("host_memory_placement")!=resources.placement_for_memory(value.get("site_inventory",{}),profile["memory_mib"])):
+            raise ValueError("Host-RAM request or node eligibility differs from measured bound")
         identity=profile.get("gpu_identity",{})
         if identity.get("gpu_count")!=4 or identity.get("memory_bytes")!=profile["gpu_memory_bytes"]:
             raise ValueError("GPU memory capacity must be the measured per-card capacity, not pooled VRAM")

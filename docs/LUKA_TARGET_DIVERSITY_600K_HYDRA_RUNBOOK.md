@@ -1,6 +1,8 @@
 # TD600K operator runbook
 
-Status on2026-12-14: bounded HLT/OFFLINE/CONCAT synthetic passes; FUSION kill unresolved; real Hydra model qualification
+Status on2026-12-14: all four model shapes have bounded synthetic GPU passes;
+FUSION measured141.76 GiB host RAM. Request192 GiB for full technical qualification.
+Real Hydra model qualification
 and source-bound admission are still required. No scientific release is
 authorized. Authority: [plan](plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
 
@@ -38,14 +40,25 @@ frozen hashes. No target approximation or dataset replacement is permitted.
 Cold preparation/export costs belong in admission. No old data cleanup is part
 of this procedure.
 
-## FUSION-only synthetic diagnostic before repeating full preparation
+## Completed FUSION diagnostic; optional isolated repeat
+
+Job362209 at6f20e5af completed on gpu1703 in00:06:51. Its source-bound receipt
+passed FUSION280/316 for two full/tail updates with CPU snapshot restoration.
+The probe took212.5s and measured141.76 GiB process RSS/HWM despite125G requested.
+GPU0 allocated/reserved7.13/9.67 GiB; GPUs1-3 allocated/reserved7.08/9.58 GiB.
+This synthetic endpoint stress is not a real-role admission profile; the85%
+per-card rule still applies to actual required measurements. Successful exit
+does not show that Slurm enforced the smaller host request. The full technical
+qualification below is the next step, now with192 GiB host RAM and an isolated
+synthetic child that exits before real preparation. An additional FUSION-only
+repeat is optional; the block below is retained for diagnosis and also requests192 GiB.
 
 Job362009 atbbc7fa61 passed B00/280, OFFLINE/316 and CONCAT/596, then received
 signal9 after FUSION/280+316 started. No FUSION pass or final success receipt
 exists. Its125G request and02:00:00 ceiling are confirmed; kill cause is unknown.
-The next command isolates FUSION and records process/node/cgroup/GPU allocator
+The optional command isolates FUSION and records process/node/cgroup/GPU allocator
 observations and construction/full-update/restore/tail phases durably as it runs. It keeps
-the same model/profilev3, batch/support, precision, four cards and125G request.
+the same model/profilev3, batch/support, precision and four cards with a192 GiB request.
 Do not infer a host OOM solely from the prior signal9. Missing counters remain
 unknown. A targeted pass cannot substitute for the full required qualification.
 
@@ -56,14 +69,14 @@ buffers and stores saved activations on CPU without changing view strides,
 precision, BN populations, global/local batches or full constituent support.
 Neither its memory capacity nor exact CUDA parity is assumed to pass.
 
-Run this FUSION-only mechanics job from the authenticated operator terminal.
+If repeating this FUSION-only mechanics job, use the authenticated operator terminal.
 It retains actual transport, exact native three-update storage parity and the
 small full/tail checkpoint guard, then tests only FUSION's280/316 support bounds
 on four allocated1080Ti cards. It reads no jet data, does not perform full physical
 preparation, cannot admit science, and does not release the campaign. The two-hour
 limit is a ceiling, not a measured runtime. Preserve the old execution roots.
 Use the final pushed40-character repair commit supplied by the implementation
-handoff. A failed short check must be diagnosed before a full preparation retry.
+handoff. Preserve all old diagnostic roots.
 
 ```bash
 bash <<'BASH'
@@ -94,7 +107,7 @@ CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS
   "$PYTHON" -I -u -B "$PROJECT_DIR/scripts/luka_target_diversity_600k_hydra.py" runtime-preflight --root "$RUN_DIR"
 sbatch --parsable --partition=gpus --account=default --qos=normal \
   --nodes=1 --ntasks=1 --gres=gpu:geforce_gtx_1080_ti:4 \
-  --cpus-per-task=8 --mem=128000M --time=02:00:00 --export=NONE --chdir="$PROJECT_DIR" \
+  --cpus-per-task=8 --mem=196608M --time=02:00:00 --export=NONE --chdir="$PROJECT_DIR" \
   --job-name=td6-fusionmem --comment="td600k-fusionmem-${COMMIT:0:8}" \
   --output="$RUN_DIR/mechanics-%j.out" \
   "$PROJECT_DIR/sbatch/luka_target_diversity_600k_hydra_qualify.sh" \
@@ -132,12 +145,16 @@ PY
 
 ## Exact source and full technical qualification
 
-The targeted diagnostic above must be resolved first. The full command below
-explicitly requires all four conservative shape probes before particles and still
+The FUSION-only diagnostic passed; its host-memory peak motivates the larger
+request. The full command below explicitly requires all four conservative shape
+probes in a separate Python child before particles. The child must exit
+successfully, releasing its process-owned allocator caches before the parent
+initializes CUDA or loads inputs. Both processes use the same single allocation.
+The parent still
 prepares/authenticates all scientific input metadata and runs real original-role
 miniatures. Full preparation now logs physical rows every16384 and tree rows
 every8192, including final counts. It is still expensive CPU/I/O work; no speedup
-is claimed. After a short pass, this block uses a separate fresh run root.
+is claimed. This block uses a separate fresh run root.
 
 Job360805 at3ac52c79 failed on gpu1702 after00:01:31 in its first synthetic
 forward, before real jet preparation. The repaired transport profile restores
@@ -171,7 +188,9 @@ intentional: the document cannot contain the identity of its own Git commit.
 The live handoff supplies a complete pinned copy/paste block. This fetches into
 the existing shared Git checkout and creates a separate detached checkout.
 It authenticates pushed source and runs a CPU-only native/optimizer preflight
-before submitting exactly one technical job. If preflight fails, no GPU job is
+before submitting exactly one technical job. A read-only node inventory also
+requires known capacity for four1080Ti cards and196608 MiB on one node.
+If preflight or capacity checking fails, no GPU job is
 submitted. It reads no jet data and makes no optimizer update. The allocated
 job repeats the same check before full population preparation.
 It then runs a small synthetic four-GPU full/tail update check before reading
@@ -181,6 +200,7 @@ receipt cannot satisfy real-data or resource qualification.
 ```bash
 bash <<'BASH'
 set -euo pipefail
+klist -s || kinit rlyang </dev/tty
 BASE=/cs/home/rlyang/hlt_u100_pairs
 REPO="$BASE/code_65952ed3"
 COMMIT=REPLACE_WITH_EXACT_PASCAL_COMMIT
@@ -205,8 +225,10 @@ LIBRARY_DIR="$("$PYTHON" -I -B -c 'import sys; print(sys.base_prefix + "/lib")')
 export LD_LIBRARY_PATH="$LIBRARY_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 \
   "$PYTHON" -I -u -B "$PROJECT_DIR/scripts/luka_target_diversity_600k_hydra.py" runtime-preflight --root "$RUN_DIR"
+CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 \
+  "$PYTHON" -I -u -B "$PROJECT_DIR/scripts/luka_target_diversity_600k_hydra.py" site-inventory --memory-mib 196608
 sbatch --parsable --partition=gpus --account=default --qos=normal \
-  --nodes=1 --ntasks=1 --gres=gpu:geforce_gtx_1080_ti:4 --cpus-per-task=8 --mem=128000M \
+  --nodes=1 --ntasks=1 --gres=gpu:geforce_gtx_1080_ti:4 --cpus-per-task=8 --mem=196608M \
   --time=2-00:00:00 --export=NONE --chdir="$PROJECT_DIR" \
   --job-name=td6-qualification --comment="td600k-technical-${COMMIT:0:8}" \
   --output="$RUN_DIR/qualification-%j.out" \
@@ -227,7 +249,10 @@ objective paths, the installed-Weaver/EMA/BN/contrastive checks, exact interrupt
 resume, exact cold bank regeneration, and CPU helper measurements. It seals
 verification before releasing process RAM. No scientific fit is initialized
 from these disposable weights or targets. The request is four GTX1080Ti GPUs,
-8 CPUs,128000 MiB RAM and48 hours; actual costs still require measurement.
+8 CPUs,196608 MiB (192 GiB) RAM and48 hours; actual costs still require measurement.
+Scientific RESOURCES/v3 requests derive from each measured profile at85% RAM,
+with a125 GiB floor and upward16 GiB rounding above it, rather than forcing
+all122 jobs to use192 GiB. Node eligibility and actual worker requests are checked.
 
 The CPU check hides the login GPU only for that command; the batch job receives
 its four allocated GTX1080Ti GPUs normally. The existing venv and Run-2 dataset are reused.

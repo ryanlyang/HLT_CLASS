@@ -1,5 +1,14 @@
 # Legacy Donor-Source Map
 
+## 2026-12-14: TD600K host-RAM request and guard-process boundary
+
+Measured host-RAM sizing, typed-node placement and synthetic-child supervision
+are original TD600K code using standard-library subprocesses and existing
+artifact/Slurm interfaces. No donor file or commit is newly migrated. All277
+runtime donor pins and the separately documented storage adaptation remain
+unchanged. RESOURCES/v3 versions allocation semantics; execution profilev3,
+scientific registry, targets, losses, batch sizes and model bytes are unchanged.
+
 ## 2026-12-14: TD600K FUSION observation and selection helpers
 
 New `luka_target_diversity_600k_hydra/memory_observer.py` is original diagnostic

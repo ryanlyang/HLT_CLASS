@@ -122,7 +122,7 @@ def test_mechanics_command_cannot_prepare_particles_and_has_thin_shell_dispatch(
     from pathlib import Path
     from hlt_classification.luka_target_diversity_600k_hydra import workers
     calls=[]
-    monkeypatch.setattr(workers.qualification,'allocation',lambda:calls.append('allocation'))
+    monkeypatch.setattr(workers.qualification,'allocation',lambda:calls.append('allocation') or {'allocated_memory_mib':196608})
     monkeypatch.setattr(workers,'runtime_preflight',lambda *args:calls.append('runtime'))
     monkeypatch.setattr(workers.a,'read',lambda root,name:{'content_hash':'a'*64})
     monkeypatch.setattr(workers.qualification,'mechanics',lambda *args,**kwargs:calls.append(kwargs) or {'passed':True})

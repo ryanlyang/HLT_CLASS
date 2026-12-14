@@ -33,6 +33,7 @@ def allocation():
     fields = dict(token.split("=",1) for token in result.stdout.split() if "=" in token)
     if fields.get("JobId") != job or fields.get("Partition") != "gpus":
         raise PermissionError("Scheduler allocation identity differs")
+    allocated_memory=resources.allocated_host_memory_mib(fields)
     properties=[torch.cuda.get_device_properties(index) for index in range(4)]
     if any(not re.search(r"GTX\s*1080\s*Ti",value.name,re.I) or (value.major,value.minor)!=(6,1) for value in properties):
         raise PermissionError("All four visible devices must be GTX1080Ti Pascal GPUs")
@@ -52,10 +53,10 @@ def allocation():
     return dict(slurm_job_id=int(job),hostname=platform.node(),scontrol=result.stdout.strip(),
         gpu_identity=dict(name=props.name,memory_bytes=props.total_memory,capability=[props.major,props.minor],driver=drivers[0],gpu_count=4),
         execution_profile=parallel.profile(),
-        cpus=cpus)
+        cpus=cpus,allocated_memory_mib=allocated_memory)
 
 
-def mechanics(root,*,source_hash,environment_hash,device="cuda:0",stress=False,stress_task="all"):
+def mechanics(root,*,source_hash,environment_hash,device="cuda:0",stress=False,stress_task="all",allocation=None):
     """Cheap synthetic transport guard before expensive real-particle preparation.
 
     This cannot satisfy real-role, resource, teacher or scientific acceptance.
@@ -88,6 +89,7 @@ def mechanics(root,*,source_hash,environment_hash,device="cuda:0",stress=False,s
             check="four_gpu_synthetic_mechanics",execution_profile=parallel.profile(),
             transport_proof=wire,saved_activation_parity=parity,conservative_support_stress=maximum,
             stress_task=stress_task,all_support_probes=bool(stress and stress_task=="all"),
+            allocation=allocation,
             full_layout=full,tail_layout=tail,measurement=measurement,mechanical_updates=2,
             scientific_updates=0,particle_reads=False,synthetic_inputs=True,real_original_roles=False,
             weights_retained=False,rng_restored=True,acceptance_eligible=False)

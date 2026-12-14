@@ -1,6 +1,6 @@
 # Hydra 600k target-diversity campaign: full implementation plan
 
-Status: scientific design v1.6, 2026-12-14 (observability revision; registry unchanged). Four-Pascal execution is being implemented;
+Status: scientific design v1.7, 2026-12-14 (host-RAM allocation revision; registry unchanged). Four-Pascal execution is being implemented;
 scientific execution and real Hydra qualification remain outstanding.
 Runtime-contract correction on2026-12-12: ENVIRONMENT/v2 and a data-free import
 preflight replace import-dependent package discovery. The scientific registry,
@@ -1349,7 +1349,7 @@ ENVIRONMENT/v1/v2 cannot satisfy the repaired execution. The inventory correctio
 qualification354759's reproduced metadata-discovery failure without altering
 scientific meaning. These schema specifications do not imply measured readiness.
 
-The four-Pascal revision adds RECIPE/v2, RESOURCES/v2 and SPEC/v2, with
+The four-Pascal revision adds RECIPE/v2 and SPEC/v2, with RESOURCES now v3 and
 `TD600K_FOUR_PASCAL_EXECUTION/v3` embedded in recipe and measured resources.
 ENVIRONMENT is v3; other envelopes remain v1. This prevents silent reuse
 of single-GPU recipe/resource/spec evidence under the new normalization/RNG/
@@ -1386,10 +1386,24 @@ These are handoff locations, not a fresh availability/authentication audit.
 Preferred scientific profile:
 Hydra partition gpus, account default, QoS normal;
 four typed geforce_gtx_1080_ti GPUs on one node; global batch128; FP32;
-initial resource envelope eight CPUs,128000 MiB host RAM,48h fit ceiling.
-These are proposed limits, not measured requests or a runtime claim.
+eight CPUs and a48h fit ceiling. The original128000 MiB host-RAM envelope is
+superseded: full technical qualification requests196608 MiB (192 GiB).
+Operator FUSION-only probe362209 completed but measured141.76 GiB process RAM
+against a125 GiB request; its success does not establish memory enforcement or
+explain earlier signal9. More host RAM is explicitly authorized by the user.
+The new request provides headroom; it is not proof that every real role fits.
 Bind actual scheduler spelling, CPU allocation, memory, GPU name/count,
 environment and projected walltime in RESOURCES after qualification.
+
+RESOURCES/v3 embeds TD600K_HOST_RAM_REQUEST/v1: derive each scientific profile's
+request from its measured role peak plus authenticated full-input/bank/state
+bounds, divided by0.85 and rounded upward. Keep a128000 MiB floor; larger
+requests round upward to16 GiB. Do not force all122 fits to request192 GiB.
+Record per-profile eligible nodes and simultaneous-fit bounds from known node
+RAM and typed four-card inventory. Unknown RAM cannot prove placement.
+Workers authenticate positive Slurm RAM against ReqTRES; scientific workers
+require the exact accepted request. Old RESOURCES/v2 is not silently upgraded.
+The85% host/GPU admission rules and the75% working-payload cap are unchanged.
 
 All122 training fits use the four-Pascal layout; all98 HLT fits share the same
 qualified precision/normalization policy. Single-GPU acceptance is insufficient.
@@ -1433,6 +1447,15 @@ and has acceptance_eligible=false and real_original_roles=false. It is a cheap
 ABI/driver/transport check only; it cannot satisfy any real-role, full-support,
 resource or scientific qualification requirement below. A failure stops before
 population/particle preparation and retains its technical error receipt.
+
+Full technical qualification runs the complete synthetic guard in a separate
+Python child within the same Slurm allocation, before parent CUDA initialization.
+The parent waits for successful child exit and verifies complete same-source,
+same-runtime, same-allocation all-probe evidence. Child exit releases its
+process-owned host/pinned/CUDA allocator caches before real inputs are prepared.
+TD600K_MECHANICS_PROCESS_BOUNDARY/v1 binds that boundary in a technical receipt;
+it is not acceptance. Qualification requires at least192 GiB, preserving the
+same model/profilev3, four cards, FP32, batches, targets and constituent support.
 
 Before full science release:
 1. Authenticate population, conventions, source, environment and allowed views.

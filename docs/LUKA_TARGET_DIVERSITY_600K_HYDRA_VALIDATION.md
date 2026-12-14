@@ -1,10 +1,45 @@
 # TD600K implementation evidence
 
-Status on 2026-12-14: bounded synthetic HLT/OFFLINE/CONCAT passes; FUSION kill unresolved;
+Status on 2026-12-14: bounded synthetic passes include FUSION; host peak141.76 GiB;
+qualification request increased to192 GiB with isolated synthetic child;
 genuine four-device Hydra qualification and admission outstanding. Not queue-ready.
 Authority: [active plan](plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
 Contract: [TD600K contracts](contracts/LUKA_TARGET_DIVERSITY_600K_HYDRA.md)
-(ENVIRONMENT/v3; RECIPE/RESOURCES/SPEC v2; other envelopes remain v1).
+(ENVIRONMENT/v3; RESOURCES/v3; RECIPE/SPEC v2; other envelopes remain v1).
+
+## Measured FUSION host peak and RAM allocation repair
+
+Operator362209 at6f20e5af5ce413f0664e0589688a71c146a4cfd8 COMPLETED/0:0
+in00:06:51 on gpu1703 with125G requested. The FUSION280/316 synthetic probe
+passed two updates and CPU snapshot restoration in212.5s. Process peak RSS/HWM
+was141.76 GiB. GPU0 allocated/reserved7.13/9.67 GiB; GPUs1-3 allocated/reserved
+7.08/9.58 GiB. This is bounded synthetic success, not real-role admission or
+proof that the smaller scheduler budget was enforced. The prior signal9 cause
+remains unknown; host pressure is consistent with the measurements, not proven.
+Synthetic reservations do not replace actual required role/shape measurements.
+
+The authorized repair raises technical requests to196608 MiB (192 GiB), runs
+the synthetic guard in a child that must exit before parent CUDA/data work, and
+derives scientific profile RAM from measured/full-input/state bounds at85%.
+The125 GiB floor,16 GiB upward rounding, known per-node eligibility, exact
+Slurm/worker budgets and separate-process receipt are checked fail-closed.
+No models, targets, losses, precision, support or batch sizes changed.
+RESOURCES/v3 rejects old v2; ENVIRONMENT/v3, RECIPE/v2, SPEC/v2 and profilev3
+retain their meanings. All277 runtime donor pins remain unchanged.
+
+Baseline before this repair:4 passed,100 deselected in11.97s. The TD600K suite
+passed383 tests, with the long122-row matrix deselected, in724.99s. After the
+final known-memory inventory guard,124 focused RAM/execution/parallel tests
+passed in288.96s. They cover a real CPU child whose16 MiB working payload does
+not survive in the parent, failed/partial/foreign children, allocation drift,
+insufficient requests before inputs, exact Slurm budgets, upward RAM sizing,
+node eligibility, per-card admission and unchanged four-GPU submission.
+These CPU tests do not prove GPU allocator behavior on Hydra.
+Static audit:349 consumed files,277 unchanged donor pins,4 worker scripts,
+5 runbook Bash blocks,17 local document links and the unchanged122-fit dry run.
+Actual192 GiB Hydra qualification remains pending; no new job or scientific
+result is claimed. Full preparation remains expensive and is not benchmarked
+again locally. The122-row20-epoch matrix is historical evidence only.
 
 ## Job362009 and durable FUSION memory observations
 

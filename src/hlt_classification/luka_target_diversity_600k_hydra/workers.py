@@ -1,6 +1,8 @@
 """Shared production workers; CLI and Slurm scripts contain no scientific semantics."""
 import gc
 import os
+import subprocess
+import sys
 from pathlib import Path
 import torch
 
@@ -193,15 +195,48 @@ def qualify_all(root):
 def qualify_mechanics(root,*,project,task="all"):
     """Allocated synthetic transport/restart/storage/shape checks; no jet reads."""
     qualification.synthetic.selected(task) # Validate the diagnostic selection before CUDA.
-    qualification.allocation() # Reject wrong/partial GPU allocations before particle preparation.
+    site=qualification.allocation() # Reject wrong/partial GPU allocations before particle preparation.
+    resources.require_qualification_memory(site)
     runtime_preflight(root,project)
     src=a.read(root,"control/source.json"); env=a.read(root,"control/environment.json")
-    return qualification.mechanics(root,source_hash=src["content_hash"],environment_hash=env["content_hash"],stress=True,stress_task=task)
+    return qualification.mechanics(root,source_hash=src["content_hash"],environment_hash=env["content_hash"],stress=True,stress_task=task,allocation=site)
+
+
+def _mechanics_process(root,*,project,runner=None):
+    """Release the synthetic guard's CPU/CUDA allocator caches before particles."""
+    if torch.cuda.is_initialized():raise RuntimeError("Parent CUDA must remain uninitialized before the mechanics child")
+    command=[sys.executable,"-I","-u","-B",str(Path(project)/"scripts/luka_target_diversity_600k_hydra.py"),
+        "qualify-mechanics","--root",str(root),"--task","all"]
+    (subprocess.run if runner is None else runner)(command,check=True)
+    src=c.validate(a.read(root,"control/source.json"),"SOURCE")
+    env=c.validate(a.read(root,"control/environment.json"),"ENVIRONMENT",dict(source=src["content_hash"]))
+    parents=dict(source=src["content_hash"],environment=env["content_hash"])
+    guard=c.validate(a.read(root,"technical/qualification/mechanics.json"),"TECHNICAL_RECEIPT",parents,technical=True)
+    site=guard.get("allocation") or {}
+    expected=os.environ.get("SLURM_JOB_ID","")
+    probes=guard.get("conservative_support_stress",[])
+    if (not expected.isdigit() or site.get("slurm_job_id")!=int(expected)
+            or guard.get("passed") is not True or guard.get("stress_task")!="all" or guard.get("all_support_probes") is not True
+            or guard.get("execution_profile")!=c.execution_profile()
+            or [item.get("task") for item in probes]!=list(c.MECHANICS_TASKS[1:])
+            or any(item.get("updates")!=2 or item.get("cpu_snapshot_restored") is not True for item in probes)):
+        raise ValueError("Mechanics child lacks complete same-allocation/source/profile evidence")
+    resources.require_qualification_memory(site)
+    value=c.artifact("TECHNICAL_RECEIPT",technical=True,parents=dict(parents,mechanics=guard["content_hash"]),
+        passed=True,boundary="TD600K_MECHANICS_PROCESS_BOUNDARY/v1",slurm_job_id=int(expected),
+        allocation=site,child_returncode=0,separate_process=True,
+        process_owned_allocator_state_released_by_child_exit=True,particle_reads=False,acceptance_eligible=False)
+    return a.publish(root,"technical/qualification/mechanics_process.json",value)
 
 
 def qualification_campaign(root,*,project,dataset,original_population,working_root,ram_bytes):
-    """One allocated process: full metadata preparation, disposable chains, sealed proof."""
-    qualify_mechanics(root,project=project,task="all")
+    """One allocation: isolated synthetic guard, full preparation, real chains and proof."""
+    boundary=_mechanics_process(root,project=project)
+    site=qualification.allocation()
+    resources.require_qualification_memory(site)
+    if any(site.get(key)!=boundary["allocation"].get(key) for key in (
+            "slurm_job_id","hostname","cpus","allocated_memory_mib","gpu_identity","execution_profile")):
+        raise PermissionError("Allocation changed across the mechanics process boundary")
     src=a.read(root,"control/source.json"); env=a.read(root,"control/environment.json")
     setup(root,project=project,dataset=dataset,original_population=original_population,
         working_root=working_root,preparation_available_bytes=ram_bytes)
@@ -246,7 +281,7 @@ def _fit(root,task,attempt):
         parents=dict(spec=spec["content_hash"],accepted=accepted["content_hash"]),passed=True,
         transport_proof=wire,particle_reads=False,acceptance_eligible=False))
     profile = values["resources"]["profiles"][values["resources"]["task_profiles"][task]]
-    if (site["cpus"] != profile["cpus"] or site["gpu_identity"]["memory_bytes"] < profile["gpu_memory_bytes"]
+    if (site["cpus"] != profile["cpus"] or site["allocated_memory_mib"]!=profile["memory_mib"] or site["gpu_identity"]["memory_bytes"] < profile["gpu_memory_bytes"]
             or profile["gpu_type"] not in site["scontrol"] or site["gpu_identity"]!=profile["gpu_identity"]):
         raise PermissionError("Actual allocation differs from qualified profile")
     import torch

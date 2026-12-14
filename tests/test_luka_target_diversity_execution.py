@@ -115,7 +115,10 @@ def test_complete_metadata_admission_binds_every_control_and_rejects_drift(tmp_p
         execution_profile=c.execution_profile(),per_gpu_peak_bytes=[10]*4)
     helper=dict(partition="gpus",account="default",qos="normal",cpus=1,memory_mib=4096,time_seconds=1200,
         qualified=True,measurement_receipts=[rec["content_hash"]],peak_host_bytes=10,conservative_seconds=10)
-    res=c.artifact("RESOURCES",profiles=dict(gpu=profile),task_profiles={t:"gpu" for t in r.fits()},helper_profiles=dict(release=helper,report=helper))
+    site=dict(nodes=[dict(node='fixture_node',typed_gpus=8,memory_mib='524288')])
+    profile['host_memory_placement']=resources.placement_for_memory(site,profile['memory_mib'])
+    res=c.artifact("RESOURCES",profiles=dict(gpu=profile),task_profiles={t:"gpu" for t in r.fits()},helper_profiles=dict(release=helper,report=helper),
+        site_inventory=site,host_ram_policy=resources.HOST_RAM_POLICY)
     storage=c.artifact("STORAGE",root=str(tmp_path.resolve()),working_root=ws["working_root"],target_policy="reconstructable",
         shared_persistent=True,quota_verified=True,writable_probe_verified=True,quota_evidence="fixture_only",inventory=dict(outputs=1024),
         free_bytes=20*1024**3,quota_available_bytes=20*1024**3,estimated_peak_bytes=1024,headroom_bytes=1024**3)
