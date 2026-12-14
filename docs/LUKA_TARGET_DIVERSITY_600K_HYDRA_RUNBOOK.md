@@ -1,6 +1,6 @@
 # TD600K operator runbook
 
-Status on2026-12-12: four-GTX1080Ti revision locally validated; real Hydra model qualification
+Status on2026-12-13: four-GTX1080Ti restart/storage repair locally validated; real Hydra model qualification
 and source-bound admission are still required. No scientific release is
 authorized. Authority: [plan](plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
 
@@ -38,7 +38,69 @@ frozen hashes. No target approximation or dataset replacement is permitted.
 Cold preparation/export costs belong in admission. No old data cleanup is part
 of this procedure.
 
-## Exact source and technical qualification
+## Short synthetic check before repeating full preparation
+
+Job361115 at7c2e7ceb completed preparation in63523.2s but failed OFFLINE restart
+device placement and CONCAT GPU memory. It cannot pass qualification as submitted.
+The revised profile v3 copies nonpersistent counters into their existing device
+buffers and stores saved activations on CPU without changing view strides,
+precision, BN populations, global/local batches or full constituent support.
+Neither its memory capacity nor exact CUDA parity is assumed to pass.
+
+Run this mechanics-only job first from the authenticated operator terminal.
+It checks actual transport, exact native three-update storage parity, full/tail
+CPU-checkpoint continuation and conservative large synthetic input shapes on
+four allocated1080Ti cards. It reads no jet data, does not perform full physical
+preparation, cannot admit science, and does not release the campaign. The two-hour
+limit is a ceiling, not a measured runtime. Preserve the old execution roots.
+Use the final pushed40-character repair commit supplied by the implementation
+handoff. A failed short check must be diagnosed before a full preparation retry.
+
+```bash
+bash <<'BASH'
+set -euo pipefail
+BASE=/cs/home/rlyang/hlt_u100_pairs
+REPO="$BASE/code_65952ed3"
+COMMIT=REPLACE_WITH_EXACT_PASCAL_COMMIT
+[[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+PROJECT_DIR="$BASE/code_td600k_${COMMIT:0:8}"
+RUN_DIR="$BASE/runs/td600k_${COMMIT:0:8}_mechanics_r1"
+PYTHON="$BASE/environment_pair_hydra_v1/venv/bin/python"
+if [[ -e "$RUN_DIR" || -L "$RUN_DIR" ]]; then
+    printf 'Run directory already exists; preserve it: %s\n' "$RUN_DIR" >&2
+    exit 1
+fi
+git -C "$REPO" fetch origin refs/heads/codex/td600k-campaign-qualification
+[[ "$(git -C "$REPO" rev-parse FETCH_HEAD)" = "$COMMIT" ]]
+if [[ ! -e "$PROJECT_DIR" && ! -L "$PROJECT_DIR" ]]; then
+    git -C "$REPO" -c core.autocrlf=false worktree add --detach "$PROJECT_DIR" "$COMMIT"
+fi
+[[ "$(git -C "$PROJECT_DIR" rev-parse HEAD)" = "$COMMIT" ]]
+[[ -z "$(git -C "$PROJECT_DIR" -c core.autocrlf=false status --porcelain=v1 --untracked-files=all)" ]]
+export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 NCCL_P2P_DISABLE=1
+LIBRARY_DIR="$("$PYTHON" -I -B -c 'import sys; print(sys.base_prefix + "/lib")')"
+export LD_LIBRARY_PATH="$LIBRARY_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 \
+  "$PYTHON" -I -u -B "$PROJECT_DIR/scripts/luka_target_diversity_600k_hydra.py" runtime-preflight --root "$RUN_DIR"
+sbatch --parsable --partition=gpus --account=default --qos=normal \
+  --nodes=1 --ntasks=1 --gres=gpu:geforce_gtx_1080_ti:4 \
+  --cpus-per-task=8 --mem=128000M --time=02:00:00 --export=NONE --chdir="$PROJECT_DIR" \
+  --job-name=td6-mechanics --comment="td600k-mechanics-${COMMIT:0:8}" \
+  --output="$RUN_DIR/mechanics-%j.out" \
+  "$PROJECT_DIR/sbatch/luka_target_diversity_600k_hydra_qualify.sh" \
+  "$RUN_DIR" "$PROJECT_DIR" "$PYTHON" mechanics "$LIBRARY_DIR" \
+  | tee "$RUN_DIR/mechanics-submission.txt"
+printf 'Run directory: %s\n' "$RUN_DIR"
+BASH
+```
+
+## Exact source and full technical qualification
+
+The short mechanics check above must pass first. The full command below still
+prepares/authenticates all scientific input metadata and runs real original-role
+miniatures. Full preparation now logs physical rows every16384 and tree rows
+every8192, including final counts. It is still expensive CPU/I/O work; no speedup
+is claimed. After a short pass, this block uses a separate fresh run root.
 
 Job360805 at3ac52c79 failed on gpu1702 after00:01:31 in its first synthetic
 forward, before real jet preparation. The repaired transport profile restores

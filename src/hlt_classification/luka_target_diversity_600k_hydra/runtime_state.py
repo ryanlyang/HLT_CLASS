@@ -29,7 +29,16 @@ def restore_trimmers(module, values):
     modules = dict(module.named_modules())
     for name,value in values.items():
         modules[name].enabled = value["enabled"]
-        modules[name]._counter = deepcopy(value["counter"])
+        current_counter=modules[name]._counter
+        incoming=value["counter"]
+        if isinstance(current_counter,torch.Tensor):
+            if not isinstance(incoming,torch.Tensor) or incoming.shape!=current_counter.shape or incoming.dtype!=current_counter.dtype:
+                raise ValueError("Trimmer counter shape/dtype differs on restore")
+            # Weaver registers this nonpersistent buffer. Checkpoints are on
+            # CPU; replacing the buffer would leave a CPU tensor in a CUDA net.
+            with torch.no_grad(): current_counter.copy_(incoming.to(current_counter.device))
+        else:
+            modules[name]._counter = deepcopy(incoming)
 
 
 @contextmanager

@@ -9,7 +9,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from . import contracts as c,registry as r,teacher_models,transport
+from . import contracts as c,registry as r,teacher_models,transport,activation_storage
 
 
 def profile():
@@ -99,6 +99,10 @@ class _Forward(nn.Module):
         super().__init__(); self.net,self.task=net,task
 
     def forward(self,**batch):
+        with activation_storage.storing(enabled=activation_storage.applies(self.task) and self.net.training and torch.is_grad_enabled()):
+            return self._forward(batch)
+
+    def _forward(self,batch):
         if r.cell(self.task)["role"]=="student":
             logits=self.net(**batch)
             capture=bool(getattr(self.net,"capture",False))
@@ -136,6 +140,9 @@ def gather(outputs,device):
 
 def _run(net,task,inputs,indices,devices):
     from torch.nn.parallel import replicate,parallel_apply
+    expected=torch.device(devices[0])
+    wrong=[f"{name}={value.device}" for name,value in (*net.named_parameters(),*net.named_buffers()) if value.device!=expected]
+    if wrong: raise ValueError("Master parameters/buffers must stay on "+str(expected)+": "+", ".join(wrong[:12]))
     if hasattr(net,"predictions"): net.predictions={}; net.query=None
     chunks=split(indices)
     active=devices[:len(chunks)]

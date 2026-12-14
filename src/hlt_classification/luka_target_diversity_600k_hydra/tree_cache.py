@@ -49,6 +49,8 @@ def build(folder, physical, *, parents, normalization=None, technical=False,work
         pending.append(tree); relation_pairs.append(relation)
         relations_count += len(tree.features)**2; nodes += len(tree.features)
         if physical.role == "train": moments.update(tree.features)
+        if (index+1)%8192==0 or index+1==len(physical):
+            print(f"TD600K input preparation trees/{physical.role}: rows={index+1}/{len(physical)}",flush=True)
     flush()
     if normalization is None:
         if moments.count:

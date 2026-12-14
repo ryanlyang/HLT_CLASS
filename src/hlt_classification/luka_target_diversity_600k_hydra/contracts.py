@@ -100,7 +100,8 @@ def ramp(t):
 
 
 def execution_profile():
-    return dict(contract="TD600K_FOUR_PASCAL_EXECUTION/v2",gpu_type="geforce_gtx_1080_ti",gpu_count=4,
+    from .activation_storage import POLICY
+    return dict(contract="TD600K_FOUR_PASCAL_EXECUTION/v3",gpu_type="geforce_gtx_1080_ti",gpu_count=4,
         host_processes=1,master="cuda:0",parallelism="four_replica_autograd_broadcast_reduce",
         global_batch=128,local_batch=32,global_tail=64,local_tail=16,
         loss_reduction="gather_rows_then_original_global_objective",
@@ -110,7 +111,8 @@ def execution_profile():
         normalization="replica_local_BN_master_replica_running_buffers",
         padding="task_collation_per_replica_full_constituent_support",
         ema_bn_rows=BN_ROWS,ema_bn_batch=32,validation_export_global_batch=128,
-        rng="independent_CUDA_stream_per_replica_restored_in_full",precision="FP32_TF32_off")
+        rng="independent_CUDA_stream_per_replica_restored_in_full",precision="FP32_TF32_off",
+        saved_activations=POLICY,nonpersistent_buffer_restore="copy_into_existing_device_buffer")
 
 
 def recipe():

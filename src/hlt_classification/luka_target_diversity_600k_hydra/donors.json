@@ -1,5 +1,5 @@
 {
-  "content_hash": "24b0d168cb896a70ed309dbb42efbe7843cc9d6e6c7bbf00f7eef8c5dcaec674",
+  "content_hash": "e2a68fe658232dbb2839f6a948e5ca6e6af9cc73f4114cb2fb322d0feb58960a",
   "contract": "LUKA_TARGET_DIVERSITY_600K_HYDRA_UPSTREAM_PROVENANCE/v1",
   "evaluation_scope": "development_validation",
   "event_independence_verified": false,
@@ -1398,6 +1398,17 @@
       "working_bytes_match_inspection_commit": true
     }
   },
+  "internal_semantic_adaptations": [
+    {
+      "changes": "unpinned_host_storage; synchronous_restore; CONCAT_replica_training_forwards; new_parity_required",
+      "destination": "luka_target_diversity_600k_hydra/activation_storage.py",
+      "existing_runtime_pin_unchanged": true,
+      "inspection_commit": "e1ec5184f9d4ee7b315590a04cde03096017c0f5",
+      "path": "src/hlt_classification/jetclass2_delphes/dzfix_fusion_model.py",
+      "scope": "physical_span_shape_stride_saved_tensor_storage_algorithm",
+      "sha256": "b233494e008b309279af7b3550d25ebe3ef73657d886dd5cb48f9d88c8716dfa"
+    }
+  ],
   "internal_source_audit_complete": true,
   "mathematical_models": "Own implementations from the active plan equations; no pretrained external checkpoints",
   "note": "Exact internal donor pins; final execution separately requires committed/pushed SOURCE, installed-runtime/license ENVIRONMENT, and real Hydra ACCEPTANCE.",

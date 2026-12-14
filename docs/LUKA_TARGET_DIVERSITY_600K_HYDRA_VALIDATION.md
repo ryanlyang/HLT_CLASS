@@ -1,10 +1,50 @@
 # TD600K implementation evidence
 
-Status on 2026-12-12: GPU transport repair locally validated after failure 360805;
+Status on 2026-12-13: restart/storage repair locally validated after job361115;
 genuine four-device Hydra qualification and admission outstanding. Not queue-ready.
 Authority: [active plan](plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
 Contract: [TD600K contracts](contracts/LUKA_TARGET_DIVERSITY_600K_HYDRA.md)
 (ENVIRONMENT/v3; RECIPE/RESOURCES/SPEC v2; other envelopes remain v1).
+
+## Job361115: preparation completed; restart and memory failures
+
+Latest operator accounting:361115 RUNNING/19:54:15 under7c2e7ceb. Synthetic
+mechanics passed; full registered input preparation took63523.2s. OFFLINE_s10
+and_s11 reached two miniature epochs, then failed after interrupted epoch1 on
+resume. Source inspection identifies restore_trimmers replacing Weaver's
+registered nonpersistent CUDA _counter with its CPU snapshot. No accuracy
+criterion caused this failure. The copy-in-place repair preserves registration,
+dtype/shape and destination device and guards all model buffers before broadcast.
+
+CONCAT failed CUDA allocation:10.17GiB allocated,1.36GiB requested,409.25MiB free
+on a10.90GiB card. This is GPU capacity, not HOME storage. Whether previous failed
+paths retained memory is unresolved; failures now retain tracebacks and caches
+are released between rows. Profile v3 adds exact synchronous CPU saved-tensor
+storage within CONCAT replica threads, preserving physical spans and strides and the
+same operations, BN populations, precision and full batches/constituents.
+Other models retain their existing storage; this is a fixed task policy.
+New CUDA parity must establish exact logits/loss, feature/parameter gradients,
+BN/RNG/weights and AdamW for three native updates. The synthetic shape tests
+precede preparation and are also accessible through qualify-mechanics, with
+no jet reads or admission. They stress endpoint upper bounds280/316, conservative
+CONCAT596 and FUSION280/316; joint attainment of both endpoint maxima is not
+asserted. No memory success is claimed until the genuine GPU test runs.
+
+The older360741 at33de89df FAILED/10:01:33 after its one-visible-GPU predicate
+rejected all independent paths. The supplied log alone cannot distinguish
+unavailable CUDA from unexpected count. No new single-GPU qualification is
+planned; these old observations cannot qualify the four-GPU source.
+
+Baseline:4 passed in56.60s. Initial repair coverage:10 passed in13.70s. The broad
+suite passed **353 tests in690.16s**, with the long122-row cycle matrix deselected.
+After the final CONCAT-only scope correction, **24 storage/transport tests passed
+in71.37s**. These cover exact native three-step optimizer/gradient/BN/RNG parity,
+both SDPA and Pascal-style manual attention, view spans/strides, replica threads,
+training/eval scope and registered CPU/meta buffer ownership on restore.
+All local model evidence remains CPU-only. The final source audit covers348
+consumed files,277 unchanged runtime donor pins, one storage semantic adaptation,
+four workers, four Bash blocks,17 document links and the122-fit dry run.
+No user job was canceled or modified. No scientific fit has been submitted.
 
 ## Job360805 and repaired transport
 

@@ -29,7 +29,7 @@ artificial family serialization. Rational weights preserve additional budget
 `RECIPE` binds the exact population, six classes, 120 sampling cells, full support,
 B128 with tail64, 20 epochs, draw endpoint LR/ramp/EMA clocks, RAW teacher targets,
 RAW primary and EMA05 companion. Deployment remains native six-output HLT ParT.
-`RECIPE/v2` additionally binds `TD600K_FOUR_PASCAL_EXECUTION/v2`: four typed
+`RECIPE/v2` additionally binds `TD600K_FOUR_PASCAL_EXECUTION/v3`: four typed
 GTX1080Ti GPUs on one node, one process/shared host caches, master AdamW on
 cuda:0, four autograd-linked replicas, local32/full128 and local16/tail64.
 Task-specific index collation preserves ragged graphs and paired inputs.
@@ -39,7 +39,7 @@ no learning-rate or draw-clock scaling is introduced.
 Gradient addition uses a fixed FP32 device order0,1,2,3 after flattening; it
 does not inherit a different reduction order from another node's topology.
 
-Execution profile v2 pins NCCL_P2P_DISABLE=1 before the first Python/CUDA use.
+Execution profile v3 retains NCCL_P2P_DISABLE=1 before the first Python/CUDA use.
 NCCL broadcasts must pass exact known-byte checks on every allocated card.
 Direct inter-GPU Tensor.to copies are separately forbidden: output gathering
 and fixed-order gradient transfers stage through CPU, preserving autograd and
@@ -47,6 +47,25 @@ FP32 values. The flag does not govern these ordinary CUDA copies. No automatic
 transport fallback is permitted. Core qualification and every scientific
 allocation check synthetic broadcast/copy bytes and copy-backward gradients
 before particle preparation; those checks cannot replace real-data acceptance.
+
+Profile v3 adds TD600K_SAVED_ACTIVATIONS/v1: each CONCAT training replica enters its
+own saved-tensor hooks. CUDA physical storage spans move synchronously to
+unpinned CPU memory and back, preserving dtype, shape and strides with offset
+rebased to zero. This changes storage only: no recomputation, BN partition,
+batch/support, precision, objective or draw-clock change. Existing FUSION inner
+pair hooks remain authoritative; other teachers and HLT students retain their
+established storage policy. This fixed scope is not a reactive OOM fallback. Host/GPU memory and
+transfer costs are measured with the new policy. Core admission requires exact
+installed-CUDA three-update native storage parity, including features/parameter
+gradients, BN, RNG, weights and AdamW state. CPU/synthetic proof cannot replace it.
+
+Nonpersistent trimmer counters restore by copy into their existing destination
+buffer, preserving its device and registration. An early synthetic full/tail
+check includes actual CPU snapshot restoration. A separate qualify-mechanics
+command adds conservative synthetic support probes without jet reads. No result
+of that command admits science. Preprocessing emits bounded row-count progress;
+failed task traces are retained and Python/CUDA caches are cleared between rows.
+Old profile v2 receipts are not upgraded or reused under profile v3's new hash.
 
 Training BN uses local replica statistics and only master-replica running
 buffers. Padding is local while constituent support is complete. This revised

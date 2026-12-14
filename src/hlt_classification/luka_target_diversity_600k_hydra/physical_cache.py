@@ -52,6 +52,8 @@ def build(folder, rows, *, view, role, identities, labels, parents, technical=Fa
         # A single unusually long row remains complete even above the shard target.
         pending.append(p); tokens += len(p)
         maxima = max(maxima,len(p)); total_tokens += len(p); zero_pt += int(np.count_nonzero(p.pt == 0))
+        if (index+1)%16384==0 or index+1==len(y):
+            print(f"TD600K input preparation {view}/{role}: rows={index+1}/{len(y)}",flush=True)
     flush()
     if cursor != len(y): raise ValueError("Incomplete physical reader coverage")
     result = c.artifact("PHYSICAL_CACHE",parents=parents,technical=technical,view=view,role=role,

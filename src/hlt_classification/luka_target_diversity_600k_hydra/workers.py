@@ -2,6 +2,7 @@
 import gc
 import os
 from pathlib import Path
+import torch
 
 from . import artifacts as a,contracts as c,registry as r,source,environment,population,data
 from . import technical_population,execution,submission,qualification,loaders,training,publication,verification
@@ -168,6 +169,12 @@ def qualify_all(root):
                     failed[task]=dict(status="technical_failure",error_type=type(error).__name__,error=str(error))
                     print(f"TD600K qualification failed: {task}: {type(error).__name__}: {error}",flush=True)
             pending.remove(task)
+            # Exception tracebacks can own cycles containing entire models and
+            # optimizer states. Release them before testing an unrelated path.
+            gc.collect()
+            if torch.cuda.is_initialized():
+                for index in range(torch.cuda.device_count()):
+                    with torch.cuda.device(index): torch.cuda.empty_cache()
     if not failed:
         for helper in ("core","helpers"):
             path=root/"technical/qualification"/(helper+".json")
@@ -183,12 +190,18 @@ def qualify_all(root):
     return result
 
 
-def qualification_campaign(root,*,project,dataset,original_population,working_root,ram_bytes):
-    """One allocated process: full metadata preparation, disposable chains, sealed proof."""
+def qualify_mechanics(root,*,project):
+    """Allocated synthetic transport/restart/storage/shape checks; no jet reads."""
     qualification.allocation() # Reject wrong/partial GPU allocations before particle preparation.
     runtime_preflight(root,project)
     src=a.read(root,"control/source.json"); env=a.read(root,"control/environment.json")
-    qualification.mechanics(root,source_hash=src["content_hash"],environment_hash=env["content_hash"])
+    return qualification.mechanics(root,source_hash=src["content_hash"],environment_hash=env["content_hash"],stress=True)
+
+
+def qualification_campaign(root,*,project,dataset,original_population,working_root,ram_bytes):
+    """One allocated process: full metadata preparation, disposable chains, sealed proof."""
+    qualify_mechanics(root,project=project)
+    src=a.read(root,"control/source.json"); env=a.read(root,"control/environment.json")
     setup(root,project=project,dataset=dataset,original_population=original_population,
         working_root=working_root,preparation_available_bytes=ram_bytes)
     runtime=working_cache.runtime(root)

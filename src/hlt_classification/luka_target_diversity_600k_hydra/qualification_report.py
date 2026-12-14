@@ -42,6 +42,11 @@ def coverage(root,*,source_hash,environment_hash,seal=False):
             if (proof.get("passed") is not True or proof.get("environment")!={"NCCL_P2P_DISABLE":"1"}
                     or [value.get("device") for value in proof.get("devices",[])]!=[f"cuda:{index}" for index in range(4)]):
                 raise ValueError("Missing actual four-GPU exact-value transport proof")
+            storage=receipt.get("saved_activation_parity",{})
+            if (storage.get("passed") is not True or storage.get("device")!="cuda:0" or storage.get("updates")!=3
+                    or storage.get("logits_loss_feature_gradients_parameter_gradients_bn_rng_adamw_exact") is not True
+                    or storage.get("policy")!=c.execution_profile()["saved_activations"]):
+                raise ValueError("Missing installed-CUDA exact saved-activation parity")
         if name not in ("core","helpers") and (receipt.get("weights_optimizer_predictions_exact") is not True
                 or receipt.get("restart_trajectory_updates")!=6 or receipt.get("export_only_updates")!=0):
             raise ValueError("Missing exact interrupted-update/restart evidence: "+name)

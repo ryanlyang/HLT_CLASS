@@ -1,6 +1,6 @@
 # Hydra 600k target-diversity campaign: full implementation plan
 
-Status: scientific design v1.4, 2026-12-12. Four-Pascal execution is being implemented;
+Status: scientific design v1.5, 2026-12-13. Four-Pascal execution is being implemented;
 scientific execution and real Hydra qualification remain outstanding.
 Runtime-contract correction on2026-12-12: ENVIRONMENT/v2 and a data-free import
 preflight replace import-dependent package discovery. The scientific registry,
@@ -15,6 +15,16 @@ ENVIRONMENT/v3 now pin NCCL_P2P_DISABLE=1, exact known-byte GPU checks and
 host-staged inter-GPU output/gradient copies. Historical Hydra evidence found
 corruption with default peer transport; this is a concrete missing setting,
 not proof of job360805's root cause. Fresh four-device acceptance remains required.
+Execution repair on 2026-12-13: operator job361115 passed synthetic mechanics
+and prepared full inputs in63523.2s, then failed OFFLINE restart device placement
+and CONCAT GPU memory. Profile TD600K_FOUR_PASCAL_EXECUTION/v3 preserves the
+registered batches/BN/support and uses blocking, layout-preserving CPU storage
+for tensors saved by each CONCAT replica's training forward. Nonpersistent trimmer
+buffers restore in place on their original device. Native three-update exact
+storage parity and synthetic full/tail/restart/support probes precede costly
+particle preparation; a separate mechanics-only command runs those checks
+without jet reads or campaign release. These repairs still require real CUDA
+evidence; neither small-run AUC nor a synthetic pass is scientific acceptance.
 See the [current implementation evidence](../LUKA_TARGET_DIVERSITY_600K_HYDRA_VALIDATION.md)
 and [versioned contracts](../contracts/LUKA_TARGET_DIVERSITY_600K_HYDRA.md).
 Short name: TD600K. This document specifies the agreed scientific campaign:
@@ -949,6 +959,23 @@ Temporary forward-hook dictionaries and FUSION offload counters are isolated
 between replicas. CUDA dropout generators have independent per-device seeds;
 all four generator states are saved/restored for exact continuation. No
 parameter replica or optimizer is persisted beyond the registered master state.
+Execution profile v3 stores saved training activations synchronously on CPU
+inside each CONCAT replica thread. Other models retain their existing storage
+policy. It preserves dtype, logical shape and strides by
+copying the physical storage span and rebasing its offset to zero. Restoration
+to the original device is blocking. Existing FUSION inner pair hooks retain
+their declared synchronous policy. There is no recomputation, chunked BN,
+microbatching, precision change, token crop or reduction in global/local rows.
+GPU and host peaks and transfer costs must be measured with this policy active.
+Before real-particle preparation, require exact three-update native parity for
+logits/loss, input/parameter gradients, BN buffers, RNG and AdamW state. Also
+restore an actual CPU snapshot between synthetic full128 and tail64 updates.
+Conservative shape probes use HLT280, OFFLINE316, CONCAT596 (sum of endpoint
+maxima, not a claim of joint attainment) and FUSION280/316. These synthetic
+probes fail closed but cannot satisfy original-role/resource acceptance.
+Checkpoint restoration copies registered nonpersistent trimmer counters into
+their existing buffers; it must not replace a CUDA buffer with its CPU payload.
+Check every master parameter and buffer's device before broadcasting replicas.
 Enable deterministic PyTorch algorithms; disable cuDNN benchmark; freeze
 attention backend and installed-Weaver source. If a required kernel cannot
 meet this policy, supply an exact deterministic kernel or version the execution
@@ -1317,7 +1344,7 @@ qualification354759's reproduced metadata-discovery failure without altering
 scientific meaning. These schema specifications do not imply measured readiness.
 
 The four-Pascal revision adds RECIPE/v2, RESOURCES/v2 and SPEC/v2, with
-`TD600K_FOUR_PASCAL_EXECUTION/v2` embedded in recipe and measured resources.
+`TD600K_FOUR_PASCAL_EXECUTION/v3` embedded in recipe and measured resources.
 ENVIRONMENT is v3; other envelopes remain v1. This prevents silent reuse
 of single-GPU recipe/resource/spec evidence under the new normalization/RNG/
 batching policy.

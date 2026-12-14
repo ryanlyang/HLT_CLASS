@@ -1,5 +1,47 @@
 # Current Handoff
 
+## 2026-12-13: TD600K restart-buffer and activation-storage repair
+
+Operator job360741 at33de89df failed after10:01:33: every attempted independent
+path failed the one-visible-CUDA predicate after full preparation. The log does
+not distinguish unavailable CUDA from an unexpected device count; its root cause
+is unresolved. It is a superseded one-GPU execution, not a scientific failure.
+
+Job361115 at7c2e7ceb was RUNNING at19:54:15 in the latest supplied accounting.
+It passed native synthetic mechanics and completed full input preparation in
+63523.2s. OFFLINE_s10/s11 completed an uninterrupted two-epoch miniature and
+failed after interrupted epoch1 on resume: All tensors must be on devices[0].
+Weaver's nonpersistent registered _counter was replaced with a CPU snapshot
+tensor by restore_trimmers. The fix copies into the existing buffer. CONCAT
+then exhausted GPU0 memory (10.17GiB allocated;1.36GiB requested). The contribution
+of memory retained after previous failures versus intrinsic CONCAT demand is
+unresolved. The execution has failed required paths and cannot admit science;
+later independent paths may still produce diagnostic evidence.
+
+Execution profile v3 adds blocking CPU saved-activation storage inside each
+CONCAT replica thread, preserving physical spans and view strides. Other fits
+retain their established storage to avoid needless host transfers. No batch/support,
+BN, precision, targets or optimizer change is made. Exact installed-CUDA native
+three-update parity and conservative full-support synthetic probes are required
+before expensive preparation. qualify-mechanics runs only these synthetic
+checks; it cannot admit or queue science. Early mechanics now restores a CPU
+snapshot before the tail update. All master buffers/parameters receive a device
+guard. Failed traces are retained, row caches cleared between tasks, and physical
+and tree preparation emit bounded row progress.
+
+Four baseline tests passed in56.60s; ten initial repair tests passed in13.70s.
+The broad suite passed **353 tests in690.16s**, with the long122-row matrix
+deselected. After narrowing the storage scope to CONCAT and covering training
+mode, **24 final storage/transport tests passed in71.37s**. These include exact
+native CPU gradients/BN/AdamW with SDPA and Pascal-style manual attention, view
+layout, thread-local hooks and snapshot/device ownership. The final audit covers
+348 consumed files,277 unchanged donor pins, the separately pinned storage
+adaptation, four Bash workers/four operator blocks,17 document links and the
+122-fit dry run. Real four-GPU offload parity/capacity remain unmeasured. No current
+job was changed or canceled. Next: run the short mechanics-only GPU job using
+the exact pushed repair and inspect it before repeating full preparation.
+The scientific campaign remains unsubmitted.
+
 ## 2026-12-12: qualification360805 failed before jets; transport repair
 
 The operator reports job360805 FAILED/1:0 in00:01:31 on gpu1702,125G requested,

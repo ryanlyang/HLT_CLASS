@@ -6,12 +6,13 @@ import platform
 import subprocess
 import time
 import re
+import traceback
 import numpy as np
 import torch
 
 from hlt_classification.luka_sixclass_balanced_oscar.sampling import BalancedSampler
 from . import artifacts as a,contracts as c,registry as r,training,publication,data,loaders
-from . import resources,diagnostics,inference,readouts,native,contrastive,teacher_models,verification,bank_recipes,parallel,transport
+from . import resources,diagnostics,inference,readouts,native,contrastive,teacher_models,verification,bank_recipes,parallel,transport,mechanics as synthetic
 from .checkpoints import load
 from .students import Student
 from .initialization import state_hash
@@ -54,47 +55,42 @@ def allocation():
         cpus=cpus)
 
 
-def mechanics(root,*,source_hash,environment_hash,device="cuda:0"):
+def mechanics(root,*,source_hash,environment_hash,device="cuda:0",stress=False):
     """Cheap synthetic transport guard before expensive real-particle preparation.
 
     This cannot satisfy real-role, resource, teacher or scientific acceptance.
     No synthetic weights, inputs or targets are published for later reuse.
     """
-    class Synthetic:
-        role="train"; task="B00_s10"
-        labels=np.arange(192,dtype=np.int64)%6
-        features=np.random.default_rng(901).normal(size=(192,17,8)).astype(np.float32)
-        vectors=np.zeros((192,4,8),np.float32)
-        vectors[:,0]=np.arange(1,9); vectors[:,1]=.1; vectors[:,2]=.2
-        vectors[:,3]=np.sqrt((vectors[:,:3]**2).sum(1)+1)
-        mask=np.ones((192,1,8),bool)
-        def __len__(self): return 192
-        def batch(self,indices,*,device):
-            return {name:torch.tensor(getattr(self,name)[indices],device=device) for name in ("features","vectors","mask")}
     parents=dict(source=source_hash,environment=environment_hash)
     print("TD600K synthetic four-GPU mechanics check started; no jet data",flush=True)
     try:
         wire=None
         if torch.device(device).type=="cuda": wire=transport.verify_known_values()
-        train=Synthetic(); net=training.new_model(train.task).to(device)
+        parity=synthetic.storage_parity(device=device) if torch.device(device).type=="cuda" else None
+        train=synthetic.Synthetic(); net=training.new_model(train.task).to(device)
         with preserve(net):
             def exercise():
                 kernel=Kernel(train.task,net,train,{},device=device,technical=True,draws_per_epoch=192)
                 parallel.seed_dropout(901,device=device)
                 kernel.update(np.arange(128),epoch=1)
                 full=getattr(net,"_td_parallel_layout",None)
+                # Exercise actual CPU checkpoint restoration before expensive
+                # particles, including Weaver's nonpersistent CUDA buffers.
+                kernel.restore(kernel.snapshot())
                 kernel.update(np.arange(128,192),epoch=1)
                 tail=getattr(net,"_td_parallel_layout",None)
                 return full,tail
             (full,tail),measurement=resources.measure(exercise,device=device)
         if torch.device(device).type=="cuda" and (full["local_rows"]!=[32]*4 or tail["local_rows"]!=[16]*4):
             raise ValueError("Synthetic mechanics did not exercise all four devices")
+        maximum=synthetic.maximum_shapes(device=device) if stress else None
         receipt=c.artifact("TECHNICAL_RECEIPT",technical=True,parents=parents,passed=True,
             check="four_gpu_synthetic_mechanics",execution_profile=parallel.profile(),
-            transport_proof=wire,
+            transport_proof=wire,saved_activation_parity=parity,conservative_support_stress=maximum,
             full_layout=full,tail_layout=tail,measurement=measurement,mechanical_updates=2,
             scientific_updates=0,particle_reads=False,synthetic_inputs=True,real_original_roles=False,
             weights_retained=False,rng_restored=True,acceptance_eligible=False)
+        receipt=c.with_content_hash(dict(receipt,cpu_snapshot_restore_before_tail=True))
     except Exception as error:
         a.publish(root,"technical/qualification/mechanics_failure.json",c.artifact("TECHNICAL_RECEIPT",technical=True,
             parents=parents,passed=False,check="four_gpu_synthetic_mechanics",error_type=type(error).__name__,
@@ -183,7 +179,7 @@ def qualify_task(task,root,population,*,source_hash,environment_hash,device="cud
                 peak_reserved_bytes=torch.cuda.max_memory_reserved(index)) for index in range(torch.cuda.device_count())]
         receipt=c.artifact("TECHNICAL_RECEIPT",technical=True,task=task,source_hash=source_hash,
             environment_hash=environment_hash,passed=False,technical_error_type=type(error).__name__,
-            technical_error=str(error),memory=memory,scientific_quality_gate=False)
+            technical_error=str(error),technical_traceback=traceback.format_exc(),memory=memory,scientific_quality_gate=False)
         a.publish(root,f"qualification/failures/{task}/{job}.json",receipt)
         raise
 
@@ -307,6 +303,7 @@ def core(root,population,*,source_hash,environment_hash,device="cuda:0",require_
     """Installed-runtime parity, all allowed support, full candidate reference and EMA/BN."""
     site = allocation() if require_hydra else dict(slurm_job_id=0,hostname=platform.node(),gpu_identity=None)
     wire,wire_measure=resources.measure(transport.verify_known_values,device=device) if require_hydra else (None,None)
+    storage_proof=synthetic.storage_parity(device=device) if require_hydra else None
     root=Path(root)
     train=data.TaskInputs(root/"inputs",population,"Q10_W10_s10","train",source_hash=source_hash,technical=True)
     validation=data.TaskInputs(root/"inputs",population,"Q10_W10_s10","validation",source_hash=source_hash,technical=True)
@@ -356,8 +353,9 @@ def core(root,population,*,source_hash,environment_hash,device="cuda:0",require_
     receipt=c.artifact("TECHNICAL_RECEIPT",technical=True,parents=dict(population=population.manifest["content_hash"]),
         source_hash=source_hash,environment_hash=environment_hash,cluster="hydra" if require_hydra else "local",**site,
         real_original_roles=require_hydra,production_worker=True,final_test_reader=False,
-        passed_checks=["installed_weaver_parity","contrastive_128_64_1025_4096","ema_train_bn"]+(["known_gpu_transport"] if require_hydra else []),
+        passed_checks=["installed_weaver_parity","contrastive_128_64_1025_4096","ema_train_bn"]+(["known_gpu_transport","saved_activation_parity"] if require_hydra else []),
         transport_proof=wire,
+        saved_activation_parity=storage_proof,
         transport_measure=wire_measure,
         native=evidence,deployment=deployed,contrastive=candidate,bn_measure=bn,
         ema_clock_probe="disposable_boundary_only_no_scientific_draw_claim",acceptance_eligible=require_hydra)

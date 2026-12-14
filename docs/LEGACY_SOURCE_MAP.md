@@ -1,5 +1,20 @@
 # Legacy Donor-Source Map
 
+## 2026-12-13: TD600K saved-activation storage adaptation
+
+`luka_target_diversity_600k_hydra/activation_storage.py` adapts the physical-span,
+shape/stride and rebased-offset algorithm in
+`jetclass2_delphes/dzfix_fusion_model.py::_pack_pair_tensor` at inspection commit
+`e1ec5184f9d4ee7b315590a04cde03096017c0f5`, SHA256
+`b233494e008b309279af7b3550d25ebe3ef73657d886dd5cb48f9d88c8716dfa`.
+The donor is already among the277 runtime pins through FUSION; no donor byte
+pin changes. The new implementation uses unpinned host memory, blocking
+restoration and hooks inside each CONCAT replica training thread for its saved tensors.
+Existing nested FUSION pair hooks keep their declared policy. No donor parity
+or acceptance result transfers: new native three-update CUDA parity is required.
+`donors.json` records this semantic adaptation separately. New mechanics and
+buffer-restore fixes are original campaign code; no reconstruction is added.
+
 ## 2026-12-12: TD600K transport policy correction
 
 New `luka_target_diversity_600k_hydra/transport.py` owns exact-value checks and
