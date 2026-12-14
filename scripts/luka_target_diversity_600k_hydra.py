@@ -27,6 +27,9 @@ def main(argv=None):
     preflight=commands.add_parser("runtime-preflight"); preflight.add_argument("--root",required=True); preflight.add_argument("--development",action="store_true")
     for name in ("technical-setup","storage-probe","qualification-progress","qualify-all","admission-plan","qualify-mechanics"):
         p=commands.add_parser(name); p.add_argument("--root",required=True)
+        if name=="qualify-mechanics":
+            from hlt_classification.luka_target_diversity_600k_hydra.contracts import MECHANICS_TASKS
+            p.add_argument("--task",choices=MECHANICS_TASKS,default="all")
     admit=commands.add_parser("admit"); admit.add_argument("--root",required=True); admit.add_argument("--quota-evidence",required=True)
     qualify=commands.add_parser("qualify"); qualify.add_argument("--root",required=True); qualify.add_argument("--task",required=True,choices=registry.fits()+("core","helpers"))
     campaign=commands.add_parser("qualify-campaign"); campaign.add_argument("--root",required=True); campaign.add_argument("--dataset",required=True); campaign.add_argument("--original-population",required=True); campaign.add_argument("--working-root",required=True); campaign.add_argument("--prepare-with-ram-gib",required=True,type=float)
@@ -80,7 +83,7 @@ def main(argv=None):
         elif args.command == "bind-source": value=workers.bind_source(args.root,PROJECT,development=args.development)
         elif args.command == "runtime-preflight": value=workers.runtime_preflight(args.root,PROJECT,development=args.development)
         elif args.command == "technical-setup": value=workers.technical_setup(args.root)
-        elif args.command == "qualify-mechanics": value=workers.qualify_mechanics(args.root,project=PROJECT)
+        elif args.command == "qualify-mechanics": value=workers.qualify_mechanics(args.root,project=PROJECT,task=args.task)
         elif args.command == "qualify": value=workers.qualify(args.root,args.task)
         elif args.command == "qualify-all": value=workers.qualify_all(args.root)
         elif args.command == "qualify-campaign": value=workers.qualification_campaign(args.root,project=PROJECT,dataset=args.dataset,

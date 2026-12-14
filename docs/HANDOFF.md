@@ -1,5 +1,46 @@
 # Current Handoff
 
+## 2026-12-14: TD600K synthetic HLT/OFFLINE/CONCAT passes; FUSION kill
+
+Operator job362009 atbbc7fa618e54433276b567edb4d703aa32b63427 FAILED/0:9
+after00:09:53 on gpu1905, with125G requested and a02:00:00 limit. Its log shows
+passes for B00 at280 constituents, OFFLINE at316 and CONCAT at596, followed by
+FUSION starting at280/316 with no pass or Python traceback. Program order also
+implies that transport, exact native storage parity and the small restored-tail
+guard completed. This is bounded synthetic GPU evidence; no overall successful
+receipt or original-role/scientific acceptance exists. The kill's cause remains
+unresolved. Host RAM/pinned-memory pressure is a hypothesis, not a measured cause.
+Expired filesystem credentials initially blocked log access; kinit restored
+access without explaining the earlier process termination.
+
+The next diagnostic isolates FUSION while retaining the same profilev3, shapes,
+global/local batches, model, precision and125G request. New versioned observations
+TD600K_MECHANICS_MEMORY/v1 publish process RSS/HWM/lock/pin counters, whole-node
+memory availability, available cgroupv1/v2 hierarchy counters and GPU allocator
+samples every2s and at full-update/restore/tail boundaries. Each immutable sample
+has source/environment/previous-sample lineage. Missing values mean unknown;
+cgroup ancestor/node counters and kernel pin counters require careful attribution.
+Every completed shape probe publishes immediately, so a later signal9 does not
+erase previous measurements. Samples cannot satisfy admission or complete peaks.
+
+qualify-mechanics --task teacher_FUSION_s10 selects that synthetic probe only;
+all is still the default, and the full qualification worker explicitly requires
+all before data. A targeted pass cannot admit or release science. No new memory
+strategy, larger allocation, batch reduction or support crop was introduced.
+No donor-code migration or scientific contract/profile change is made. The new
+observational contract and source bytes are independently versioned/authenticated.
+
+Baseline1 passed in11.05s; the first corrected focused run passed32 tests in43.92s.
+Expanded worker/runtime/CLI/admission coverage passed **57 tests in131.53s**.
+After moving observation startup before construction, **23 final memory/storage
+checks passed in34.35s**. They include abrupt child exit without context cleanup,
+durable hash-chained samples, constructor failure, cgroup ancestor limits,
+unavailable counters, failed publication and mandatory all-probe full qualification.
+The prior broad353-test run remains historical, not a new full-suite claim.
+No current user job was modified, canceled or submitted. Next: run FUSION-only
+using the exact pushed diagnostic and inspect observations before choosing a
+memory repair or repeating full qualification. Science remains unsubmitted.
+
 ## 2026-12-13: TD600K restart-buffer and activation-storage repair
 
 Operator job360741 at33de89df failed after10:01:33: every attempted independent

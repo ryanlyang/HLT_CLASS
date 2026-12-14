@@ -1,10 +1,11 @@
 """Disposable synthetic parity and conservative support probes, never acceptance."""
 from copy import deepcopy
+from contextlib import nullcontext
 import gc
 import numpy as np
 import torch
 
-from . import activation_storage,parallel,native,resources,runtime_state
+from . import activation_storage,parallel,native,resources,runtime_state,contracts as c,artifacts as a,memory_observer
 from .initialization import optimizer_groups
 
 # Upper bounds from the operator's registered population scalar inventory.
@@ -67,23 +68,47 @@ def storage_parity(*,device):
         runtime_state.restore_rng(rng)
 
 
-def maximum_shapes(*,device):
+def selected(task):
+    if task not in c.MECHANICS_TASKS:raise ValueError("Unknown synthetic mechanics task")
+    return SHAPES if task=="all" else tuple(row for row in SHAPES if row[0]==task)
+
+
+def live_gpu_allocator():
+    if not torch.cuda.is_initialized():return None
+    return [dict(index=index,allocated_bytes=torch.cuda.memory_allocated(index),
+        reserved_bytes=torch.cuda.memory_reserved(index)) for index in range(torch.cuda.device_count())]
+
+
+def maximum_shapes(*,device,task="all",root=None,parents=None):
     from . import training
     from .kernel import Kernel
     rng=runtime_state.rng_state();results=[]
     try:
-        for task,support,context in SHAPES:
+        for task,support,context in selected(task):
             print(f"TD600K synthetic support probe started: {task} support={support} context={context}",flush=True)
-            train=Synthetic(task,support,context);net=training.new_model(task).to(device)
+            watch=memory_observer.Watch(root,task,parents=parents,extra=live_gpu_allocator) if root is not None else None
             def exercise():
                 kernel=Kernel(task,net,train,{},device=device,technical=True,draws_per_epoch=192)
                 parallel.seed_dropout(901,device=device)
+                if watch:watch.checkpoint("full128_begin")
                 kernel.update(np.arange(128),epoch=1)
+                if watch:watch.checkpoint("full128_done_restore_begin")
                 kernel.restore(kernel.snapshot())
+                if watch:watch.checkpoint("restore_done_tail64_begin")
                 kernel.update(np.arange(128,192),epoch=1)
-            _,measurement=resources.measure(exercise,device=device)
-            results.append(dict(task=task,support=support,context_support=context,measurement=measurement,
-                updates=2,cpu_snapshot_restored=True,synthetic_only=True,conservative_shape_only=True))
+                if watch:watch.checkpoint("tail64_done")
+            with watch if watch is not None else nullcontext():
+                if watch:watch.checkpoint("construction_begin")
+                train=Synthetic(task,support,context);net=training.new_model(task).to(device)
+                if watch:watch.checkpoint("construction_done")
+                _,measurement=resources.measure(exercise,device=device)
+            result=dict(task=task,support=support,context_support=context,measurement=measurement,
+                updates=2,cpu_snapshot_restored=True,synthetic_only=True,conservative_shape_only=True)
+            results.append(result)
+            if root is not None:
+                a.publish(root,f"technical/qualification/mechanics_probes/{task}.json",c.artifact("TECHNICAL_RECEIPT",
+                    technical=True,parents=parents,passed=True,probe=result,particle_reads=False,
+                    original_roles=False,acceptance_eligible=False))
             del net,train;gc.collect()
             if torch.device(device).type=="cuda":
                 for index in range(4):

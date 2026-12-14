@@ -1,10 +1,46 @@
 # TD600K implementation evidence
 
-Status on 2026-12-13: restart/storage repair locally validated after job361115;
+Status on 2026-12-14: bounded synthetic HLT/OFFLINE/CONCAT passes; FUSION kill unresolved;
 genuine four-device Hydra qualification and admission outstanding. Not queue-ready.
 Authority: [active plan](plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
 Contract: [TD600K contracts](contracts/LUKA_TARGET_DIVERSITY_600K_HYDRA.md)
 (ENVIRONMENT/v3; RECIPE/RESOURCES/SPEC v2; other envelopes remain v1).
+
+## Job362009 and durable FUSION memory observations
+
+Supplied accounting:362009 FAILED/0:9 after00:09:53 on gpu1905,125G requested,
+02:00:00 limit; batch step CANCELLED/0:9; MaxRSS unavailable. The log became
+readable after the operator renewed filesystem credentials with kinit. The
+credential error does not establish the signal9 cause. At sourcebbc7fa61 it
+reports passes for B00/280, OFFLINE/316 and CONCAT/596, then starts FUSION/280+316
+without a pass or traceback. By program order, the exact storage/transport and
+small checkpoint-restore checks passed first. That is a log-supported inference,
+not a retained final receipt; no original-role capacity or scientific result is
+established. It supersedes older pending-synthetic statements only for those
+bounded paths. FUSION host/pinned-memory pressure is plausible but unconfirmed.
+
+The new FUSION-only diagnostic retains the exact model/profilev3/batches/shapes
+and125G request. TD600K_MECHANICS_MEMORY/v1 samples process VmRSS/VmHWM/VmLck/
+VmPin, whole-node memory/swap, available cgroupv1/v2 usage/limits/events (including
+job ancestors) and per-card allocator usage. Samples are immutable, source/runtime
+bound and hash-chained, published every2s and at update/restore/tail boundaries.
+Missing fields are unknown, not zero. Parent/node counters may cover other work;
+zero kernel lock/pin counters do not establish absence of CUDA host allocations.
+These sparse samples cannot replace measured peaks or identify a kill unaided.
+Completed probe receipts now publish before proceeding to the next shape.
+
+The CLI can select teacher_FUSION_s10 without jet reads or other shape probes.
+The full qualification still explicitly requests all, and every synthetic
+receipt remains ineligible for science. No numerical or allocation policy
+changed. Initial baseline:1 passed in11.05s. Corrected focused tests:32 passed
+in43.92s, including abrupt child exit with durable prefix observations,
+cgroup ancestor limits, unavailable counters, failed writes and shape isolation.
+Expanded runtime/source/CLI/admission checks passed **57 tests in131.53s**.
+The final observation-window correction starts sampling before construction;
+**23 memory/storage checks passed in34.35s**, including retained constructor
+failure and abrupt child exit without finalization. The old broad353-test result
+is historical; the full suite was not repeated for this observational revision.
+No new Hydra run or scientific submission is claimed.
 
 ## Job361115: preparation completed; restart and memory failures
 

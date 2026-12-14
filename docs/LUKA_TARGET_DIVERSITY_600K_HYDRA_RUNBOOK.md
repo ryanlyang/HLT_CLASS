@@ -1,6 +1,6 @@
 # TD600K operator runbook
 
-Status on2026-12-13: four-GTX1080Ti restart/storage repair locally validated; real Hydra model qualification
+Status on2026-12-14: bounded HLT/OFFLINE/CONCAT synthetic passes; FUSION kill unresolved; real Hydra model qualification
 and source-bound admission are still required. No scientific release is
 authorized. Authority: [plan](plans/LUKA_TARGET_DIVERSITY_600K_HYDRA_IMPLEMENTATION_PLAN.md).
 
@@ -38,7 +38,16 @@ frozen hashes. No target approximation or dataset replacement is permitted.
 Cold preparation/export costs belong in admission. No old data cleanup is part
 of this procedure.
 
-## Short synthetic check before repeating full preparation
+## FUSION-only synthetic diagnostic before repeating full preparation
+
+Job362009 atbbc7fa61 passed B00/280, OFFLINE/316 and CONCAT/596, then received
+signal9 after FUSION/280+316 started. No FUSION pass or final success receipt
+exists. Its125G request and02:00:00 ceiling are confirmed; kill cause is unknown.
+The next command isolates FUSION and records process/node/cgroup/GPU allocator
+observations and construction/full-update/restore/tail phases durably as it runs. It keeps
+the same model/profilev3, batch/support, precision, four cards and125G request.
+Do not infer a host OOM solely from the prior signal9. Missing counters remain
+unknown. A targeted pass cannot substitute for the full required qualification.
 
 Job361115 at7c2e7ceb completed preparation in63523.2s but failed OFFLINE restart
 device placement and CONCAT GPU memory. It cannot pass qualification as submitted.
@@ -47,10 +56,10 @@ buffers and stores saved activations on CPU without changing view strides,
 precision, BN populations, global/local batches or full constituent support.
 Neither its memory capacity nor exact CUDA parity is assumed to pass.
 
-Run this mechanics-only job first from the authenticated operator terminal.
-It checks actual transport, exact native three-update storage parity, full/tail
-CPU-checkpoint continuation and conservative large synthetic input shapes on
-four allocated1080Ti cards. It reads no jet data, does not perform full physical
+Run this FUSION-only mechanics job from the authenticated operator terminal.
+It retains actual transport, exact native three-update storage parity and the
+small full/tail checkpoint guard, then tests only FUSION's280/316 support bounds
+on four allocated1080Ti cards. It reads no jet data, does not perform full physical
 preparation, cannot admit science, and does not release the campaign. The two-hour
 limit is a ceiling, not a measured runtime. Preserve the old execution roots.
 Use the final pushed40-character repair commit supplied by the implementation
@@ -59,12 +68,13 @@ handoff. A failed short check must be diagnosed before a full preparation retry.
 ```bash
 bash <<'BASH'
 set -euo pipefail
+klist -s || kinit rlyang </dev/tty
 BASE=/cs/home/rlyang/hlt_u100_pairs
 REPO="$BASE/code_65952ed3"
 COMMIT=REPLACE_WITH_EXACT_PASCAL_COMMIT
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
 PROJECT_DIR="$BASE/code_td600k_${COMMIT:0:8}"
-RUN_DIR="$BASE/runs/td600k_${COMMIT:0:8}_mechanics_r1"
+RUN_DIR="$BASE/runs/td600k_${COMMIT:0:8}_fusion_mechanics_r1"
 PYTHON="$BASE/environment_pair_hydra_v1/venv/bin/python"
 if [[ -e "$RUN_DIR" || -L "$RUN_DIR" ]]; then
     printf 'Run directory already exists; preserve it: %s\n' "$RUN_DIR" >&2
@@ -85,18 +95,45 @@ CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS
 sbatch --parsable --partition=gpus --account=default --qos=normal \
   --nodes=1 --ntasks=1 --gres=gpu:geforce_gtx_1080_ti:4 \
   --cpus-per-task=8 --mem=128000M --time=02:00:00 --export=NONE --chdir="$PROJECT_DIR" \
-  --job-name=td6-mechanics --comment="td600k-mechanics-${COMMIT:0:8}" \
+  --job-name=td6-fusionmem --comment="td600k-fusionmem-${COMMIT:0:8}" \
   --output="$RUN_DIR/mechanics-%j.out" \
   "$PROJECT_DIR/sbatch/luka_target_diversity_600k_hydra_qualify.sh" \
-  "$RUN_DIR" "$PROJECT_DIR" "$PYTHON" mechanics "$LIBRARY_DIR" \
+  "$RUN_DIR" "$PROJECT_DIR" "$PYTHON" mechanics "$LIBRARY_DIR" teacher_FUSION_s10 \
   | tee "$RUN_DIR/mechanics-submission.txt"
 printf 'Run directory: %s\n' "$RUN_DIR"
 BASH
 ```
 
+The last phase is printed to the job log. Every2s and at phase boundaries,
+immutable observations appear under
+`technical/qualification/memory/teacher_FUSION_s10/`. Each completed shape's
+measurement is published under `technical/qualification/mechanics_probes/`
+before the next shape starts. A later kill cannot publish overall success.
+Refresh filesystem access with `kinit rlyang </dev/tty` if reads report
+Key has expired; enter credentials only in the operator's terminal.
+
+With the exact RUN_DIR and PYTHON from the selected block, inspect the most
+recent observations using standard-library JSON only (no jet or tensor reads):
+
+```bash
+"$PYTHON" -I -B - "$RUN_DIR" <<'PY'
+import json, sys
+from pathlib import Path
+folder = Path(sys.argv[1])/'technical/qualification/memory/teacher_FUSION_s10'
+files = sorted(folder.glob('*.json'))
+print('Retained observations:', len(files))
+for path in files[-3:]:
+    row = json.loads(path.read_text())
+    print('Sequence:', row['sequence'], 'Phase:', row['stage'], 'Event:', row['event'])
+    print('Memory:', json.dumps(row['memory']))
+    print('GPU allocator:', json.dumps(row['gpu_allocator']))
+PY
+```
+
 ## Exact source and full technical qualification
 
-The short mechanics check above must pass first. The full command below still
+The targeted diagnostic above must be resolved first. The full command below
+explicitly requires all four conservative shape probes before particles and still
 prepares/authenticates all scientific input metadata and runs real original-role
 miniatures. Full preparation now logs physical rows every16384 and tree rows
 every8192, including final counts. It is still expensive CPU/I/O work; no speedup

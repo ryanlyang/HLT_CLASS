@@ -67,6 +67,20 @@ of that command admits science. Preprocessing emits bounded row-count progress;
 failed task traces are retained and Python/CUDA caches are cleared between rows.
 Old profile v2 receipts are not upgraded or reused under profile v3's new hash.
 
+`TD600K_MECHANICS_MEMORY/v1` is an observational contract within technical
+PROGRESS/v1 envelopes. Each immutable sample binds source, environment and its
+previous observation hash, with a sequence number, phase and nonidentity elapsed
+time. Process/node/cgroup/GPU allocator values are observations only; unavailable
+values are unknown. Sparse samples never satisfy resource peaks, role parity or
+acceptance. Completed conservative probe receipts publish independently before
+the next probe. A signal9 can leave a valid incomplete observation chain without
+any successful overall receipt. The diagnostic fails if required publication
+fails; existing evidence namespaces cannot be overwritten.
+`qualify-mechanics --task` accepts only all or the four registered synthetic
+paths. A selected subset remains acceptance-ineligible. Full qualification
+explicitly selects all before particles. These controls do not change recipe,
+numerics, execution profilev3, memory request, scientific registry or batch/support.
+
 Training BN uses local replica statistics and only master-replica running
 buffers. Padding is local while constituent support is complete. This revised
 policy is not interchangeable with the historical full-batch single-GPU

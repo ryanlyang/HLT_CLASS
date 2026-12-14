@@ -55,7 +55,7 @@ def allocation():
         cpus=cpus)
 
 
-def mechanics(root,*,source_hash,environment_hash,device="cuda:0",stress=False):
+def mechanics(root,*,source_hash,environment_hash,device="cuda:0",stress=False,stress_task="all"):
     """Cheap synthetic transport guard before expensive real-particle preparation.
 
     This cannot satisfy real-role, resource, teacher or scientific acceptance.
@@ -83,10 +83,11 @@ def mechanics(root,*,source_hash,environment_hash,device="cuda:0",stress=False):
             (full,tail),measurement=resources.measure(exercise,device=device)
         if torch.device(device).type=="cuda" and (full["local_rows"]!=[32]*4 or tail["local_rows"]!=[16]*4):
             raise ValueError("Synthetic mechanics did not exercise all four devices")
-        maximum=synthetic.maximum_shapes(device=device) if stress else None
+        maximum=synthetic.maximum_shapes(device=device,task=stress_task,root=root,parents=parents) if stress else None
         receipt=c.artifact("TECHNICAL_RECEIPT",technical=True,parents=parents,passed=True,
             check="four_gpu_synthetic_mechanics",execution_profile=parallel.profile(),
             transport_proof=wire,saved_activation_parity=parity,conservative_support_stress=maximum,
+            stress_task=stress_task,all_support_probes=bool(stress and stress_task=="all"),
             full_layout=full,tail_layout=tail,measurement=measurement,mechanical_updates=2,
             scientific_updates=0,particle_reads=False,synthetic_inputs=True,real_original_roles=False,
             weights_retained=False,rng_restored=True,acceptance_eligible=False)

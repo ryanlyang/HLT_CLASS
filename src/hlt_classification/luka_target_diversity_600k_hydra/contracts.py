@@ -21,6 +21,7 @@ FLAGS = dict(final_test_accessed=False, final_test_sealed=True,
              event_independence_verified=False, old_trial_overlap_verified=False,
              evaluation_scope="development_validation")
 COUNTS = dict(train=600000, validation=150000)
+MECHANICS_TASKS=("all","B00_s10","teacher_OFFLINE_s10","teacher_CONCAT_s10","teacher_FUSION_s10")
 CLASS_NAMES = ("QCD", "X_bb", "X_cc", "X_ss", "X_qq", "X_gg")
 EDGES = tuple(range(600, 2601, 100))
 POPULATION_HASH = "21175a03adc3d847e62d84a447b04525fc813207685a37d0b0dcb630acafd1f1"

@@ -1,6 +1,6 @@
 # Hydra 600k target-diversity campaign: full implementation plan
 
-Status: scientific design v1.5, 2026-12-13. Four-Pascal execution is being implemented;
+Status: scientific design v1.6, 2026-12-14 (observability revision; registry unchanged). Four-Pascal execution is being implemented;
 scientific execution and real Hydra qualification remain outstanding.
 Runtime-contract correction on2026-12-12: ENVIRONMENT/v2 and a data-free import
 preflight replace import-dependent package discovery. The scientific registry,
@@ -25,6 +25,12 @@ storage parity and synthetic full/tail/restart/support probes precede costly
 particle preparation; a separate mechanics-only command runs those checks
 without jet reads or campaign release. These repairs still require real CUDA
 evidence; neither small-run AUC nor a synthetic pass is scientific acceptance.
+Operator job362009 subsequently passed bounded HLT/OFFLINE/CONCAT support probes
+and was killed during FUSION. Its signal9 cause remains unresolved. New
+TD600K_MECHANICS_MEMORY/v1 observations and independently durable probe receipts
+support FUSION-only diagnosis without changing execution profilev3, model,
+precision, batch/support or allocation. A targeted pass cannot replace full
+qualification, whose early mechanics worker explicitly selects all probes.
 See the [current implementation evidence](../LUKA_TARGET_DIVERSITY_600K_HYDRA_VALIDATION.md)
 and [versioned contracts](../contracts/LUKA_TARGET_DIVERSITY_600K_HYDRA.md).
 Short name: TD600K. This document specifies the agreed scientific campaign:

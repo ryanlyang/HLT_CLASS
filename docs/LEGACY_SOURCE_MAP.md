@@ -1,5 +1,14 @@
 # Legacy Donor-Source Map
 
+## 2026-12-14: TD600K FUSION observation and selection helpers
+
+New `luka_target_diversity_600k_hydra/memory_observer.py` is original diagnostic
+code using standard-library procfs/cgroup reads, threads and the existing TD600K
+atomic artifact writer. No donor file or source commit is newly imported or
+migrated. Existing277 runtime pins and the prior storage adaptation are unchanged.
+Synthetic task selection and independently durable probe publication change no
+model, loss, batches, support, precision, memory policy or scientific acceptance.
+
 ## 2026-12-13: TD600K saved-activation storage adaptation
 
 `luka_target_diversity_600k_hydra/activation_storage.py` adapts the physical-span,
