@@ -1,5 +1,14 @@
 # Legacy Donor-Source Map
 
+## 2026-12-15: exact B5 diagnostic snapshot retirement
+
+`scripts/retire_luka_d20_b5_snapshots.py` is original standalone standard-library
+maintenance code. It reads the original replay SPEC/RESULT/EPOCH reference
+formats defined at c488944490fbd169e2d8b000745553e9655f0e8a; it imports no donor
+runtime or model code. No donor file is migrated or pin changed. A separate
+post-study retirement namespace records the explicitly authorized loss of32
+full diagnostic states while preserving selected scientific outputs and TD6.
+
 ## 2026-12-14: TD600K host-RAM request and guard-process boundary
 
 Measured host-RAM sizing, typed-node placement and synthetic-child supervision

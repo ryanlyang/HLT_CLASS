@@ -1,5 +1,30 @@
 # Current Handoff
 
+## 2026-12-15: approved32 B5 snapshots prepared for retirement
+
+The operator measured32 single-link state_03/07/09/20.pt snapshots across the
+eight completed B5 ON/OFF seed10/11 repeat1/2 replay fits:4.007 GiB. They explicitly
+approved removing these states. The standalone standard-library helper and
+[runbook](LUKA_D20_B5_SNAPSHOT_RETIREMENT.md) implement only that scope, with a
+[separate versioned retention contract](contracts/LUKA_D20_B5_SNAPSHOT_RETIREMENT.md).
+No original replay metadata, scientific result or training method changes.
+Selected models/predictions/reports remain authenticated and retained. Full
+optimizer/decoder/RNG diagnostics at these epochs are intentionally lost.
+
+The helper authenticates completed results and original snapshot references,
+verifies all32 before unlinking, checks current scheduler workdir/command
+references, and publishes atomic hash-bound per-file intents/deletions with
+completion last. Unknown absence, changed bytes, redirection, hard links and
+corrupt journals fail closed. Interrupted deletion resumes under the same helper.
+No broad cleanup, model loading, jet reads, submission or cancellation occurs.
+Direct scheduler references do not prove arbitrary external input dependencies.
+
+Baseline checkpoint tests:2 passed in5.90s. Final tiny-file tests:14 passed and
+1 skipped in68.53s; Windows prohibited creating the skipped symlink. Bash syntax
+and local links passed. No Hydra filesystem deletion or recovered space is
+claimed. New source is isolated from the running TD6 checkout and its branch;
+the next step is the operator's hash-pinned apply block, already authorized.
+
 ## 2026-12-14: TD600K measured FUSION host RAM; larger requests and process isolation
 
 Operator job362209 at6f20e5af5ce413f0664e0589688a71c146a4cfd8 COMPLETED/0:0
