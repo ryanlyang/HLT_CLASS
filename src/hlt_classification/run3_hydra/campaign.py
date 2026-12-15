@@ -1,0 +1,178 @@
+"""Immutable specifications, scheduler templates and independent qualification evidence."""
+from pathlib import Path
+import re
+
+from . import contracts as c, registry, resources as r, site, stage
+
+TECH,SCIENCE = c.SCOPES
+TASK = 'profile-'
+PRIORITY = ('OFFLINE','M0HLT','CONCAT','DE050','R00','COMMON','FROZEN','CONTEXT','T02',
+            'T02_W10','R14','M01','R12','R13','C02','B04')
+
+
+def design():
+    return dict(pin=registry.PIN,recipe=registry.recipe(),bundle=stage.transfer.LOCKED_BUNDLE,
+                fits=[s.record() for s in registry.FITS.values()],profiles=list(r.PROFILES),
+                assumptions=dict(epochs=900,draws=540000000,updates=4219200,eligible=42,
+                                 partition='gpus',gpu=r.GPU,one_process=True,cpus=8,
+                                 max_minutes=2880,precision='fp32',final_test=False))
+
+
+def tasks(scope):
+    graph = {k:list(v.parents) for k,v in registry.FITS.items()}
+    if scope==TECH:
+        graph = {'mechanics':[],**{k:(parents or ['mechanics']) for k,parents in graph.items()}}
+        for k in r.PROFILES:
+            graph[TASK+k] = [k,*[TASK+p for p in registry.FITS[k].parents]]
+        graph['accept'] = list(graph)
+    else:
+        graph['report'] = list(graph)
+    return graph
+
+
+def priority(name):
+    if name in PRIORITY:
+        return 1,PRIORITY.index(name)
+    if name in registry.FITS:
+        f = registry.FITS[name]
+        return (3 if f.student else 2, f.parents, name)
+    return (0 if name=='mechanics' else 4, name)
+
+
+def provenance(evidence,commit,limits):
+    """Review external site tests rather than treating local fixtures as release evidence."""
+    needed = {'tigris','installed_weaver','site_inventory'}
+    if limits['writers']>1:
+        needed.add('read_burst')
+    c.require(set(evidence)==needed,'Missing qualification evidence')
+    for k,item in evidence.items():
+        path = c.plain(item['file'])
+        c.require(item['commit']==commit and item['passed'] is True and path.is_file() and
+                  path.stat().st_size>0 and item['sha256']==c.sha256_file(path),'Invalid evidence '+k)
+        if k=='tigris':
+            c.require(item['site']=='tigris' and re.fullmatch('[1-9][0-9]*',item['job']),
+                      'Need a production-worker Tigris miniature')
+        if k=='read_burst':
+            c.require(item['concurrent']>=limits['writers'],'Insufficient read-burst qualification')
+    return evidence
+
+
+def command(spec,key,attempt,dependencies=()):
+    d = spec['data']
+    c.require(key in tasks(spec['scope']) or key=='release','Unknown worker')
+    folder = folder_for(spec,key,attempt)
+    limits = d['limits']
+    cpu = key in r.CPU_TASKS
+    req = d['resources']['fits'].get(key,dict(memory_mib=196608,minutes=limits['site_minutes']))
+    ram = (32768 if cpu else req['memory_mib'])
+    minutes = min(1440,limits['site_minutes']) if cpu else req['minutes']
+    part = limits['cpu_partition'] if cpu else 'gpus'
+    name = 'r3h_'+key
+    token = spec['content_hash'][:24]+'-'+key+'-'+str(attempt)
+    argv = ['sbatch','--parsable','--export=NONE','--partition='+part,'--account=default','--qos=normal',
+            '--nodes=1','--ntasks=1','--cpus-per-task=8','--mem='+str(ram)+'M','--time='+str(minutes),
+            '--kill-on-invalid-dep=yes','--job-name='+name,'--comment='+token,'--chdir='+d['project'],
+            '--output='+(folder/'slurm-%j.out').as_posix()]
+    if not cpu:
+        argv.append('--gres='+r.GPU)
+    if dependencies:
+        c.require(key=='release','Workers require already completed predecessor jobs')
+        argv.append('--dependency=afterany:'+':'.join(dependencies))
+    return argv+[(Path(d['project'])/'sbatch/run3_hydra_worker.sh').as_posix(),d['project'],d['root'],
+                 spec['content_hash'],key,str(attempt)]
+
+
+def folder_for(spec,key,attempt):
+    return Path(spec['data']['root'])/'attempts'/key/str(attempt)
+
+
+def plan(spec):
+    d = spec['data']
+    return c.record('PLAN',spec['scope'],spec['source'],dict(spec=spec['content_hash']),
+                    root=d['root'],recipe=d['recipe'],cache=d['cache'],limits=d['limits'],
+                    resources=d['resources'],mode=d['mode'],graph=tasks(spec['scope']),
+                    priority=sorted(tasks(spec['scope']),key=priority),
+                    commands={k:command(spec,k,1) for k in tasks(spec['scope'])},
+                    release=command(spec,'release','<wave>',['<accepted-ids>']) if d['mode']=='auto' else None)
+
+
+def bind(root,scope,sources,environment,bundle,pop,limits,mode,budget,external):
+    c.require(mode in ('operator','auto') and scope in c.SCOPES,'Invalid release mode')
+    source = c.digest(sources)
+    parents = dict(design=c.digest(design()),environment=c.digest(environment),bundle=stage.transfer.LOCKED_BUNDLE,
+                   evidence=c.digest(external),resources=c.digest(budget))
+    return c.record('SPEC',scope,source,parents,root=str(root),project=sources['project'],commit=sources['commit'],
+                    population=pop.fingerprints,recipe=registry.recipe(scope==TECH),bundle=str(bundle),
+                    cache=budget['cache'],resources=budget,limits=limits,mode=mode,workers=4)
+
+
+def check_qualification(path,sources,environment,limits,mode):
+    path = c.plain(path)
+    c.require(path.name=='accepted.json','Need technical admission')
+    tech = load(path.parent)
+    t = tech['data']
+    c.require(tech['scope']==TECH and tech['source']==c.digest(sources)
+              and tech['parents']['environment']==c.digest(environment)
+              and limits['writers']<=t['limits']['writers'] and limits['host_mib']==t['limits']['host_mib']
+              and limits['site_minutes']==t['limits']['site_minutes']
+              and limits['cpu_partition']==t['limits']['cpu_partition']
+              and (mode=='operator' or t['mode']=='auto'),'Qualification changed')
+    from . import workflow
+    obj = workflow.acceptance(tech)
+    c.require(c.parse(path)==obj and workflow.state(tech)['accept']['state']=='done',
+              'Technical acceptance failed')
+    return obj
+
+
+def register(root,scope,bundle,commit,limits,mode,evidence):
+    from .population import register as population
+    root = c.plain(root)
+    bundle = c.plain(bundle)
+    sources = site.source(site.ROOT,commit)
+    environment = site.environment()
+    identity = c.digest([registry.PIN,stage.transfer.LOCKED_BUNDLE,commit,scope])[:12]
+    c.require(str(bundle)==stage.DEST and root.parent==Path(stage.HOME)/'campaigns' and
+              re.fullmatch(('tech' if scope==TECH else 'science')+'_'+identity+'_r[1-9][0-9]*',root.name),
+              'Unexpected dataset or campaign path. Expected prefix '+identity)
+    if scope==TECH:
+        external = provenance(c.parse(evidence),commit,limits)
+        budget = r.technical(limits)
+    else:
+        external = check_qualification(evidence,sources,environment,limits,mode)
+        budget = external['data']['admission']
+    pop = population(bundle,registry.recipe(scope==TECH))
+    spec = bind(root,scope,sources,environment,bundle,pop,limits,mode,budget,external)
+    root.parent.mkdir(parents=True,exist_ok=True)
+    r.headroom(root,limits,r.outstanding(budget,set(),[])+(r.BENCHMARKS if scope==TECH else 0))
+    root.mkdir(mode=0o700)
+    for key,doc in [('source',sources),('environment',environment),('evidence',external),('design',design()),
+                    ('spec',spec),('plan',plan(spec))]:
+        c.publish(root/(key+'.json'),doc)
+    return spec
+
+
+def load(root,expected=None):
+    from types import SimpleNamespace
+    root = c.plain(root)
+    spec = c.parse(root/'spec.json')
+    d = spec['data']
+    scope = spec['scope']
+    sources = site.source(site.ROOT,d['commit'])
+    env = site.environment()
+    for name,value in [('environment',env),('source',sources),('design',design())]:
+        c.require(c.encode(c.parse(root/(name+'.json')))==c.encode(value),'Changed '+name)
+    external = c.parse(root/'evidence.json')
+    limits = d['limits']
+    c.require(r.quota(**{k:v for k,v in limits.items() if k!='reserve'})==limits,'Invalid limits')
+    if scope==TECH:
+        provenance(external,d['commit'],limits)
+        budget = r.technical(limits)
+    else:
+        c.require(external['scope']==TECH and external['source']==spec['source']
+                  and external['contract']==c.PREFIX+'QUALIFICATION/v2','Invalid qualification')
+        budget = external['data']['admission']
+    original = bind(root,scope,sources,env,stage.DEST,SimpleNamespace(fingerprints=d['population']),
+                    limits,d['mode'],budget,external)
+    c.require(c.encode(original)==c.encode(spec) and (expected is None or spec['content_hash']==expected)
+              and c.encode(plan(spec))==c.encode(c.parse(root/'plan.json')),'Plan or spec mismatch')
+    return spec

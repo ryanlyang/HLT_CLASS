@@ -1,0 +1,259 @@
+# Run 3 Scouting • Hydra operator runbook
+
+The [design](plans/RUN3_SCOUTING_OFFLINE_SUPERVISION_HYDRA_IMPLEMENTATION_PLAN.md) and
+[implementation contract](contracts/RUN3_SCOUTING_HYDRA.md) describe the 60-fit study.
+The entry point is [scripts/run3_hydra.py](../scripts/run3_hydra.py). Only the first section
+is a local exercise. All later sections describe future operations requiring separate authorization.
+Never use a preview, example quota, synthetic test, historical receipt or technical fit as a
+science allocation or a measurement.
+
+## 1. Local review
+
+From the repository root in PowerShell, use a Python environment with the project dependencies.
+The tests that exercise ParT need the pinned Weaver implementation. An optional local installation
+under `artifacts/testing/kd_export_lib/installed` can be placed after `src` on the test PYTHONPATH.
+The isolated CLI ignores PYTHONPATH.
+
+```powershell
+$env:PYTHONDONTWRITEBYTECODE = '1'
+$env:OMP_NUM_THREADS = '1'
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:MKL_NUM_THREADS = '1'
+$env:PYTHONPATH = "$PWD/src;$PWD/artifacts/testing/kd_export_lib/installed"
+$env:R3H_BUNDLE = "$PWD/artifacts/run3_scouting_pilot_v1/bundle"
+$env:R3H_CYCLE = '1'
+python -I -B scripts/run3_hydra.py inventory --local --bundle $env:R3H_BUNDLE
+python -I -B scripts/run3_hydra.py design
+python -I -B scripts/run3_hydra.py preview
+$checks = Get-ChildItem tests/test_run3*.py,tests/test_scouting_foundation.py
+python -B -m pytest -q -p no:cacheprovider -rs $checks.FullName
+```
+
+Expect 43 payloads plus the manifest, 5,602,404,705 bytes, 15 producers, 45 students,
+48 cost profiles and 61 science jobs before release helpers. A skipped real-data or Weaver
+check provides no evidence. The small all-ID test uses four logical CPU shards, short
+sequences, reduced contrastive quotas and a tiny population. It covers optimizer steps,
+selections, checkpoint replay, parents and reporting. It cannot establish Pascal parity,
+numerical results on the full population, throughput, capacity or scheduler behavior.
+
+For the optional CUDA exercise on a single local GPU, set
+`$env:R3H_CUDA = '1'` and `$env:CUBLAS_WORKSPACE_CONFIG = ':4096:8'` before starting
+Python. Run `python -B -m pytest -q -p no:cacheprovider tests/test_run3_hydra_cuda.py`.
+This uses four serial shards on one device. It covers the complete negative counts on
+synthetic banks and tests high-weight reconstruction, combination and detached gradients.
+With `R3H_BUNDLE` also set it runs two full-strength R08_W30 updates on real TRAIN jets
+at 128 and 64 rows, with the same synthetic teacher convention. This larger check
+used about 5.7 GiB of device tensor storage locally. Unset `R3H_BUNDLE` for just the small CUDA exercise.
+
+## 2. Later staging
+
+Check available personal and filesystem **bytes and inodes**, shared commitments and current
+allocation rules on Hydra. Use the smaller unreserved amounts. Reserve at least 4 GiB or
+15% of the declared free space, whichever is greater. The bundle already exists locally.
+Only after transfer is requested, set `HYDRA_SSH` to the verified SSH alias or user@host
+and `STAGE_FREE_BYTES` to measured available bytes before staging. The host key must be known.
+
+For the Brown CS identity used by the previous Hydra scripts, run the following from the
+project root. Omit `--identity` if a configured SSH alias already selects the right key.
+Enter whole GiB rounded down after subtracting other commitments. For a fresh upload
+allow at least 10 free GiB before staging. That minimum covers this transfer only.
+
+```powershell
+$env:HYDRA_SSH = 'rlyang@ssh.cs.brown.edu'
+$key = "$HOME/.ssh/id_rsa_brown_cs"
+$env:R3H_BUNDLE = "$PWD/artifacts/run3_scouting_pilot_v1/bundle"
+ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes $env:HYDRA_SSH 'df -h /cs/home/rlyang; df -i /cs/home/rlyang; quota -s'
+```
+
+Check the output before continuing in the same PowerShell session. If `quota -s`
+is unavailable, confirm the usable personal allowance through the site's storage
+information. Filesystem capacity alone may overstate the available space.
+
+```powershell
+$freeGiB = [long](Read-Host 'Unreserved whole GiB on Hydra before staging')
+$env:STAGE_FREE_BYTES = $freeGiB * 1GB
+python -I -B -u scripts/run3_hydra.py stage --bundle $env:R3H_BUNDLE --host $env:HYDRA_SSH --identity $key --free-bytes $env:STAGE_FREE_BYTES --upload
+```
+
+The sender validates the original split, authenticates each file and streams missing files in
+one SSH session. Repeating that exact transfer accepts identical installed files. A mismatch
+stops publication. The receiver refuses foreign names and links. Investigate any incomplete
+temporary sibling before retrying. Do not copy ROOT samples, dense tensors, Oscar checkpoints
+or additional target banks. No command in this step submits GPU work.
+
+## 3. Exact source, environment and independent evidence
+
+Use one clean detached Linux worktree of the reviewed pushed commit under a canonical absolute
+path. Include the registry, package sources, both shell helpers, launcher and CLI. Fetch
+`origin/main` before the review. Use a fresh shell for the operator session. The environment
+helper changes directory and sets the managed Python library path. The following Bash
+snippets assume the named variables have been assigned by the operator.
+
+```bash
+set -euo pipefail
+export PROJECT_DIR="$(realpath -- "${PROJECT_DIR:?set the detached worktree}")"
+COMMIT="$(git -C "$PROJECT_DIR" rev-parse HEAD)"
+source "$PROJECT_DIR/sbatch/run3_hydra_environment.sh"
+cmd=("$PY" -I -B -u "$PROJECT_DIR/scripts/run3_hydra.py")
+BASE=/cs/home/rlyang/hlt_u100_pairs/run3_hydra
+BUNDLE="$BASE/datasets/0b46575fe616b8e4"
+"${cmd[@]}" inventory --bundle "$BUNDLE"
+"${cmd[@]}" design --project "$PROJECT_DIR" --commit "$COMMIT"
+```
+
+Use the printed `technical_prefix` and `development_validation_prefix` for the two roots.
+Choose an unused attempt number for each new registration. Never reuse a partially written root.
+Normal job retries use the original root. Read [site.py](../src/hlt_classification/run3_hydra/site.py)
+for the runtime pins. Resolve a mismatch before qualification. The pinned Python is a managed
+venv, so the worker prepends its base interpreter's lib directory.
+
+Prepare an independently reviewed JSON evidence index outside both roots. Its only keys
+are `installed_weaver`, `tigris`, `site_inventory` and, if writers exceed one, `read_burst`.
+Each value must contain `file` (absolute path on the shared mount), `sha256` (its lowercase
+file checksum), `commit` (the exact source) and boolean `passed`. The Tigris record also
+needs `site` equal to `tigris` and `job` as a positive decimal string. The burst record needs
+integer `concurrent` at least as large as the writer limit. Keep the evidence readable for
+the whole study. File hashes and declarations are checked automatically. A human must
+verify that the underlying logs substantiate each claim.
+
+* Run the repository [test ladder](TESTING.md), including authoritative installed-Weaver
+  parity and the genuine Tigris production-worker miniature. Keep those results distinct
+  from the Hydra mechanics test.
+* Record Slurm account, QoS, valid partitions, four co-located Pascal GPUs, memory, time
+  limits, quota, shared-mount locking and hard-link behavior, accounting availability and
+  compute-node submission permission. The configured GPU profile is partition `gpus`,
+  account `default`, QoS `normal`, one node, one task, eight CPUs, typed
+  `gpu:geforce_gtx_1080_ti:4`. CPU tasks need a verified CPU partition, eight CPUs and 32 GiB.
+* Start with one writer if concurrent reads have not been measured. For more writers record
+  a representative concurrent cold read of the bundle and targets, including throughput,
+  memory and the absence of storage errors. The count limits concurrent **fits**, each using
+  four cards. A slower wave can hold up the next wave.
+* Choose `operator` for manual waves or `auto` if CPU workers may submit the next wave.
+  Automatic release must also work in qualification. Each helper has an `afterany`
+  dependency on the exact accepted wave. No GPU waits for a parent to finish.
+
+## 4. Technical plan and separate approval
+
+Refresh available bytes and inodes **after** staging. `SITE_MINUTES` is the verified ceiling,
+at most 2,880. The initial host profile needs 196,608 MiB. Values in angle brackets in
+narrative text are never authorization strings.
+
+```bash
+TECH="$BASE/campaigns/tech_${TECH_PREFIX:?}_r1"
+ROOT="$BASE/campaigns/science_${SCIENCE_PREFIX:?}_r1"
+limits=(--writers "${WRITERS:?}" --site-minutes "${SITE_MINUTES:?}" --host-mib 196608
+        --cpu-partition "${CPU_PARTITION:?}" --mode "${MODE:?}")
+"${cmd[@]}" qualify-plan --technical-root "$TECH" --bundle "$BUNDLE" --commit "$COMMIT" \
+  --evidence "${EVIDENCE:?}" --free-bytes "${FREE_BYTES:?}" --free-inodes "${FREE_INODES:?}" "${limits[@]}"
+"${cmd[@]}" dry-run --root "$TECH"
+```
+
+Inspect all commands, attempt paths, dependencies, profiles, GPU type, storage budget and
+source. Obtain explicit technical authorization for the exact printed `QUALIFY_…` token.
+Use the launcher once per action with a fresh launch directory.
+
+```bash
+launch="$PROJECT_DIR/scripts/launch_run3_hydra.sh"
+bash "$launch" "$PROJECT_DIR" "$TECH.launch1" qualify --plan "$TECH/plan.json" --approval "${TECH_APPROVAL:?}"
+tail -n 60 "$TECH.launch1/launcher.log"
+"${cmd[@]}" status --root "$TECH"
+```
+
+A zero launcher exit covers that submission action only. The scheduler owns accepted jobs.
+Use section 6 for later waves. Expect one mechanics task, 60 independent miniatures,
+48 full-layout technical profiles, and a CPU acceptance job. Each profile measures three
+trials with a warmup, four blocks of 64 updates, a tail, validation, state writing and
+replay. Producers also exercise a full-size TRAIN export from the selected miniature.
+This is substantial GPU work. Verify admission before any science submission. Peak device
+memory must stay within 90%, host requests cover measured peaks at 85% utilization, and
+time requests include a 25% margin plus 15 minutes. A fit exceeding site time needs a
+separately engineered and requalified execution profile. Never shrink the scientific batch
+or silently drop a loss.
+
+```bash
+"${cmd[@]}" verify --complete --root "$TECH"
+"${cmd[@]}" retirement-plan --root "$TECH"
+```
+
+The second command previews optional reclamation of technical `benchmark.npz` files.
+Only after review and separate approval, `retire-profiles --root "$TECH" --approval "$RETIRE_APPROVAL"`
+with the printed `RETIRE_…` token verifies every payload before removal. The 15 technical
+producer benchmark files can total about 7 GiB. It keeps all qualification receipts, mini
+fits, science files and inputs. If interrupted, rerun the same reviewed retirement.
+No other manual cleanup is part of the workflow.
+
+## 5. Science registration
+
+Inspect `accepted.json`, including the cold rebuild overhead, per-fit requests and cache
+placement. Keep the study on the same source, environment and hardware. Refresh quota
+again after technical work, including any other reservations. Do not charge the same
+existing files twice. A science profile may lower writer concurrency or use operator mode.
+Never increase concurrency beyond the qualified limit.
+
+```bash
+"${cmd[@]}" register --root "$ROOT" --bundle "$BUNDLE" --commit "$COMMIT" \
+  --qualification "$TECH/accepted.json" --free-bytes "${SCIENCE_FREE_BYTES:?}" \
+  --free-inodes "${SCIENCE_FREE_INODES:?}" "${limits[@]}"
+"${cmd[@]}" dry-run --root "$ROOT"
+```
+
+Review the 60 four-GPU jobs and CPU report. After separate science authorization only,
+supply the printed `SCIENCE_…` token.
+
+```bash
+bash "$launch" "$PROJECT_DIR" "$ROOT.launch1" submit --root "$ROOT" --approval "${SCIENCE_APPROVAL:?}"
+```
+
+## 6. Progress, interruptions and final audit
+
+Set `STUDY` to the relevant root and `APPROVAL` to its original plan token. Inspect Slurm
+and `attempts/<task>/<attempt>/slurm-<job>.out`. Status shows missing parents, job IDs,
+the latest committed epoch, best epoch and provisional recovery when both anchors exist.
+In operator mode use a fresh launch directory after a wave settles.
+
+```bash
+"${cmd[@]}" status --root "$STUDY"
+squeue --me -o '%.18i %.38j %.10T %.12M %R'
+bash "$launch" "$PROJECT_DIR" "${NEXT_LAUNCH:?}" advance --root "$STUDY" --approval "$APPROVAL"
+```
+
+An unknown accounting state blocks release. Let accounting settle. A lost response blocks
+a new attempt until the exact task and job are reconciled with owner, name and comment
+from the intent. Check for duplicate matches first. Never guess an ID.
+
+```bash
+"${cmd[@]}" reconcile --root "$STUDY" --fit "$TASK" --job "$JOB"
+```
+
+If site records establish non-acceptance, save a JSON proof with the intent's `content_hash`
+as `intent`, boolean `confirmed_not_accepted`, nonempty `accounting_review` and `queue_review`,
+and `operator` equal to the login user. Review this evidence and use `confirm-rejection`
+with `--root`, `--fit`, `--proof` and `--approval` equal to `REJECT_` followed by the SHA-256
+of sorted compact JSON with ASCII escapes. An empty attempt that predates the intent must
+first be inspected for an interrupted journal. An accepted job cannot be rejected this way.
+
+For a confirmed failure, resolve the cause. Once the current wave has settled, review
+the exact next attempt. Use a fresh path outside the study for the review file.
+
+```bash
+(set -C && "${cmd[@]}" recover-plan --root "$STUDY" --fit "$TASK" > "${RETRY_PLAN:?}")
+cat "$RETRY_PLAN"
+bash "$launch" "$PROJECT_DIR" "${RETRY_LAUNCH:?}" recover --plan "$RETRY_PLAN" --approval "${RETRY_APPROVAL:?}"
+```
+
+Use `RETRY_` followed by the reviewed plan's top-level `content_hash`. Partial epochs
+restart at the previous committed boundary. An export-only retry reuses the recorded winner.
+A changed runtime, corrupt committed payload, changed source or unqualified resource profile
+requires investigation and a new reviewed release. Poor scores do not trigger retries.
+
+```bash
+"${cmd[@]}" verify --complete --root "$ROOT"
+"${cmd[@]}" report --root "$ROOT"
+```
+
+Keep `report/<hash>/results.json`, `results.md`, `fits.csv`, `comparisons.csv`,
+`rejection.csv`, `uncertainty.csv`, `epochs.csv`, `gradients.csv`, `interactions.csv`
+and `shortlist.json`. The epoch table includes draw-weighted loss contributions.
+The gradient table uses the first batch of probe epochs. Compare every student with
+R00, M0HLT and OFFLINE. Treat the 68% intervals as paired validation uncertainty for
+fixed models. The screen authorizes neither seed repeats nor a final test.

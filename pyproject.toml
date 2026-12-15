@@ -49,6 +49,7 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
+"hlt_classification.run3_hydra" = ["registry.json"]
 "hlt_classification.scouting" = ["resources/fitted_strict_v1/*"]
 
 [tool.pytest.ini_options]

@@ -1,5 +1,18 @@
 # Legacy Donor-Source Map
 
+## 2026-12-15 Run 3 Hydra 60-fit supervision
+
+No external donor file was copied or migrated. The new
+[`run3_hydra`](../src/hlt_classification/run3_hydra/) package composes
+in-repository code from the working base `62dd01da73db59f1ff8a1ba75443644a32ebb92a`.
+It imports the Run 3 pilot contracts, sampling, transfer, population, views, model,
+objectives, learning-rate clock and reporting functions. It also uses the existing
+Scouting schema and labels, model configuration and cache hashing utilities.
+The [implementation plan](plans/RUN3_SCOUTING_OFFLINE_SUPERVISION_HYDRA_IMPLEMENTATION_PLAN.md)
+identifies the earlier research and engineering references. The new registry, target
+builders, four-device worker, restart, admission and reporting contracts live separately.
+No Run 2 campaign, Oscar weights, external repository or `Fresh_check` runtime is needed.
+
 ## 2026-12-06: D20 600k strength/timing follow-up
 
 Inspection/adaptation commit: c488944490fbd169e2d8b000745553e9655f0e8a.

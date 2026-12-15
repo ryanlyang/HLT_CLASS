@@ -1,5 +1,69 @@
 # Current Handoff
 
+## 2026-12-15 Run 3 Hydra staging
+
+The [stage command](RUN3_SCOUTING_HYDRA_RUNBOOK.md#2-later-staging) now
+accepts an optional local SSH identity, including the Brown CS key. The
+local inventory confirmed the pinned 44 files totaling 5,602,404,705 bytes.
+Three focused tests passed, including a local transfer subprocess with a
+binary fixture and identical retry. The operator's authenticated upload log
+confirmed 44/44 files verified at
+`/cs/home/rlyang/hlt_u100_pairs/run3_hydra/datasets/0b46575fe616b8e4`.
+The operator reported 47G free before transfer. Check current unreserved space,
+the pinned managed environment and the clean pushed source before qualification.
+Staging submitted no jobs. No scientific contract or donor changed.
+
+## 2026-12-15 Run 3 Hydra local implementation
+
+The [v2 plan](plans/RUN3_SCOUTING_OFFLINE_SUPERVISION_HYDRA_IMPLEMENTATION_PLAN.md)
+and [contract](contracts/RUN3_SCOUTING_HYDRA.md) supersede the 48-fit draft.
+The [registry](../src/hlt_classification/run3_hydra/registry.json) defines 15
+producers and references plus 45 Scouting-only students. The original 600,000
+TRAIN and 100,000 validation pairs are unchanged. Each epoch draws 100,000 per
+class with replacement, without pT balancing. All students keep the R00 losses.
+Each new non-reconstruction family adds 10. Each of R06, R07 and R08 uses 2
+with four extra fits at 0.5, 5, 10 and 30. The controls and combinations share
+their constituent weights. No Oscar checkpoint initialization or inference fusion.
+
+The [implementation](../src/hlt_classification/run3_hydra/) includes view and
+target builders, teacher and student networks, four-replica training, restart,
+cache planning, qualification, submission receipts, independent Scouting replay
+and paired validation reporting. The [runbook](RUN3_SCOUTING_HYDRA_RUNBOOK.md)
+gives the CLI, tests, release gates and retry protocol. The
+[source map](LEGACY_SOURCE_MAP.md) records local reuse. No external migration.
+
+Local evidence from the tagging-hlt environment and pinned Weaver copy
+
+* The broader compatibility run passed 463 tests across Run 3, Scouting
+  foundation and target diversity, including that older 122-fit synthetic
+  cycle. After the CONTEXT fix the focused Run 3 and Scouting suite passed
+  88 tests with all three opt-ins enabled. Three new alignment tests passed
+  separately for strict matching, angular rings and masked projections.
+  Counts overlap between runs. The 24 bootstrap metrics matched explicit
+  resampling on a simulated 100,000-row split. Local checks covered the
+  registry pin, three shell scripts, Bash examples and 66 document links.
+* Isolated inventory validated all 44 files and 5,602,404,705 bytes. The
+  example preview has 60 jobs requesting four GTX 1080 Ti each and a CPU
+  report. Simulated Slurm exercised all 110 technical and 61 science tasks,
+  including wave transitions, submission ambiguity and retry handling.
+* A reduced synthetic cycle exercised all 60 IDs on four logical CPU shards,
+  training, publishing and checking the stripped student replays, R00/C03
+  equality, report output and corrupt-parent rejection. A warm-trimmer test
+  reproduced a CONTEXT failure on short sequences. Masking invalid indices
+  before the gather fixed it and preserved the evidence with padding removed.
+* A local single-GPU exercise used serial shards on an RTX 2000 Ada laptop
+  for 15 model layouts. R08_W30 also ran two full-strength updates with the
+  real 8,192-jet miniature TRAIN population, measured object targets, simulated
+  teacher outputs and batches of 128 and 64. All TRAIN discrete reconstruction
+  fields passed category and bit checks. No scientific performance estimate.
+
+No transfer, remote job, final-test access or production approval. Next obtain
+a clean pushed source, authoritative installed-Weaver parity, the genuine
+Tigris production-worker miniature and site evidence. After separate permission,
+stage and qualify on Hydra with four real GPUs per fit. Use measured memory,
+walltime, concurrency and cache overhead to review the complete dry plan
+before science authorization.
+
 ## 2026-12-06: Isolated D20 600k follow-up implementation
 
 A subsequent completion audit added authenticated22-cell existing-reference
