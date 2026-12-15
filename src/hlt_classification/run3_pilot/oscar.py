@@ -11,7 +11,7 @@ import sys
 import time
 
 from ..data.cache_contracts import sha256_file, write_immutable_json
-from . import contracts as c, transfer
+from . import contracts as c, transfer, sampling
 
 BASE = Path("/oscar/home/rlyang/hlt_classification")
 RUNTIME = BASE / "environments/new_balanced_oscar_v1"
@@ -19,7 +19,9 @@ SCRATCH = Path("/oscar/scratch/rlyang/hlt_classification")
 PROJECT = Path(__file__).resolve().parents[3]
 WORKER = "sbatch/run_run3_pilot.sh"
 REQUIRED = (WORKER, "sbatch/run3_pilot_environment.sh", "scripts/run3_pilot.py", "scripts/queue_run3_pilot.sh",
-            "tests/test_run3_campaign.py", "docs/plans/RUN3_SCOUTING_PILOT.md")
+            "tests/test_run3_campaign.py", "docs/plans/RUN3_SCOUTING_PILOT.md",
+            "tests/test_run3_class_balanced.py", "docs/RUN3_SCOUTING_CLASS_BALANCED_OSCAR.md",
+            "docs/plans/RUN3_SCOUTING_CLASS_BALANCED_PLAN.md")
 HOURS = dict(prepare=24, miniature=4, M0HLT=12, OFFLINE=12, CONCAT=24, DE050=12, DE000=12)
 GIB = 2**30
 
@@ -60,10 +62,32 @@ def environment():
                 particle_transformer=sha256_file(path))
 
 
-def locations(commit, mode, run):
+def _balanced(spec):
+    profile = spec.get("sampling_profile")
+    if profile not in (None, sampling.PROFILE):
+        raise ValueError("Unknown sampling profile")
+    return profile == sampling.PROFILE
+
+
+def _recipe(mode, class_balanced):
+    return sampling.recipe(mode) if class_balanced else c.recipe(mode)
+
+
+def read_spec(path):
+    obj = c.load_json(path)
+    kind = "BALANCED_SPEC" if _balanced(obj) else "SPEC"
+    return c.read(path, kind)
+
+
+def _job_prefix(class_balanced):
+    return "r3scb_" if class_balanced else "r3sc_"
+
+
+def locations(commit, mode, run, class_balanced=False):
     if mode not in ("mini", "pilot") or not re.fullmatch(r"r[1-9][0-9]*", run):
         raise ValueError("Expected mode mini or pilot and a run such as r1")
-    name = f"run3_scouting_{commit[:8]}_{run}"
+    prefix = "run3_scouting_balanced" if class_balanced else "run3_scouting"
+    name = f"{prefix}_{commit[:8]}_{run}"
     return BASE/"checkpoints"/name/mode, SCRATCH/"caches"/name/mode
 
 
@@ -83,7 +107,7 @@ def commands(spec):
         args = ["sbatch", "--parsable", "--no-requeue", "--nodes=1", "--ntasks=1",
                 "--export=NONE", "--account=default", "--cpus-per-task=6", "--mem=64000M",
                 "--partition=" + ("gpu" if gpu else "batch"), f"--time={HOURS[task]}:00:00",
-                "--job-name=r3sc_" + task, "--chdir=" + spec["source"]["project"],
+                "--job-name=" + _job_prefix(_balanced(spec)) + task, "--chdir=" + spec["source"]["project"],
                 "--output=" + str(Path(spec["root"]) / (task+"-%j.out"))]
         if gpu:
             args += ["--qos=norm-gpu", "--gres=gpu:l40s:1"]
@@ -94,15 +118,17 @@ def commands(spec):
 
 def measurements(spec, cache, results, capacity):
     """Conservative compute projection from all five miniature fits. No quality gates."""
+    balanced = _balanced(spec)
     def count(mode, role):
-        return sum(c.recipe(mode)["quotas"][role])
-    train = count("pilot", "train") / count("mini", "train")
+        return sum(_recipe(mode, balanced)["quotas"][role])
+    population_ratio = count("pilot", "train") / count("mini", "train")
+    train = sampling.draws(_recipe("pilot", balanced)) / sampling.draws(_recipe("mini", balanced))
     valid = count("pilot", "validation") / count("mini", "validation")
-    epochs = c.recipe("pilot")["epochs"]
-    seconds = {"prepare": cache["seconds"] * max(train, valid)}
+    epochs = _recipe("pilot", balanced)["epochs"]
+    seconds = {"prepare": cache["seconds"] * max(population_ratio, valid)}
     for name, result in results.items():
         seconds[name] = (epochs*(result["train_seconds"]*train + result["validation_seconds"]*valid)
-                         + result["export_seconds"]*train)
+                         + result["export_seconds"]*population_ratio)
     peak = max(r["gpu_reserved_bytes"] for r in results.values())
     if set(results) != set(c.STAGES) or not 0 < peak < .94*capacity:
         raise ValueError("Incomplete miniature or insufficient GPU memory margin")
@@ -131,42 +157,45 @@ def _qualification(spec):
     receipt = c.read(root/"qualification.json", "QUALIFICATION",
                      dict(spec=spec["content_hash"], results=final["content_hash"]))
     _accepted(spec, "prepare", cache["job"]["attempt"], cache["job"]["id"])
-    _terminal(cache["job"]["id"], "prepare", success=True)
+    _terminal(cache["job"]["id"], "prepare", success=True, class_balanced=_balanced(spec))
     attempt = _accepted(spec, "miniature", receipt["attempt"], receipt["job"])
     if (attempt["job"] != receipt["job"]
             or receipt["resources"] != measurements(spec, cache, fits, receipt["resources"]["capacity"])
             or "L40S" not in receipt["gpu"].upper()):
         raise ValueError("Site qualification differs")
-    _terminal(attempt["job"], "miniature", success=True)
+    _terminal(attempt["job"], "miniature", success=True, class_balanced=_balanced(spec))
     return receipt["content_hash"]
 
 
-def specification(commit, mode, run):
-    root, cache = locations(commit, mode, run)
+def specification(commit, mode, run, class_balanced=False):
+    root, cache = locations(commit, mode, run, class_balanced)
     src, env = source(commit), environment()
     bundle = Path(transfer.DEST)/transfer.LOCKED_BUNDLE[:16]
     parents = dict(bundle=transfer.LOCKED_BUNDLE)
     if mode == "pilot":
-        mini = c.read(root.parent/"mini"/"campaign_spec.json", "SPEC")
+        mini = read_spec(root.parent/"mini"/"campaign_spec.json")
         if (mini["source"] != src or mini["environment"] != env or mini["parents"] != parents
-                or mini["recipe"] != c.recipe("mini") or mini["root"] != str(root.parent/"mini")
+                or _balanced(mini) != class_balanced
+                or mini["recipe"] != _recipe("mini", class_balanced) or mini["root"] != str(root.parent/"mini")
                 or mini["bundle"] != str(bundle) or mini["run"] != run):
             raise ValueError("A matching Oscar miniature is required")
         parents["qualification"] = _qualification(mini)
-    return c.record("SPEC", parents, run=run, root=str(root), cache=str(cache), bundle=str(bundle),
-                    source=src, environment=env, recipe=c.recipe(mode), dependencies=dependencies(mode),
+    fields = dict(sampling_profile=sampling.PROFILE) if class_balanced else {}
+    return c.record("BALANCED_SPEC" if class_balanced else "SPEC", parents,
+                    run=run, root=str(root), cache=str(cache), bundle=str(bundle),
+                    source=src, environment=env, recipe=_recipe(mode, class_balanced), dependencies=dependencies(mode),
                     evaluation_scope="development_validation", final_test_accessed=False,
-                    event_independence_verified=False)
+                    event_independence_verified=False, **fields)
 
 
-def _terminal(job, task, *, success=False):
+def _terminal(job, task, *, success=False, class_balanced=False):
     output = _run(["sacct", "-S", "now-60days", "-n", "-X", "-P", "-j", job,
                    "-o", "JobIDRaw,JobName%80,User,State%40,ExitCode"])
     fields = output.split("|")
     allowed = {"COMPLETED"} if success else {
         "COMPLETED", "FAILED", "TIMEOUT", "OUT_OF_MEMORY", "CANCELLED", "PREEMPTED", "NODE_FAIL"}
     if (len(output.splitlines()) != 1 or len(fields) < 5
-            or fields[:3] != [job, "r3sc_"+task, "rlyang"] or fields[3].split(" ")[0] not in allowed
+            or fields[:3] != [job, _job_prefix(class_balanced)+task, "rlyang"] or fields[3].split(" ")[0] not in allowed
             or success and fields[4] != "0:0"):
         raise ValueError(f"Check terminal Oscar accounting for {task}, job {job}: {output}")
 
@@ -205,7 +234,7 @@ def _remaining(spec, attempt):
             raise ValueError("Submission ledger incomplete")
         for task, job in ledger["jobs"].items():
             _accepted(spec, task, prev, job)
-            _terminal(job, task)
+            _terminal(job, task, class_balanced=_balanced(spec))
     if (root/"population.json").exists():
         cache = _population(spec)
         tasks.remove("prepare")
@@ -223,7 +252,7 @@ def _remaining(spec, attempt):
 
 def submit(spec, home_gib, scratch_gib, attempt, execute=None):
     mode = spec["recipe"]["mode"]
-    if spec["dependencies"] != dependencies(mode) or spec["recipe"] != c.recipe(mode):
+    if spec["dependencies"] != dependencies(mode) or spec["recipe"] != _recipe(mode, _balanced(spec)):
         raise ValueError("Unregistered schedule or job dependencies")
     if mode == "pilot" and not spec["parents"].get("qualification"):
         raise PermissionError("Run the matching miniature first")
@@ -245,7 +274,7 @@ def submit(spec, home_gib, scratch_gib, attempt, execute=None):
         root.mkdir(parents=True, exist_ok=False)
         Path(spec["cache"]).mkdir(parents=True, exist_ok=False)
         write_immutable_json(path, spec)
-    if (c.read(path, "SPEC") != spec or not Path(spec["cache"]).is_dir()
+    if (read_spec(path) != spec or not Path(spec["cache"]).is_dir()
             or (folder/"claimed").exists() or (root/f"submit_{attempt+1}").exists()):
         raise ValueError("Changed, missing or already submitted campaign. Inspect its exact ledger.")
     tasks = _remaining(spec, attempt)
@@ -281,17 +310,18 @@ def submit(spec, home_gib, scratch_gib, attempt, execute=None):
 
 def worker(root, task, attempt):
     root = Path(root)
-    spec = c.read(root/"campaign_spec.json", "SPEC")
+    spec = read_spec(root/"campaign_spec.json")
     job = os.environ["SLURM_JOB_ID"]
     mode = spec["recipe"]["mode"]
-    expected_root, expected_cache = locations(spec["source"]["commit"], mode, spec["run"])
+    balanced = _balanced(spec)
+    expected_root, expected_cache = locations(spec["source"]["commit"], mode, spec["run"], balanced)
     if (str(root) != spec["root"] or root != expected_root or Path(spec["cache"]) != expected_cache
             or task not in spec["dependencies"] or spec["parents"]["bundle"] != transfer.LOCKED_BUNDLE
             or spec["final_test_accessed"] is not False or spec["evaluation_scope"] != "development_validation"
             or (mode == "pilot" and not spec["parents"].get("qualification"))
-            or os.environ.get("SLURM_JOB_NAME") != "r3sc_"+task or os.environ.get("USER") != "rlyang"
+            or os.environ.get("SLURM_JOB_NAME") != _job_prefix(balanced)+task or os.environ.get("USER") != "rlyang"
             or source(spec["source"]["commit"]) != spec["source"] or environment() != spec["environment"]
-            or c.recipe(spec["recipe"]["mode"]) != spec["recipe"]
+            or _recipe(mode, balanced) != spec["recipe"]
             or spec["dependencies"] != dependencies(spec["recipe"]["mode"])):
         raise ValueError("Foreign job, source or environment")
     # A very fast scheduler can start a job before sbatch returns its ID.

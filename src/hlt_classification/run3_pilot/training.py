@@ -10,7 +10,7 @@ import numpy as np
 import torch
 
 from ..data.cache_contracts import atomic_publish_bytes, load_npz_arrays
-from . import contracts as c, objectives, population, reporting
+from . import contracts as c, objectives, population, reporting, sampling
 from .model import PilotFit
 
 
@@ -72,7 +72,7 @@ def _epoch(net, optimizer, stage, train, banks, matching, recipe, epoch, device)
     start = monotonic()
     net.train()
     _seed(recipe["seed"] + epoch)
-    order = np.random.default_rng([recipe["seed"], epoch]).permutation(len(train.ids))
+    order = sampling.order(train, recipe, epoch)
     neg_rng = np.random.default_rng([recipe["seed"], epoch, 1])
     batch = recipe["batch"]
     steps = math.ceil(len(order) / batch)
@@ -143,6 +143,8 @@ def _restore(folder, parents, recipe, stage):
         row = c.read(path, "EPOCH", previous)
         if row["epoch"] != i or row["stage"] != stage:
             raise ValueError("Invalid epoch history")
+        if recipe["sampler"] == sampling.SAMPLER:
+            sampling.validate_evidence(row["sampling"], recipe, i)
         rows.append(row)
         previous = dict(parents, previous=row["content_hash"])
     return rows, previous
@@ -185,6 +187,10 @@ def fit(spec, cache, stage, device, job):
     optimizer = torch.optim.AdamW(net.parameters(), lr=recipe["peak_lr"], betas=tuple(recipe["betas"]),
                                   eps=recipe["eps"], weight_decay=recipe["weight_decay"])
     rows, previous = _restore(folder, parents, recipe, stage)
+    if recipe["sampler"] == sampling.SAMPLER:
+        for row in rows:
+            if row["sampling"] != sampling.evidence(train, recipe, row["epoch"]):
+                raise ValueError("Balanced epoch identity order changed")
     if rows:
         state = _checkpoint(folder, rows[-1])
         net.load_state_dict(state["net"])
@@ -206,10 +212,16 @@ def fit(spec, cache, stage, device, job):
         state = dict(net=net.state_dict(), trim=_trim(net), optimizer=optimizer.state_dict(),
                      parents=previous, stage=stage, epoch=epoch)
         checkpoint = c.save_state(folder / f"epoch_{epoch:02d}.pt", state)
+        exposure = {}
+        if recipe["sampler"] == sampling.SAMPLER:
+            exposure["sampling"] = sampling.evidence(train, recipe, epoch)
+            print(f"{stage} epoch {epoch} class exposures {exposure['sampling']['class_exposures']} "
+                  f"unique jets {exposure['sampling']['unique_jets']}", flush=True)
         row = c.publish(folder / f"epoch_{epoch:02d}.json", "EPOCH", previous,
                         stage=stage, epoch=epoch, job=job, losses=losses, validation=metrics,
                         recovery_pct=recovered,
-                        checkpoint=checkpoint, train_seconds=trained-begin, validation_seconds=elapsed-trained)
+                        checkpoint=checkpoint, train_seconds=trained-begin, validation_seconds=elapsed-trained,
+                        **exposure)
         rows.append(row)
         previous = dict(parents, previous=row["content_hash"])
         detail = ""
@@ -267,6 +279,9 @@ def summarize(spec, cache):
             raise ValueError("Saved validation metrics differ")
     summary = reporting.comparison(results)
     text = reporting.display(summary)
+    if spec["recipe"]["sampler"] == sampling.SAMPLER:
+        text = ("Equal-class TRAIN sampling with replacement | "
+                f"{sampling.draws(spec['recipe']):,} exposures per epoch | validation unchanged\n" + text)
     atomic_publish_bytes(root / "results.txt", text.encode())
     print(text, flush=True)
     return c.publish(root / "results.json", "RESULTS", _parents(spec, cache, results),

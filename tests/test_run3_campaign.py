@@ -162,7 +162,8 @@ def test_five_real_fits_export_resume_and_tamper(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("mode", ["pilot", "mini"])
-def test_plan_dependency_jobs_and_single_use(tmp_path, monkeypatch, mode):
+@pytest.mark.parametrize("balanced", [False, True])
+def test_plan_dependency_jobs_and_single_use(tmp_path, monkeypatch, mode, balanced):
     monkeypatch.setenv("USER", "rlyang")
     monkeypatch.setattr(oscar, "BASE", tmp_path)
     monkeypatch.setattr(oscar, "SCRATCH", tmp_path)
@@ -179,9 +180,11 @@ def test_plan_dependency_jobs_and_single_use(tmp_path, monkeypatch, mode):
     parents = {"bundle": "abc"}
     if mode == "pilot":
         parents["qualification"] = "mock"
-    spec = c.record("SPEC", parents, root=str(root), cache=str(tmp_path/"scratch"),
-                    source=dict(project="/project"), recipe=c.recipe(mode), bundle="/bundle",
-                    dependencies=oscar.dependencies(mode))
+    extra = {"sampling_profile":"equal_class"} if balanced else {}
+    spec = c.record("BALANCED_SPEC" if balanced else "SPEC", parents,
+                    root=str(root), cache=str(tmp_path/"scratch"),
+                    source=dict(project="/project"), recipe=oscar._recipe(mode, balanced), bundle="/bundle",
+                    dependencies=oscar.dependencies(mode), **extra)
     with pytest.raises(ValueError, match="GiB"):
         oscar.submit(spec, 0, 0, 1)
     oscar.submit(spec, 10, 100, 1)
