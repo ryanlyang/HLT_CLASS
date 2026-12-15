@@ -1,5 +1,78 @@
 # Current Handoff
 
+## 2026-12-15 Run 3 Hydra-only qualification
+
+The [active plan](plans/RUN3_SCOUTING_OFFLINE_SUPERVISION_HYDRA_IMPLEMENTATION_PLAN.md#132-evidence-sequence-before-scientific-release)
+now uses genuine Run 3 miniatures on Hydra for the production-worker
+requirement. This supersedes the earlier Tigris prerequisite for this study
+only. The [site evidence policy](contracts/RUN3_SCOUTING_HYDRA.md#hydra-qualification)
+is `SCOUTING_RUN3_HYDRA_SITE_EVIDENCE/v1`. The 60-fit scientific registry,
+four-GPU profile, other campaigns and sealed test boundary are unchanged.
+No donor files were migrated.
+
+Three local regression tests passed for the evidence keys, registration
+and reload, and the acceptance job's result binding. The earlier CPU checks
+below belong to `54c844b3408d`. Publish the new source and repeat the Hydra
+checks on its detached checkout. Reuse the verified dataset and runtime.
+Review site limits and concurrent reads before the technical dry run.
+No remote launch or four-card result is recorded for this revision.
+
+## 2026-12-15 Run 3 Hydra installed-Weaver checks
+
+For commit `54c844b3408d92239d8286d1ea815276366053e3` the operator
+reported all three installed-Weaver CPU FP32 validators passed. M0HLT,
+OFFLINE, CONCAT, DE050 and R00 also passed comparisons on real TRAIN masks,
+including embeddings, logits, gradients, state and RNG. The helper reported
+no submissions. Jobs listed in its accounting query belong to the user's
+account and do not establish any Run 3 submission.
+
+The reported directory is
+`/cs/home/rlyang/hlt_u100_pairs/run3_hydra/checks_54c844b3408d.R9dBA7c2`.
+The operator log gives the following file SHA-256 values.
+
+| File | SHA-256 |
+| --- | --- |
+| `installed_weaver.json` | `cf714670933a5882f0405e6a3d1f8b212450b0e6a85e6e97e11f0da195d472b3` |
+| `site_observations.json` | `fcf84fd9a71e0d0c957bed5391114fada0be58e3cf26c95e81d07919a6f03a1a` |
+
+Remote files have not been independently read back. Site observations still
+need review. No genuine [Tigris miniature](TIGRIS_ACCEPTANCE.md) evidence
+for this commit is recorded here. The [runbook](RUN3_SCOUTING_HYDRA_RUNBOOK.md#3-exact-source-environment-and-independent-evidence)
+also requires measured shared reads before concurrent fits. Four-card
+Hydra mechanics, qualification and training remain pending.
+
+## 2026-12-15 Run 3 Hydra Slurm estimate
+
+The operator's Hydra inventory showed account `default`, QoS `normal`,
+GPU partition `gpus` and CPU partition `compute`. The 48-hour, 8-CPU,
+196608 MiB, four GTX 1080 Ti `sbatch --test-only` command returned an
+estimate on gpu1703. The estimate ID 364360 is not a submitted job.
+Six idle Ti nodes in that snapshot met the initial host memory request.
+The four 128000 MiB Ti nodes could not fit it. Personal quota, reservations
+and real device performance remain unverified.
+
+A local FP32 rehearsal passed three repository Weaver validators and exact
+native comparisons for M0HLT, OFFLINE, CONCAT, DE050 and R00 using eight
+real TRAIN rows, with gradients, masks, RNG, reload and evaluation checks.
+This used the local Weaver copy. Hydra numerical evidence, site review,
+Tigris and actual four-GPU qualification are pending. No scientific changes.
+
+## 2026-12-15 Run 3 Hydra checkout verified
+
+The operator's push and Hydra logs confirm commit
+`54c844b3408d92239d8286d1ea815276366053e3` on main and a clean detached
+checkout at `/cs/home/rlyang/hlt_u100_pairs/code_run3_hydra_54c844b3408d`.
+The existing `environment_pair_hydra_v1` passed the managed interpreter,
+library and Weaver checks. The checkout verified all 44 staged files again
+and loaded 60 fits and 48 cost profiles. The technical prefix is
+`7a0e1e1d8df2` and the development validation prefix is `12bf9e6274ae`.
+The shared mount reported 42G available after staging. Personal unreserved
+capacity remains to be confirmed. The checkout command submitted no jobs.
+
+Next collect [site and release evidence](RUN3_SCOUTING_HYDRA_RUNBOOK.md#3-exact-source-environment-and-independent-evidence)
+for this commit, including installed-Weaver numerical parity and the genuine
+Tigris miniature. Hydra four-GPU qualification and science remain pending.
+
 ## 2026-12-15 Run 3 Hydra staging
 
 The [stage command](RUN3_SCOUTING_HYDRA_RUNBOOK.md#2-later-staging) now

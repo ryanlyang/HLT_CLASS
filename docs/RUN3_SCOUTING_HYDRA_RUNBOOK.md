@@ -70,7 +70,7 @@ is unavailable, confirm the usable personal allowance through the site's storage
 information. Filesystem capacity alone may overstate the available space.
 
 ```powershell
-$freeGiB = [long](Read-Host 'Unreserved whole GiB on Hydra before staging')
+[long]$freeGiB = Read-Host 'Unreserved whole GiB on Hydra before staging'
 $env:STAGE_FREE_BYTES = $freeGiB * 1GB
 python -I -B -u scripts/run3_hydra.py stage --bundle $env:R3H_BUNDLE --host $env:HYDRA_SSH --identity $key --free-bytes $env:STAGE_FREE_BYTES --upload
 ```
@@ -107,18 +107,28 @@ Normal job retries use the original root. Read [site.py](../src/hlt_classificati
 for the runtime pins. Resolve a mismatch before qualification. The pinned Python is a managed
 venv, so the worker prepends its base interpreter's lib directory.
 
-Prepare an independently reviewed JSON evidence index outside both roots. Its only keys
-are `installed_weaver`, `tigris`, `site_inventory` and, if writers exceed one, `read_burst`.
-Each value must contain `file` (absolute path on the shared mount), `sha256` (its lowercase
-file checksum), `commit` (the exact source) and boolean `passed`. The Tigris record also
-needs `site` equal to `tigris` and `job` as a positive decimal string. The burst record needs
-integer `concurrent` at least as large as the writer limit. Keep the evidence readable for
-the whole study. File hashes and declarations are checked automatically. A human must
-verify that the underlying logs substantiate each claim.
+Use the [Hydra qualification policy](contracts/RUN3_SCOUTING_HYDRA.md#hydra-qualification)
+printed under `site_evidence` by `design`. Prepare a reviewed JSON index outside both
+campaign roots. Use exactly the following top-level keys.
 
-* Run the repository [test ladder](TESTING.md), including authoritative installed-Weaver
-  parity and the genuine Tigris production-worker miniature. Keep those results distinct
-  from the Hydra mechanics test.
+| Key | When required | What to review |
+| --- | --- | --- |
+| `installed_weaver` | Always | Installed FP32 parity on Hydra with production widths and real TRAIN masks |
+| `site_inventory` | Always | Site limits, storage, Slurm and shared filesystem checks below |
+| `read_burst` | Only for multiple writers | Concurrent cold read measurements with integer `concurrent >= writers` |
+
+Each value contains `file` (absolute path on the shared mount), `sha256` (lowercase
+file checksum), `commit` (the exact source) and boolean `passed` set to true after
+review. Include `concurrent` in the burst entry. Keep the files readable throughout.
+The code verifies hashes and declarations. Review the logs for the underlying claims.
+After a source change, create the new detached checkout and repeat the checks there.
+Preserve earlier records under their original commit. Use the same verified bundle
+and managed environment if both pass validation again.
+
+* Follow the repository [test ladder](TESTING.md) with the Run 3 exception. The
+  technical graph runs the real miniatures through the Hydra production workers.
+  Its acceptance job verifies them before scientific registration. No other
+  cluster, prior miniature receipt or placeholder job ID is required.
 * Record Slurm account, QoS, valid partitions, four co-located Pascal GPUs, memory, time
   limits, quota, shared-mount locking and hard-link behavior, accounting availability and
   compute-node submission permission. The configured GPU profile is partition `gpus`,

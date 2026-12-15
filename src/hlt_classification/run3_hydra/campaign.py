@@ -6,12 +6,16 @@ from . import contracts as c, registry, resources as r, site, stage
 
 TECH,SCIENCE = c.SCOPES
 TASK = 'profile-'
+SITE_EVIDENCE = c.PREFIX+'SITE_EVIDENCE/v1'
+REQUIRED_CHECKS = ('installed_weaver','site_inventory')
 PRIORITY = ('OFFLINE','M0HLT','CONCAT','DE050','R00','COMMON','FROZEN','CONTEXT','T02',
             'T02_W10','R14','M01','R12','R13','C02','B04')
 
 
 def design():
     return dict(pin=registry.PIN,recipe=registry.recipe(),bundle=stage.transfer.LOCKED_BUNDLE,
+                site_evidence=dict(contract=SITE_EVIDENCE,required=list(REQUIRED_CHECKS),
+                                   concurrent='read_burst',site='hydra'),
                 fits=[s.record() for s in registry.FITS.values()],profiles=list(r.PROFILES),
                 assumptions=dict(epochs=900,draws=540000000,updates=4219200,eligible=42,
                                  partition='gpus',gpu=r.GPU,one_process=True,cpus=8,
@@ -40,20 +44,21 @@ def priority(name):
 
 
 def provenance(evidence,commit,limits):
-    """Review external site tests rather than treating local fixtures as release evidence."""
-    needed = {'tigris','installed_weaver','site_inventory'}
+    """Check prerequisites for the Hydra workers. Their miniatures run inside TECH."""
+    needed = set(REQUIRED_CHECKS)
     if limits['writers']>1:
         needed.add('read_burst')
-    c.require(set(evidence)==needed,'Missing qualification evidence')
+    c.require(isinstance(evidence,dict) and set(evidence)==needed,
+              'Expected Hydra evidence keys: '+', '.join(sorted(needed)))
     for k,item in evidence.items():
+        c.require(isinstance(item,dict) and isinstance(item.get('file'),str)
+                  and Path(item['file']).is_absolute(),'Invalid evidence path '+k)
         path = c.plain(item['file'])
-        c.require(item['commit']==commit and item['passed'] is True and path.is_file() and
-                  path.stat().st_size>0 and item['sha256']==c.sha256_file(path),'Invalid evidence '+k)
-        if k=='tigris':
-            c.require(item['site']=='tigris' and re.fullmatch('[1-9][0-9]*',item['job']),
-                      'Need a production-worker Tigris miniature')
+        c.require(item.get('commit')==commit and item.get('passed') is True and path.is_file() and
+                  path.stat().st_size>0 and item.get('sha256')==c.sha256_file(path),'Invalid evidence '+k)
         if k=='read_burst':
-            c.require(item['concurrent']>=limits['writers'],'Insufficient read-burst qualification')
+            c.require(type(item.get('concurrent')) is int and item['concurrent']>=limits['writers'],
+                      'Insufficient read-burst qualification')
     return evidence
 
 
@@ -119,7 +124,8 @@ def check_qualification(path,sources,environment,limits,mode):
               and (mode=='operator' or t['mode']=='auto'),'Qualification changed')
     from . import workflow
     obj = workflow.acceptance(tech)
-    c.require(c.parse(path)==obj and workflow.state(tech)['accept']['state']=='done',
+    accepted = workflow.outputs(tech,workflow.state(tech),['accept'])['accept']
+    c.require(c.parse(path)==obj and accepted['output']==obj['content_hash'],
               'Technical acceptance failed')
     return obj
 

@@ -365,23 +365,94 @@ def test_stage_identity_and_local_roundtrip(tmp_path,monkeypatch,capsys):
     assert 'Sending 0.' in capsys.readouterr().out
 
 
-def test_binding_drift(tmp_path,monkeypatch):
-    bundle = str(tmp_path/'bundle')
-    monkeypatch.setattr(stage,'DEST',bundle)
-    sources = dict(commit='a'*40,project='/tmp/code')
-    limits = r.quota(30*r.GIB,100000,1,2880,196608,'cpu')
-    spec = cp.bind(tmp_path,cp.TECH,sources,{},bundle,SimpleNamespace(fingerprints={}),limits,'auto',
-                   r.technical(limits),{})
+def site_proofs(folder,commit):
+    proofs = {}
+    for name in ('installed_weaver','site_inventory','read_burst'):
+        path = folder/(name+'.log')
+        path.write_bytes(name.encode())
+        proofs[name] = dict(file=str(path),sha256=c.sha256_file(path),commit=commit,passed=True)
+    proofs['read_burst']['concurrent'] = 3
+    return proofs
+
+
+def test_hydra_site_evidence(tmp_path):
+    commit = 'a'*40
+    proofs = site_proofs(tmp_path,commit)
+    single = {k:proofs[k] for k in ('installed_weaver','site_inventory')}
+    assert cp.provenance(single,commit,dict(writers=1))==single
+    assert cp.provenance(proofs,commit,dict(writers=3))==proofs
+    for k in single:
+        with pytest.raises(ValueError,match='evidence keys'):
+            cp.provenance({k:single[k]},commit,dict(writers=1))
+        for change in (dict(commit='b'*40),dict(passed=False),dict(sha256='0'*64),dict(file='relative')):
+            with pytest.raises(ValueError,match='evidence'):
+                cp.provenance({**single,k:{**single[k],**change}},commit,dict(writers=1))
+    with pytest.raises(ValueError,match='evidence keys'):
+        cp.provenance(dict(single,tigris=dict(site='tigris',job='1')),commit,dict(writers=1))
+    with pytest.raises(ValueError,match='evidence keys'):
+        cp.provenance(single,commit,dict(writers=2))
+    for n in (2,3.5,True):
+        with pytest.raises(ValueError,match='read-burst'):
+            cp.provenance(dict(proofs,read_burst=dict(proofs['read_burst'],concurrent=n)),
+                          commit,dict(writers=3))
+
+
+def test_hydra_qualification_registration_and_drift(tmp_path,monkeypatch):
+    from hlt_classification.run3_hydra import population
+    bundle = tmp_path/'bundle'
+    monkeypatch.setattr(stage,'HOME',str(tmp_path))
+    monkeypatch.setattr(stage,'DEST',str(bundle))
+    commit = 'a'*40
+    sources = dict(commit=commit,project='/tmp/code')
+    limits = r.quota(30*r.GIB,100000,3,2880,196608,'compute')
     monkeypatch.setattr(site,'source',lambda p,commit:sources)
     monkeypatch.setattr(site,'environment',lambda:{})
-    monkeypatch.setattr(cp,'provenance',lambda *args:None)
-    for name,data in [('spec',spec),('environment',{}),('source',sources),('design',cp.design()),
-                      ('plan',cp.plan(spec)),('evidence',{})]:
-        c.publish(tmp_path/(name+'.json'),data)
-    cp.load(tmp_path)
-    (tmp_path/'plan.json').write_text('{}')
-    with pytest.raises(ValueError):
-        cp.load(tmp_path)
+    monkeypatch.setattr(population,'register',lambda *_:SimpleNamespace(fingerprints={}))
+    monkeypatch.setattr(r,'headroom',lambda *_:None)
+    design = cli.dispatch(cli.parser().parse_args(['design','--commit',commit]),None)
+    assert design['site_evidence']['contract']=='SCOUTING_RUN3_HYDRA_SITE_EVIDENCE/v1'
+    root = tmp_path/'campaigns'/('tech_'+design['technical_prefix']+'_r1')
+    index = tmp_path/'review.json'
+    evidence = site_proofs(tmp_path,commit)
+    c.publish(index,evidence)
+    spec = cp.register(root,cp.TECH,bundle,commit,limits,'operator',index)
+    assert cp.load(root)==spec
+    graph = cp.plan(spec)['data']['graph']
+    assert set(graph['accept'])=={'mechanics',*reg.FITS,*(cp.TASK+k for k in r.PROFILES)}
+    assert [k for k,parents in graph.items() if not parents]==['mechanics']
+    # Site proofs alone must never qualify a science root.
+    science = root.parent/('science_'+design['development_validation_prefix']+'_r1')
+    with pytest.raises(ValueError,match='technical admission'):
+        cp.register(science,cp.SCIENCE,bundle,commit,limits,'operator',index)
+    assert not science.exists()
+    (tmp_path/'installed_weaver.log').write_bytes(b'changed')
+    with pytest.raises(ValueError,match='installed_weaver'):
+        cp.load(root)
+    (tmp_path/'installed_weaver.log').write_bytes(b'installed_weaver')
+    (root/'plan.json').write_text('{}')
+    with pytest.raises(ValueError,match='Plan or spec mismatch'):
+        cp.load(root)
+
+
+def test_science_needs_completed_hydra_acceptance(tmp_path,monkeypatch):
+    tech = local(tmp_path,tech=True)
+    inputs = dict(project='/tmp/code',commit='1'*40)
+    args = (tmp_path/'accepted.json',inputs,{},tech['data']['limits'],'operator')
+    obj = c.publish(args[0],c.record('QUALIFICATION',cp.TECH,tech['source'],
+                                   dict(spec=tech['content_hash']),admission={}))
+    monkeypatch.setattr(cp,'load',lambda _:tech)
+    monkeypatch.setattr(workflow,'acceptance',lambda _:obj)
+    row = dict(state='active',attempt=1)
+    monkeypatch.setattr(workflow,'state',lambda _:dict(accept=row))
+    result = dict(output='0'*64)
+    monkeypatch.setattr(s,'result',lambda *_:result)
+    with pytest.raises(ValueError,match='Incomplete scheduler closure'):
+        cp.check_qualification(*args)
+    row['state']='done'
+    with pytest.raises(ValueError,match='Technical acceptance failed'):
+        cp.check_qualification(*args)
+    result['output']=obj['content_hash']
+    assert cp.check_qualification(*args)==obj
 
 
 def test_restart_and_export_only(tmp_path,monkeypatch):

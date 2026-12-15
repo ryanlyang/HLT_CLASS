@@ -73,6 +73,27 @@ restore the same COMMON state and preserve its buffers. Their teacher-side class
 uses 0.75 truth CE and 0.25 OFFLINE KD, as does JOINT. C03 must reproduce the selected
 native R00 state exactly. A failure of this invariance is a technical failure.
 
+## Hydra qualification
+
+`SCOUTING_RUN3_HYDRA_SITE_EVIDENCE/v1` is the site policy in `design.json`.
+Its identity enters the specification through the design hash. The scientific
+registry, training schedule and artifact envelopes keep their v2 semantics.
+For this study the genuine miniature requirement is fulfilled on Hydra.
+
+* Admission to the technical phase requires exactly `installed_weaver` and
+  `site_inventory`, plus `read_burst` when `writers > 1`. Each reviewed record
+  binds a nonempty file by absolute path and SHA-256 to the exact release
+  commit with `passed: true`. The burst record also binds an integer
+  `concurrent` at least as large as `writers`. Registration and technical
+  reload both check these bindings. An index from the previous policy must
+  be regenerated for the new commit.
+* The technical graph starts with four-card mechanics. Its CPU acceptance job
+  depends on mechanics, all 60 real miniatures and 48 profiles. Science
+  registration requires a completed acceptance job whose output hash matches
+  the recomputed qualification and published `accepted.json`. Technical
+  registration and standalone parity logs cannot authorize training on the
+  full split. The full dry plan and separate operator approval remain required.
+
 ## Publication and restart
 
 Use `SCOUTING_RUN3_HYDRA_<KIND>/v2`, schema 2, sorted compact finite JSON, SHA-256 over

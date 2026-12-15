@@ -1303,7 +1303,7 @@ not admit its scientific work until the dependent gates are met.
 | 5 · Other targets | R01–R05, EXTRA, JOINT, MULTI, SCOUT_SV variants, R09–R11, R16–R19, C01 | All transform, presence, angular, membership and paired-head tests below pass. No training-time target becomes a classifier input. |
 | 6 · Sets and diversity | R06–R08, C03, T06, Q07, remaining W10 and five combinations | Exhaustive assignment tests, detach parity, Q07 global conditional means, graph isolation, all 60 forward/backward and export contracts exercised. |
 | 7 · Reporting and operations | Full report, uncertainty, frozen seed rule, CLI and worker scripts, submission journal, recovery tests | End-to-end synthetic DAG including negative controls, interrupted jobs, exact dry argv and nonmutation. One deliberately awful but valid teacher still releases all children. All 45 models stripped and reloaded. |
-| 8 · Qualification | Installed-Weaver parity, real production-worker Tigris miniature per repository, then fresh Hydra transport and real miniatures with the exact release source | Evidence below for every required shape/profile, measured storage and walltime, full dry plan, scientific task inventory, no technical artifact reusable as science. |
+| 8 · Qualification | Installed-Weaver parity on Hydra, four-GPU mechanics and real Run 3 miniatures through the Hydra production workers on the exact release source | Evidence below for every required shape/profile, measured storage and walltime, full dry plan, scientific task inventory, no technical artifact reusable as science. |
 | 9 · Release and audit | Separate operator-authorized scientific launch, monitor, verified closure and report | 60 unique accepted FIT receipts, 900 contiguous epochs, 45 Scouting-only prediction replays, exact registered parents and audited data access. Unavailable metrics retain counts and reasons. |
 
 ### 13.1 Minimum automated tests
@@ -1330,16 +1330,23 @@ ties separately. A failed tolerance requires root-cause review, never automatic 
 
 ### 13.2 Evidence sequence before scientific release
 
+For this 60-fit Run 3 campaign only, the approved Hydra qualification replaces the general
+Tigris miniature requirement in the repository transfer plan and agent instructions. The
+Hydra workers exercise the actual Scouting inputs, Pascal transport, training, export and
+replay used for this study. Tigris access, data and job IDs have no role in this campaign.
+The original transfer blocks and other studies retain their own requirements.
+
 1. Run focused tests with bytecode disabled, plus all affected pilot, Scouting, graph, transport, loss,
    state and reporting regressions. In the qualified environment run
    `python -B -m pytest -q -p no:cacheprovider` and `git diff --check`. Document failures by scope.
    Validate the machine registry and shell syntax separately. Test from a clean detached checkout to
    catch untracked imports.
-2. Prove native FP32 parity against the installed Weaver build with production feature widths and real
-   masks. Preserve the repository's genuine Tigris production-worker miniature gate using its existing
-   site-specific environment and read-only JetClass inputs. Record evidence and source scope. Do not
-   substitute Tigris proxy jets for Run 3 Scouting or treat an older A6000 result as four-Pascal
-   qualification.
+2. Prove native FP32 parity against the installed Hydra Weaver build with production feature widths
+   and real masks. Review site inventory and, for multiple concurrent fits, a read test at the
+   intended concurrency or higher. Bind these checks to the exact commit using
+   `SCOUTING_RUN3_HYDRA_SITE_EVIDENCE/v1`. This evidence permits technical registration only.
+   The technical phase itself runs the production-worker miniatures. Require all 60 miniature
+   fits, all 48 profiles and a successful matching acceptance job before science registration.
 3. On Hydra perform full/tail synthetic four-GPU mechanics first. Deliberately use branch-asymmetric
    labels, long sequences, an empty SV population on one device and a checkpoint reload. Compare against
    a **serial emulation of the same four local shards**, local BN, identical device RNG and reduction

@@ -7,7 +7,10 @@
 3. Shell, DAG, and static contract tests.
 4. Synthetic end-to-end and failure-injection tests.
 5. Authoritative installed-Weaver FP32 parity.
-6. Real JetClass Tigris miniature through production workers.
+6. Real production-worker miniature. The transfer blocks use JetClass on
+   Tigris. For the [Run 3 Scouting Hydra study](plans/RUN3_SCOUTING_OFFLINE_SUPERVISION_HYDRA_IMPLEMENTATION_PLAN.md#132-evidence-sequence-before-scientific-release),
+   the 60 real Run 3 miniatures on Hydra fulfill this step. All must pass
+   technical acceptance before science registration.
 
 Passing an earlier layer does not imply that a later layer passed.
 
