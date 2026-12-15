@@ -66,7 +66,7 @@ def issue(spec,key,n,deps=()):
     return job
 
 
-def accounting(jobs):
+def _sacct(jobs):
     if not jobs:
         return {}
     text = subprocess.check_output(['sacct','-n','-X','-P','-j',','.join(jobs),
@@ -82,10 +82,56 @@ def accounting(jobs):
     return records
 
 
+def accounting(jobs):
+    """Keep sacct authoritative for state and exit code, including on every terminal row.
+
+    Slurm can store Comment only at job completion. Get a missing live tag from
+    the controller in one query per wave. Never invent it from the intent, replace
+    a conflicting value, or persist a controller response as evidence of success.
+    """
+    records = _sacct(jobs)
+    live = {'PENDING','RUNNING','CONFIGURING','COMPLETING','SUSPENDED','RESIZING'}
+    absent = {'','(null)','N/A'}
+    missing = {job for job,row in records.items()
+               if row['state'] in live and row['comment'] in absent}
+    if not missing:
+        return records
+    owner = getpass.getuser()
+    text = subprocess.check_output(['squeue','--noheader','--user='+owner,
+                                    '--format=%i|%u|%j|%k'],text=True,timeout=45)
+    found = set()
+    for line in text.splitlines():
+        fields = line.split('|',3)
+        job = fields[0]
+        if job not in missing:
+            continue
+        c.require(len(fields)==4 and job not in found,'Ambiguous live Slurm row for '+job)
+        _,user,name,comment = fields
+        row = records[job]
+        c.require(user==owner and name==row['name'] and comment not in absent,
+                  f'Live Slurm identity missing or inconsistent for {job} ({row["state"]})')
+        row['comment'] = comment
+        found.add(job)
+    # The job may have finished after sacct's first snapshot. Require a new,
+    # complete record for the exact ID. Do not turn a vanished job into success.
+    lost = missing-found
+    if lost:
+        refreshed = _sacct(sorted(lost))
+        for job in lost:
+            row = refreshed.get(job)
+            c.require(row and row['name']==records[job]['name'] and row['comment'] not in absent,
+                      'Cannot verify Slurm identity after live lookup for '+job)
+            records[job] = row
+    return records
+
+
 def check_identity(intent,account):
     argv = intent['data']['argv']
-    c.require('--comment='+account['comment'] in argv and '--job-name='+account['name'] in argv,
-              'Slurm job does not match the reviewed attempt')
+    opts = dict(x.split('=',1) for x in argv if x.startswith('--') and '=' in x)
+    for field,option in [('name','--job-name'),('comment','--comment')]:
+        c.require(account[field]==opts[option],
+                  f"Slurm job {account.get('job','(live)')} {account.get('state','')} "
+                  f"{field} differs: expected {opts[option]!r}, observed {account[field]!r}")
 
 
 def authenticate(spec,key,folder):

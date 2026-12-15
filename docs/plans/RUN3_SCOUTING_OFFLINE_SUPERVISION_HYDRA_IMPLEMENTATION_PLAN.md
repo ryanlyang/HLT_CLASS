@@ -1386,6 +1386,28 @@ Run `design` and `preview` for a disconnected review. Use `qualify-plan` with si
 `dry-run`, then `qualify` with distinct technical approval. Only a completed technical receipt allows
 `register`, a new science dry review and a separate `submit` approval. No default submission exists.
 
+**Conditional launch for the December 15 operator request.** For the isolated
+`fc40c91c9b45` release and its scheduler identity repair, the operator may
+give the two approvals in one session. Each release needs new evidence,
+fresh roots and new approvals bound to the pushed commit.
+The second typed approval binds the digest of a conditional science plan
+(`RUN3_HYDRA_CONDITIONAL_RELEASE/v1`). This changes when the operator can
+authorize the training scope. It cannot authorize an arbitrary later plan.
+Freeze the tool hash, user, technical spec and dry plan, registry, source,
+environment, dataset, science root, DAG, recipe, six-writer bound, joint
+storage allowance and all Slurm templates. Allow only the exact computed
+admission, reduced remaining disk allowance and resulting spec identifiers
+to resolve after qualification. Cap each fit at four 1080 Ti cards, 192 GiB
+and 48 hours. No changes of scope, test reads, cleanup or retries are included.
+
+An external CPU action follows each successful technical release. Only after
+all technical jobs and the last release succeed on their first attempts,
+verify full closure, refresh remaining space, register, then produce and
+compare the entire science dry plan against that authorization. Persist
+the conditional digest, acceptance and concrete science plan binding before
+the existing exact-token submission. Any discrepancy stops promotion.
+The ordinary manual procedure remains available unchanged.
+
 `design` prints the expanded registry, parent counts and resource assumptions. `register` is exclusive,
 always verifies the qualification's source, device profile and input pins. Build `ROOT` from a prefix of
 the **design and input lock hash** plus an explicit attempt suffix. Bind that path in SPEC afterward.

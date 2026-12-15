@@ -284,6 +284,67 @@ def test_interrupted_submission(tmp_path,monkeypatch,lost):
         assert s.state(spec)['mechanics']['state']=='failed'
 
 
+def test_live_accounting_comments_and_terminal_identity(tmp_path,monkeypatch):
+    """Hydra records the job comment at completion. In-flight comments come from Slurm."""
+    spec = local(tmp_path,tech=True,mode='auto')
+    user = s.getpass.getuser()
+    prefix = spec['content_hash'][:24]
+    for job,key,deps in [('364381','mechanics',[]),('364382','release',['364381'])]:
+        folder = cp.folder_for(spec,key,1)
+        intent = c.publish(folder/'intent.json',s.propose(spec,key,1,deps))
+        s.seal(spec,intent,folder,job)
+    views = {
+        'sacct':f'364381|{user}|r3h_mechanics||RUNNING|0:0\n364382|{user}|r3h_release||PENDING|0:0\n',
+        'squeue':f'364381|{user}|r3h_mechanics|{prefix}-mechanics-1\n364382|{user}|r3h_release|{prefix}-release-1\n',
+    }
+    calls = []
+    def invoke(argv,**kwargs):
+        calls.append(argv[0])
+        if argv[0]=='squeue':
+            assert '--format=%i|%u|%j|%k' in argv and '--user='+user in argv
+        return views[argv[0]]
+    monkeypatch.setattr(subprocess,'check_output',invoke)
+    rows = s.state(spec,persist=True)
+    assert calls==['sacct','squeue']
+    assert rows['mechanics']['slurm']=='RUNNING' and rows['release']['slurm']=='PENDING'
+    assert not list(tmp_path.rglob('outcome.json'))
+    good = views['squeue']
+    for wrong in [good.replace(prefix,'foreign'),good.replace('r3h_release','other'),
+                  good.replace('|'+user+'|','|other|'),good+good,'']:
+        views['squeue'] = wrong
+        with pytest.raises(ValueError):
+            s.state(spec,persist=True)
+    views['squeue'] = good
+    for state,comment in [('RUNNING','foreign'),('COMPLETED',''),('FAILED','foreign')]:
+        views['sacct'] = f'364381|{user}|r3h_mechanics|{comment}|{state}|0:0\n'
+        calls.clear()
+        with pytest.raises(ValueError,match='364381'):
+            s.state(spec,persist=True)
+        assert calls==['sacct']
+    assert not list(tmp_path.rglob('outcome.json'))
+    views['sacct'] = (f'364381|{user}|r3h_mechanics|{prefix}-mechanics-1|FAILED|1:0\n'
+                      f'364382|{user}|r3h_release|{prefix}-release-1|FAILED|1:0\n')
+    calls.clear()
+    rows = s.state(spec,persist=True)
+    assert rows['mechanics']['state']==rows['release']['state']=='failed'
+    assert calls==['sacct'] and len(list(tmp_path.rglob('outcome.json')))==2
+
+
+def test_accounting_finishes_during_controller_lookup(monkeypatch):
+    user = s.getpass.getuser()
+    def run(argv,**kwargs):
+        return next(replies)
+    monkeypatch.setattr(subprocess,'check_output',run)
+    for final in (f'123|{user}|r3h_release|tag|COMPLETED|0:0\n',''):
+        replies = iter([f'123|{user}|r3h_release||RUNNING|0:0\n','',final])
+        if final:
+            assert s.accounting(['123'])['123']==dict(job='123',name='r3h_release',comment='tag',
+                                                     state='COMPLETED',code='0:0')
+        else:
+            with pytest.raises(ValueError,match='123'):
+                s.accounting(['123'])
+
+
 def test_live_and_historical_reconciliation_and_gpu_contract(tmp_path,monkeypatch):
     spec = local(tmp_path,tech=True)
     key = 'mechanics'

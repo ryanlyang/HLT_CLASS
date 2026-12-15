@@ -96,6 +96,14 @@ For this study the genuine miniature requirement is fulfilled on Hydra.
 
 ## Publication and restart
 
+For a missing accounting comment on a live allocation, match the exact
+Slurm ID, owner and job name in the live queue and check the resulting
+comment against the recorded submission. If the allocation leaves the
+queue during lookup, requery accounting for that ID. A conflicting tag
+or an unresolved lookup blocks advancement. Only a matching accounting
+record can establish a terminal outcome. This is an operational lookup
+rule and leaves the attempt and outcome schemas unchanged.
+
 Use `SCOUTING_RUN3_HYDRA_<KIND>/v2`, schema 2, sorted compact finite JSON, SHA-256 over
 the envelope excluding `content_hash`. Required envelope fields include scope, source,
 parents, data, sealed test status and event-independence status. The source digest binds
