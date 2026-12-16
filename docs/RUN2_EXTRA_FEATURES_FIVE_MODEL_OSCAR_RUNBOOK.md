@@ -184,6 +184,16 @@ miniature before full registration. No EMA teacher-bank export is added.
 
 ## Restart a failed execution
 
+### Completed fits followed by CPU preparation budget failure
+
+Miniature10644348 at1c5b3dd5 finished all five RAW/EMA fits and both result
+tables, then stopped in resource projection at
+`Review measured full CPU preparation time before release`. Its sparse estimate
+is127.35hours with margin. Do not rerun the fits or bypass the guard. Use the
+separate [dense CPU preparation benchmark](RUN2_PREPARATION_PROBE_OSCAR_RUNBOOK.md)
+to measure normal production batch sizes and review the actual execution budget.
+It preserves the fitted models and does not grant full qualification.
+
 ### First miniature: open-file-limit recovery
 
 Job10643143 completed CPU preparation, but miniature10643144 hit

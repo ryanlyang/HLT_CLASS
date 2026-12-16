@@ -209,3 +209,41 @@ all five miniature fits and independent restart still run under the new clean
 pushed source. Full registration authenticates that proof and requires the
 genuine new qualification. Full preparation remains fresh. Preserve the original
 source, immutable metadata and cache while this recovery lineage is needed.
+
+## Separate dense preparation probe
+
+`PREP_PROBE_PARENT`, `PREP_PROBE_SPEC`, `PREP_PROBE_PLAN`,
+`PREP_PROBE_REQUEST`, `PREP_PROBE_JOB`, `PREP_PROBE_SOURCE` and
+`PREP_PROBE_REPORT` are additional explicit v1 kinds under the campaign prefix.
+They cannot serve as a science SPEC, POPULATION or QUALIFICATION. The parent is
+the immutable completed-fit miniature at1c5b3dd5873dd6752b3093a8729966195c504db2;
+the registrar verifies its source/runtime, RAW/EMA FIT payloads and results,
+independent restart and terminal Slurm receipts. Its failed final budget check
+is not represented as successful qualification.
+
+The probe freezes deterministic raw-window selection stratified by source and
+present coarse class. It includes all ordinary TRAIN/validation rows within
+those windows and records source/class counts, starts and actual builder batch
+sizes. The existing hash-authenticated `_source_task`/`_block` apply the frozen
+role cut and create unchanged native packed payloads. Probe shards bind their
+own probe SPEC, not a model-training population.
+
+Per-source records bind original measured builder timings, packed hashes and
+the exact registered window plan. Resume validates metadata, payloads and source
+coverage before retaining those timings. A missing per-source completion record
+may reuse complete shard timings, but a cache-hit walltime never replaces a
+builder measurement. Corruption/lineage/window mismatches fail closed.
+
+The estimate takes the worst measured shard builder seconds per ordinary row
+within each source, multiplied by that source's full ordinary count. It predicts
+packed bytes by source/class and reports dense-batch representativeness. It
+retains the original fixed-cost floor, four workers,1.5x builder factor,
+50MiB/s raw/output allowance,1.3x scheduling factor and1200seconds. Over-budget
+or unrepresentative technical measurements are reported, not silently approved.
+The report always has `qualification_granted=false`.
+
+The CPU-only six-CPU/32000MiB/four-hour submission has exact clean pushed source,
+runtime and reviewed PLAN guards, exclusive attempt claims and REQUEST/JOB
+journals. Terminal retries preserve original per-source measurements. Its scratch
+bound uses the frozen sample count and worst capped per-jet storage with atomic
+headroom. No input/model payload, existing job or final-test state is modified.

@@ -134,3 +134,19 @@ recipe and packed bytes unchanged. The completed original miniature cache may
 be authenticated and rebound to the repair commit under the explicit
 PREPARED_REUSE contract. Genuine miniature training, independent restart and
 resource qualification must still pass before full registration.
+
+## Dense CPU timing after the completed miniature
+
+Source1c5b3dd5 miniature10644348 completed all five RAW/EMA fits and result
+publication, then failed the full CPU-preparation budget gate. Its sparse
+per-jet extrapolation is97.71hours before output I/O,127.35hours with margin.
+Before changing workers, allocation lengths or scientific preparation, measure
+normal dense production batches with the separate
+[CPU benchmark](../RUN2_PREPARATION_PROBE_OSCAR_RUNBOOK.md).
+
+The benchmark uses source/class-stratified raw windows, includes every ordinary
+frozen TRAIN/validation row in each chosen window, and calls unchanged production
+workers. It does not retrain the completed models, modify sampling/losses, access
+final-test logical particles or grant qualification. Its source-weighted timing
+keeps the original conservative margins. Full registration remains blocked
+pending measured resource review and an explicit execution recovery.
