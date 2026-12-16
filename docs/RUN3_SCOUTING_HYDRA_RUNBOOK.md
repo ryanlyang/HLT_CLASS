@@ -138,23 +138,22 @@ and managed environment if both pass validation again.
   respectively. CPU tasks need a verified CPU partition, eight CPUs and 32 GiB.
   The conditional operator checks one CPU and fourteen GPU `sbatch --test-only`
   requests, one for each family at every 16 GiB tier from 96 through 192 GiB.
-  Compare `sinfo -N -h -p gpus -o '%N|%G'` with the
-  [reviewed driver pools](contracts/RUN3_SCOUTING_HYDRA.md#hydra-qualification).
-  Before testing requests, run `placement.survey_drivers()` from the Hydra login
-  node in the reviewed checkout. This explicitly requests one card for up to
-  one minute per idle or mixed host, at most three concurrently. Each step
-  checks the host and reads the card name and driver with `nvidia-smi`.
-  Use the result as `driver_survey` in both the `site_inventory` entry and
-  its JSON evidence file. Include `commit` and the `requests` array in that
-  file. Run `placement.probe_commands(placement.pools(driver_survey))` on
-  the CPU probe host and record each exact `command`, exit `code` and `output`.
-  The release helper performs these steps before operator approval.
-  Inspect `placement.nodes`, `drivers`, `excluded` and `prior_observations`
-  in the registered dry plan. The disconnected preview lacks the fresh survey.
-  If a family depends on busy-host observations, review their dates and the
-  driver rollout before proceeding. Every actual allocation checks the
-  frozen driver. A host update can still stop a job. All GPU requests use
-  typed GRES with the same exclusions, omitted if the exclusion list is empty.
+  Check `sinfo -N -h -p gpus -o '%N|%G'` with `placement.verify_inventory`.
+  Each family needs at least one host with at least four matching cards.
+  Run `placement.probe_commands()` from the CPU probe host. Record each exact
+  `command`, exit `code` and `output` in the ordered `requests` list of the
+  `site_inventory` file with `commit` and `contract` set to the release commit
+  and `SCOUTING_RUN3_HYDRA_SITE_EVIDENCE/v3`, respectively. The release helper
+  collects this evidence without allocating GPUs or surveying driver versions.
+  Review the typed requests and `placement.numerical` in the dry plan.
+  Slurm can choose any node meeting the request. Both four-card mechanics
+  jobs must pass. Each later GPU process runs the same
+  [Scouting check](contracts/RUN3_SCOUTING_HYDRA.md#hydra-qualification)
+  before using the original family reference. A driver change alone is fine.
+  For a discrepancy, compare the job log and `result.json` from mechanics.
+  The failed check gives the card and coordinate for a numerical difference.
+  Check the node, driver, device family and runtime before a reviewed retry.
+  Keep the original reference and all replay checks intact.
   Requalify on the new source even if the previous mechanics checks passed.
   Never edit a live worktree or carry an earlier approval to a new source.
   Review any errors before continuing. Start estimates do not reserve capacity.
@@ -162,8 +161,8 @@ and managed environment if both pass validation again.
   a representative concurrent cold read of the bundle and targets, including throughput,
   memory and the absence of storage errors. The count limits concurrent **fits**, each using
   four cards. Use six writers only with six-reader evidence. At most three jobs
-  of either family enter a wave. With only gpu2003 on the chosen Turing
-  driver, its seven cards can run just one four-card job at once.
+  of either family enter a wave. Actual concurrency depends on available cards,
+  CPUs and RAM on the same host.
   A slower wave can hold up the next wave.
 * Choose `operator` for manual waves or `auto` if CPU workers may submit the next wave.
   Automatic release must also work in qualification. Each helper has an `afterany`

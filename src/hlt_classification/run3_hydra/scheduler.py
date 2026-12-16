@@ -407,11 +407,11 @@ def allocation(spec,key,n):
         family = placement.family(key)
         expected = placement.GRES[family]
         node = fields.get('NodeList')
-        pool = spec['data']['placement']
-        c.require(node in pool['nodes'][family] and fields.get('BatchHost',node)==node,
-                  f'Outside reviewed {family} driver pool: {node}')
-        c.require([x for x in argv if x.startswith(('--gres=','--exclude='))]==placement.gpu_args(family,pool),
-                  'GPU placement differs from reviewed driver pool')
+        c.require(isinstance(node,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*',node)
+                  and fields.get('BatchHost',node)==node and os.getenv('SLURMD_NODENAME',node)==node,
+                  'Unexpected GPU allocation host')
+        c.require([x for x in argv if x.startswith(('--gres=','--exclude=','--nodelist='))]
+                  ==placement.gpu_args(family),'GPU placement differs from typed request')
         gpu = [k.removeprefix('gres/') for k in fields.get('TresPerNode','').split(',')
                if k.removeprefix('gres/').startswith('gpu:')]
         c.require(gpu==[expected] and '--gres='+expected in argv,'Wrong typed GPU request')

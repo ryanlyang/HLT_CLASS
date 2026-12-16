@@ -39,6 +39,11 @@ def verify_parents(spec,rows,children):
 def verify(spec,rows,run):
     results = outputs(spec,rows,registry.FITS)
     checked = {}
+    if spec['scope']==cp.SCIENCE:
+        references = c.parse(s.root(spec)/'evidence.json')['data']['hardware']
+        for k,item in results.items():
+            family = placement.family(k)
+            placement.check_compatibility(item['hardware'],references[family],family,k)
     for k,receipt in results.items():
         fit = run.verify(k,checked)['fit']
         c.require(fit['content_hash']==receipt['output'],'Slurm and fit disagree')
@@ -62,10 +67,11 @@ def acceptance(spec,run=None):
     graph = cp.tasks(cp.TECH)
     records = outputs(spec,rows,graph['accept'])
     hardware = {family:records[k]['hardware'] for k,family in placement.MECHANICS.items()}
-    for family,profile in hardware.items():
-        placement.verify_hardware(profile,family,spec['data']['placement'])
+    drivers = {f:set() for f in hardware}
     for key,item in records.items():
-        c.require(item['hardware']==hardware[placement.family(key)],'Inconsistent technical hardware '+key)
+        family = placement.family(key)
+        placement.check_compatibility(item['hardware'],hardware[family],family,key)
+        drivers[family].update(item['hardware']['driver'])
     if run:
         verify(spec,rows,run)
     for k in registry.FITS:
@@ -81,7 +87,7 @@ def acceptance(spec,run=None):
     parents = {k:c.parse(s.path_for(spec,rows,k)/'result.json')['content_hash'] for k in graph['accept']}
     return c.record('QUALIFICATION',cp.TECH,spec['source'],dict(spec=spec['content_hash'],**parents),
                     hardware=hardware,admission=admission,scope_of_check='technical',
-                    driver_survey=spec['data']['placement']['driver_survey'],
+                    observed_drivers={f:sorted(v) for f,v in drivers.items()},
                     mechanics={f:records[k]['output'] for k,f in placement.MECHANICS.items()})
 
 
@@ -144,16 +150,16 @@ def worker(spec,key,n,started,replay=False):
     hardware = None
     if key not in resources.CPU_TASKS:
         family = placement.family(key)
-        hardware = site.qualify_devices(family,spec['data']['placement'])
-        print('Device conformance',hardware,flush=True)
-        if spec['scope']==cp.SCIENCE:
-            expected = c.parse(s.root(spec)/'evidence.json')['data']['hardware'][family]
-            c.require(hardware==expected,'Unqualified hardware or driver')
-        elif key not in placement.MECHANICS:
-            rows = state(spec)
-            task = placement.mechanics(key)
-            c.require(outputs(spec,rows,[task])[task]['hardware']==hardware,
-                      'Mechanics profile changed')
+        hardware = site.qualify_devices(family)
+        summary = {k:v for k,v in hardware.items() if k!='numerical'}
+        print('Device conformance',dict(summary,numerical_hash=c.digest(hardware['numerical'])),flush=True)
+        if key not in placement.MECHANICS:
+            if spec['scope']==cp.SCIENCE:
+                expected = c.parse(s.root(spec)/'evidence.json')['data']['hardware'][family]
+            else:
+                task = placement.mechanics(key)
+                expected = outputs(spec,state(spec),[task])[task]['hardware']
+            placement.check_compatibility(hardware,expected,family,key)
     if replay:
         c.require(key in registry.FITS,'Unexpected replay')
         return runtime(spec).replay(key,parallel.DEVICES)

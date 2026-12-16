@@ -83,14 +83,14 @@ native R00 state exactly. A failure of this invariance is a technical failure.
 
 ## Hydra qualification
 
-`SCOUTING_RUN3_HYDRA_SITE_EVIDENCE/v2` is the site policy in `design.json`.
+`SCOUTING_RUN3_HYDRA_SITE_EVIDENCE/v3` is the site policy in `design.json`.
 Its identity enters the specification through the design hash. The scientific
 registry, training schedule and artifact envelopes keep their v2 semantics.
 For this study the genuine miniature requirement is fulfilled on Hydra.
 
-The nested `SCOUTING_RUN3_HYDRA_PLACEMENT/v3` policy in the design, SPEC and dry plan
+The nested `SCOUTING_RUN3_HYDRA_PLACEMENT/v4` policy in the design, SPEC and dry plan
 binds the complete fit-to-family map, typed Slurm resources, mechanics IDs,
-memory tiers, allowed hosts, exclusions and exact per-family drivers. The recipe
+memory tiers and a numerical compatibility check. The recipe
 points to this policy. Prior locks, approvals and registrations cannot be
 reused. The science definitions and
 population stay fixed. See [placement.py](../../src/hlt_classification/run3_hydra/placement.py).
@@ -100,49 +100,49 @@ population stay fixed. See [placement.py](../../src/hlt_classification/run3_hydr
 | `1080ti` | `gpu:geforce_gtx_1080_ti:4` | GeForce GTX 1080 Ti | 6.1 | 30 | 22 |
 | `2080ti` | `gpu:geforce_gtx_2080_ti:4` | GeForce RTX 2080 Ti | 7.5 | 30 | 26 |
 
-| Family | Reviewed builds in tie order | Hosts sized for 192 GiB | Other hosts sized for 112 GiB |
-| --- | --- | --- | --- |
-| `1080ti` | `580.196.07`, `580.178.04` | gpu1701–gpu1708 | gpu1801, gpu1802, gpu1905, gpu1906 |
-| `2080ti` | `620.73.04`, `615.71.09` | gpu2002, gpu2003 | gpu1901–gpu1904 |
+Slurm selects any single node satisfying the typed four-card request, CPU count and
+memory tier. Check typed inventory and all 15 exact admission commands. The
+`site_inventory` file carries `contract` equal to the site policy, `commit` and
+`requests`, ordered as in `placement.probe_commands()`. A driver survey or a
+node exclusion from a previous policy invalidates this evidence.
 
-The `site_inventory` entry and its checksummed JSON file must agree on
-`driver_survey`. It has contract `SCOUTING_RUN3_HYDRA_DRIVER_SURVEY/v1`
-and a `readings` map covering the 18 hosts above. Each value is the single
-driver reported by that host, `busy` or `unavailable`. The file also records
-`commit` and `requests`, the 15 successful test-only command records in
-`probe_commands` order. Recompute and compare the exact requests on registration
-and technical reload. The initial disconnected design and preview use the
-December 16 observations as an illustration. Registration requires the survey.
+Each GPU worker, including a fresh replay interpreter, checks its allocation,
+four visible devices, model, capability, CUDA 11.8, deterministic FP32 settings,
+transport and a kernel calculation. Record the single numeric NVIDIA driver
+version in the job log and GPU result. It can differ from the mechanics driver.
+The two mechanics jobs supply separate immutable numerical references.
 
-Group readings by family and reviewed build. Each candidate must include at
-least one host sized for 192 GiB. If any fresh group in a family qualifies,
-use only fresh readings for that family. Otherwise a busy host may retain its
-explicit December 16 observation from mechanics 366598/366599 or the subsequent
-operator survey. These were gpu1703, gpu1708, gpu1801 and gpu1802 on 580.196.07,
-gpu1901 on 620.73.04 and gpu2003 on 615.71.09. List such hosts separately
-in `prior_observations`. An unavailable host, an unknown build or a changed
-reading never falls back to its older value. Stop if no group covers all tiers.
-Maximize fresh host count, total hosts and large hosts in that order, breaking
-ties by the table. Freeze one exact driver and its eligible hosts per family.
-Technical acceptance carries the same survey to science. Never reselect on retry.
+`SCOUTING_RUN3_HYDRA_NUMERICAL_CHECK/v1` uses freshly initialized M0HLT
+(seed 12345), evaluation mode with gradients, four synthetic Scouting jets
+(CPU generator seed 18653), masked charged and neutral collections of lengths
+eight and five, and labels 0 through 3. Preserve the worker RNG. Each of four
+cards runs the same forward pass and mean cross-entropy backward pass.
+Check finite hidden states and gradients. Store these 68 FP32 values per card
+in `hardware.numerical.values`, in row-major order.
 
-The December 16 Hydra inventory exposes GPU types without driver features.
-Before approving, compare the typed node inventory with the union of the
-allowed and excluded hosts for each family. Use the same
-[`--exclude`](https://slurm.schedmd.com/sbatch.html#OPT_exclude) arguments for
-the fourteen GPU admission probes and the corresponding production requests.
-Omit the flag for an empty exclusion list.
-CPU jobs have neither GPU nor exclusion flags. The worker must check that
-Slurm assigned a single allowed node, then verify the actual device profile
-against the required driver before the family can qualify. Excluded hosts
-include both observed mismatches and nodes with no reviewed driver evidence.
+| Zero-based coordinates | Quantity |
+| --- | --- |
+| 0–23 | Six logits for each jet |
+| 24–39 | First four coordinates of each jet embedding |
+| 40–63 | First four columns of the classifier weight gradient |
+| 64 | Cross-entropy |
+| 65–67 | Gradient L2 norms for the charged embedder, neutral embedder and transformer |
 
-Each job needs one node with four visible cards of its family. Validate the
-controller request, CUDA device names and capabilities, runtime 11.8, one
-driver version and the fixed transport check. Match the mechanics record
-for that family throughout qualification, science, replay and retries.
-Compare exact outputs within this binding. The two families need not produce
-bitwise-identical results to each other. Report the family for each fit.
+Require finite values, active output and gradient blocks, positive loss and norms.
+Compare each card to card zero within the job and to the corresponding card of
+its original family reference. For this check alone use
+`abs(actual - reference) <= 1e-5 + 1e-4 * abs(reference)` per coordinate.
+The absolute term covers near-zero FP32 values. The relative term allows small
+arithmetic differences at larger scales. These initial tolerances require
+verification on both Hydra architectures. A test of one small model cannot
+establish equivalence of every training kernel.
+
+CPU acceptance repeats the comparisons from hash-verified task results, reports
+`observed_drivers` and carries the original mechanics profiles into science.
+The science report and final verification recheck fit profiles against those
+same references. Selected-logit hashes, bank checksums, exact restart tests
+and existing metric rules keep their original semantics. Keep comparisons
+within a family and report the family for each fit.
 
 * Admission to the technical phase requires exactly `installed_weaver` and
   `site_inventory`, plus `read_burst` when `writers > 1`. Each reviewed record
@@ -200,7 +200,7 @@ bitwise-identical results to each other. Report the family for each fit.
   up to a multiple of 16 GiB, minimum 96 GiB. Reject requests above the operator
   cap or 192 GiB. Never clip an oversized request. The 12 weight-only variants
   inherit profiles on their own family.
-* The optional `RUN3_HYDRA_CONDITIONAL_RELEASE/v2` controller verifies exact
+* The optional `RUN3_HYDRA_CONDITIONAL_RELEASE/v4` controller verifies exact
   CPU and per-family Slurm test-only vectors at all seven GPU memory tiers.
   It binds the new design, full command templates and both approvals, checks
   the two-job mechanics launch, and allows at most one CPU callback per

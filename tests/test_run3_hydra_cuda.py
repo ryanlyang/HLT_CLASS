@@ -12,6 +12,29 @@ from hlt_classification.run3_hydra import (
 from hlt_classification.run3_pilot import objectives
 
 
+@pytest.mark.parametrize('kind',['cpu','cuda'])
+def test_numerical_probe_repeatable_and_rng_neutral(kind):
+    if kind=='cuda' and os.environ.get('R3H_CUDA')!='1':
+        pytest.skip('Opt-in single-device CUDA numerical check')
+    pytest.importorskip('weaver.nn.model.ParticleTransformer')
+    from hlt_classification.run3_hydra import qualification
+    site.deterministic()
+    devices = (torch.device(kind),)*4
+    before = restart.capture()
+    try:
+        one = site.numerical_probe(devices)
+        qualification.equal(before,restart.capture())
+        restart.seed(72)
+        other = restart.capture()
+        with torch.no_grad():
+            two = site.numerical_probe(devices)
+        qualification.equal(other,restart.capture())
+        assert one==two
+        assert all(row==one['values'][0] for row in one['values'])
+    finally:
+        restart.reset(before)
+
+
 @pytest.mark.skipif(os.environ.get('R3H_CUDA')!='1',reason='Opt-in single-device CUDA replay')
 @torch.no_grad()
 def test_stripped_cuda_replay_identical(tmp_path):

@@ -6,15 +6,15 @@ from . import contracts as c, host_memory, placement, registry, resources as r, 
 
 TECH,SCIENCE = c.SCOPES
 TASK = 'profile-'
-SITE_EVIDENCE = c.PREFIX+'SITE_EVIDENCE/v2'
+SITE_EVIDENCE = c.PREFIX+'SITE_EVIDENCE/v3'
 REQUIRED_CHECKS = ('installed_weaver','site_inventory')
 PRIORITY = ('OFFLINE','M0HLT','CONCAT','DE050','R00','COMMON','FROZEN','CONTEXT','T02',
             'T02_W10','R14','M01','R12','R13','C02','B04')
 
 
-def design(survey=None):
+def design():
     return dict(pin=registry.PIN,recipe=registry.recipe(),bundle=stage.transfer.LOCKED_BUNDLE,
-                host_memory=host_memory.policy(),placement=placement.policy(survey),
+                host_memory=host_memory.policy(),placement=placement.policy(),
                 site_evidence=dict(contract=SITE_EVIDENCE,required=list(REQUIRED_CHECKS),
                                    concurrent='read_burst',site='hydra'),
                 fits=[s.record() for s in registry.FITS.values()],profiles=list(r.PROFILES),
@@ -59,12 +59,11 @@ def provenance(evidence,commit,limits):
         c.require(item.get('commit')==commit and item.get('passed') is True and path.is_file() and
                   path.stat().st_size>0 and item.get('sha256')==c.sha256_file(path),'Invalid evidence '+k)
         if k=='site_inventory':
-            survey = item.get('driver_survey')
-            c.require(survey is not None,'Missing reviewed driver survey')
             report = c.parse(path)
-            c.require(report.get('driver_survey')==survey
-                      and report.get('commit')==commit,'Changed driver survey')
-            placement.verify_probes(report.get('requests'),placement.pools(survey))
+            c.require(report.get('commit')==commit and report.get('contract')==SITE_EVIDENCE
+                      and 'driver_survey' not in report and 'driver_survey' not in item,
+                      'Changed site evidence or obsolete driver survey')
+            placement.verify_probes(report.get('requests'))
         if k=='read_burst':
             c.require(type(item.get('concurrent')) is int and item['concurrent']>=limits['writers'],
                       'Insufficient read-burst qualification')
@@ -89,7 +88,7 @@ def command(spec,key,attempt,dependencies=()):
             '--kill-on-invalid-dep=yes','--job-name='+name,'--comment='+token,'--chdir='+d['project'],
             '--output='+(folder/'slurm-%j.out').as_posix()]
     if not cpu:
-        argv.extend(placement.gpu_args(placement.family(key),d['placement']))
+        argv.extend(placement.gpu_args(placement.family(key)))
     if dependencies:
         c.require(key=='release','Workers require already completed predecessor jobs')
         argv.append('--dependency=afterany:'+':'.join(dependencies))
@@ -116,10 +115,7 @@ def bind(root,scope,sources,environment,bundle,pop,limits,mode,budget,external):
     c.require(mode in ('operator','auto') and scope in c.SCOPES,'Invalid release mode')
     placement.verify_cache(budget['cache'])
     source = c.digest(sources)
-    # Reconstruct from the reviewed site evidence or accepted technical record only.
-    survey = (external.get('site_inventory',{}).get('driver_survey') if scope==TECH
-              else external.get('data',{}).get('driver_survey'))
-    definition = design(survey)
+    definition = design()
     parents = dict(design=c.digest(definition),environment=c.digest(environment),bundle=stage.transfer.LOCKED_BUNDLE,
                    evidence=c.digest(external),resources=c.digest(budget))
     return c.record('SPEC',scope,source,parents,root=str(root),project=sources['project'],commit=sources['commit'],
@@ -168,7 +164,7 @@ def register(root,scope,bundle,commit,limits,mode,evidence):
     root.parent.mkdir(parents=True,exist_ok=True)
     r.headroom(root,limits,r.outstanding(budget,set(),[])+(r.BENCHMARKS if scope==TECH else 0))
     root.mkdir(mode=0o700)
-    definition = design(spec['data']['placement']['driver_survey'])
+    definition = design()
     for key,doc in [('source',sources),('environment',environment),('evidence',external),('design',definition),
                     ('spec',spec),('plan',plan(spec))]:
         c.publish(root/(key+'.json'),doc)
@@ -183,7 +179,7 @@ def load(root,expected=None):
     scope = spec['scope']
     sources = site.source(site.ROOT,d['commit'])
     env = site.environment()
-    for name,value in [('environment',env),('source',sources),('design',design(d['placement']['driver_survey']))]:
+    for name,value in [('environment',env),('source',sources),('design',design())]:
         c.require(c.encode(c.parse(root/(name+'.json')))==c.encode(value),'Changed '+name)
     external = c.parse(root/'evidence.json')
     limits = d['limits']
@@ -194,7 +190,9 @@ def load(root,expected=None):
     else:
         c.require(external['scope']==TECH and external['source']==spec['source']
                   and external['contract']==c.PREFIX+'QUALIFICATION/v2'
-                  and external['data'].get('driver_survey') is not None,'Invalid qualification')
+                  and set(external['data']['hardware'])==set(placement.GRES),'Invalid qualification')
+        for family,profile in external['data']['hardware'].items():
+            placement.verify_hardware(profile,family)
         budget = external['data']['admission']
     original = bind(root,scope,sources,env,stage.DEST,SimpleNamespace(fingerprints=d['population']),
                     limits,d['mode'],budget,external)
