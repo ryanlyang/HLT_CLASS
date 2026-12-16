@@ -4,7 +4,7 @@ import io
 import math
 import numpy as np
 
-from . import metrics, contracts as c
+from . import metrics, contracts as c, placement
 from .registry import FITS
 
 CONTROLS = {'C01','C02','C03'}
@@ -92,7 +92,8 @@ def report(run,replicates=2000):
         d = obj['selected']['data']
         rows[key] = d['validation']
         observed[key] = metrics.measures(rows[key])
-        fits[key] = dict(role=spec.role,epoch=d['epoch'],metrics=rows[key],receipt=obj['fit']['content_hash'])
+        fits[key] = dict(role=spec.role,gpu=placement.family(key),epoch=d['epoch'],
+                         metrics=rows[key],receipt=obj['fit']['content_hash'])
     ranked,short = shortlist(rows)
     for k,v in observed.items():
         fits[k]['comparison'] = {m:metrics.compare(x,observed[H][m],observed[O][m],observed[B][m])
@@ -109,7 +110,8 @@ def report(run,replicates=2000):
     return dict(fits=fits,ranked=ranked,shortlist=short,interactions=pairs,replicates=replicates,
                 uncertainty=intervals,interaction_intervals={k:metrics.interval(v)
                     for k,v in interactions(sample).items()},quantiles=[.16,.84],stratified=True,
-                caveat='One development seed. Conditional finite-sample intervals. Event independence unverified.')
+                caveat='One development seed. Conditional finite-sample intervals. Event independence unverified. '
+                       'GPU families differ across some comparisons. Small differences may depend on hardware.')
 
 
 def publish(run):
@@ -146,7 +148,7 @@ def publish(run):
                 for part,stats in slices.items():
                     gradients.append(dict(fit=k,epoch=d['epoch'],term=term,part=part,**stats))
         m = row['metrics']
-        flat.append(dict(fit=k,role=row['role'],epoch=row['epoch'],auc=m['macro_ovr_auc'],
+        flat.append(dict(fit=k,role=row['role'],gpu=row['gpu'],epoch=row['epoch'],auc=m['macro_ovr_auc'],
                          accuracy=m['accuracy'],ce=m['cross_entropy'],brier=m['brier'],ece=m['ece15']))
         for field,values in row['comparison'].items():
             comp.append(dict(fit=k,metric=field,**values))
@@ -202,13 +204,13 @@ def publish(run):
                 lines.append(f"| {name} | {level} | {score(diff['hlt'])} | {score(diff['offline'])} | "
                              f"{score(diff['value'])} | {raw['background_passing']} | {recovery} | {ci} |")
     for role,title in [('producer','References and teachers'),('student','Scouting-only students')]:
-        lines.extend(['','## '+title,'','| Fit | Epoch | Macro AUC | Recovery (%) | Gain vs R00 (pp) |',
-                      '|---|---:|---:|---:|---:|'])
+        lines.extend(['','## '+title,'','| Fit | GPU | Epoch | Macro AUC | Recovery (%) | Gain vs R00 (pp) |',
+                      '|---|---|---:|---:|---:|---:|'])
         for k,row in data['fits'].items():
             if row['role']==role:
                 m = row['comparison']['macro_ovr_auc']
                 rec,pp = [f'{x:.2f}' if x is not None else 'n/a' for x in (m['recovery'],m['delta_pp'])]
-                lines.append(f"| {k} | {row['epoch']} | {m['value']:.8f} | {rec} | {pp} |")
+                lines.append(f"| {k} | {row['gpu']} | {row['epoch']} | {m['value']:.8f} | {rec} | {pp} |")
     c.write(folder/'results.md',lambda f:f.write(('\n'.join(lines)+'\n').encode()))
     c.publish(folder/'results.json',report_doc)
     c.require({p.name for p in folder.iterdir()}==FILES,'Unexpected report inventory')

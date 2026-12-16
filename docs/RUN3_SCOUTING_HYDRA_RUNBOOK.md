@@ -33,7 +33,7 @@ Expect 43 payloads plus the manifest, 5,602,404,705 bytes, 15 producers, 45 stud
 48 cost profiles and 61 science jobs before release helpers. A skipped real-data or Weaver
 check provides no evidence. The small all-ID test uses four logical CPU shards, short
 sequences, reduced contrastive quotas and a tiny population. It covers optimizer steps,
-selections, checkpoint replay, parents and reporting. It cannot establish Pascal parity,
+selections, checkpoint replay, parents and reporting. It cannot establish four-GPU parity,
 numerical results on the full population, throughput, capacity or scheduler behavior.
 
 For the optional CUDA exercise on a single local GPU, set
@@ -129,15 +129,21 @@ and managed environment if both pass validation again.
   technical graph runs the real miniatures through the Hydra production workers.
   Its acceptance job verifies them before scientific registration. No other
   cluster, prior miniature receipt or placeholder job ID is required.
-* Record Slurm account, QoS, valid partitions, four co-located Pascal GPUs, memory, time
+* Record Slurm account, QoS, valid partitions, eligible Pascal and Turing nodes, memory, time
   limits, quota, shared-mount locking and hard-link behavior, accounting availability and
   compute-node submission permission. The configured GPU profile is partition `gpus`,
-  account `default`, QoS `normal`, one node, one task, eight CPUs, typed
-  `gpu:geforce_gtx_1080_ti:4`. CPU tasks need a verified CPU partition, eight CPUs and 32 GiB.
+  account `default`, QoS `normal`, one node, one task, eight CPUs and four cards.
+  Verify `gpu:geforce_gtx_1080_ti:4` and `gpu:geforce_gtx_2080_ti:4` with Slurm.
+  Hydra spells both GRES labels with `gtx`. CUDA must see GTX 1080 Ti or RTX 2080 Ti,
+  respectively. CPU tasks need a verified CPU partition, eight CPUs and 32 GiB.
+  The conditional operator checks one CPU and fourteen GPU `sbatch --test-only`
+  requests, one for each family at every 16 GiB tier from 96 through 192 GiB.
+  Review any errors before continuing. Start estimates do not reserve capacity.
 * Start with one writer if concurrent reads have not been measured. For more writers record
   a representative concurrent cold read of the bundle and targets, including throughput,
   memory and the absence of storage errors. The count limits concurrent **fits**, each using
-  four cards. A slower wave can hold up the next wave.
+  four cards. Use six writers only with six-reader evidence. At most three jobs
+  of either family enter a wave. A slower wave can hold up the next wave.
 * Choose `operator` for manual waves or `auto` if CPU workers may submit the next wave.
   Automatic release must also work in qualification. Each helper has an `afterany`
   dependency on the exact accepted wave. No GPU waits for a parent to finish.
@@ -145,7 +151,9 @@ and managed environment if both pass validation again.
 ## 4. Technical plan and separate approval
 
 Refresh available bytes and inodes **after** staging. `SITE_MINUTES` is the verified ceiling,
-at most 2,880. The initial host profile needs 196,608 MiB. Values in angle brackets in
+at most 2,880. The 196,608 MiB site limit below is the upper bound on measured requests.
+The technical plan uses 98,304 MiB per miniature or mechanics job and 114,688 MiB
+per full-layout profile. Values in angle brackets in
 narrative text are never authorization strings.
 
 ```bash
@@ -170,8 +178,10 @@ tail -n 60 "$TECH.launch1/launcher.log"
 ```
 
 A zero launcher exit covers that submission action only. The scheduler owns accepted jobs.
-Use section 6 for later waves. Expect one mechanics task, 60 independent miniatures,
-48 full-layout technical profiles, and a CPU acceptance job. Each profile measures three
+Use section 6 for later waves. Expect both `mechanics` and `mechanics_2080` first,
+then 60 miniatures, 48 full-layout profiles and one CPU acceptance job. That is
+111 technical tasks before release helpers. Both families must pass the nine
+student replay layouts before any fit starts. Each profile measures three
 trials with a warmup, four blocks of 64 updates, a tail, validation, state writing and
 replay. Producers also exercise a full-size TRAIN export from the selected miniature.
 This is substantial GPU work. Verify admission before any science submission. Peak device
@@ -179,6 +189,18 @@ memory must stay within 90%, host requests cover measured peaks at 85% utilizati
 time requests include a 25% margin plus 15 minutes. A fit exceeding site time needs a
 separately engineered and requalified execution profile. Never shrink the scientific batch
 or silently drop a loss.
+
+Check the `Hydra host memory source` and `Hydra mechanics host memory` lines.
+The preferred source is the allocation's `job_<id>/memory.peak` or hierarchical v1
+equivalent. On the hybrid controller layout observed in job 364915, expect
+`PROCESS_BOUND/v1` with job-scoped freezer identity and positive final parent and
+child RSS readings. Its 32 GiB cache and runtime allowance is an estimate. Review
+`host_memory` in the new dry plan before approving. For other layouts, inspect
+`/proc/self/cgroup` and the memory controller mounts
+**inside a batch allocation on the affected node**. Login-node readings cannot
+establish GPU job memory use. A blank accounting MaxRSS supplies no measurement.
+Keep the failed logs and resolve the scope before retrying. A shared Slurm service
+peak can persist across allocations and must never be used for admission.
 
 ```bash
 "${cmd[@]}" verify --complete --root "$TECH"
@@ -194,11 +216,30 @@ No other manual cleanup is part of the workflow.
 
 ## 5. Science registration
 
-Inspect `accepted.json`, including the cold rebuild overhead, per-fit requests and cache
-placement. Keep the study on the same source, environment and hardware. Refresh quota
+Inspect `accepted.json`, including the two hardware records, cold rebuild overhead,
+per-fit requests and cache placement. Keep the same family for each assigned job
+and retry. Check the placement map in the dry plan against the
+[contract](contracts/RUN3_SCOUTING_HYDRA.md#hydra-qualification).
+There should be 30 fits on each family, 22 profiles on Pascal and 26 on Turing.
+Inspect `data.admission.fits` for requests above 98,304 MiB. The 96 GiB tier
+allows a total bound of 81.6 GiB after allowances. Each admission row includes
+`host_sizing`. Compare `profile_bytes` with `cold_bytes`, which already includes
+`held_bank_bytes`. The larger determines the tier. The acceptance log prints
+`Host memory exception` for every fit above 96 GiB. On the shared-controller
+fallback this leaves 47.6 GiB for parent RSS plus four times largest child
+RSS before any cold rebuild charge. The 112 GiB tier still fits a 128000 MiB
+node. A 128 GiB request needs at least 131072 MiB. Never lower a measured
+request to force a job onto a smaller node. Refresh quota
 again after technical work, including any other reservations. Do not charge the same
 existing files twice. A science profile may lower writer concurrency or use operator mode.
 Never increase concurrency beyond the qualified limit.
+
+With six qualified writers and sufficient disk, the science scheduler submits
+ten waves of six fits. The first wave contains OFFLINE, M0HLT and CONCAT on
+Pascal and COMMON, T02 and Q07 on Turing. The CPU report follows verified
+completion of all 60 fits. Smaller waves are valid if quota or dependencies
+constrain the scheduler. An idle GPU cannot substitute for a missing card
+of the requested family. Keep each prior attempt and its approvals separate.
 
 ```bash
 "${cmd[@]}" register --root "$ROOT" --bundle "$BUNDLE" --commit "$COMMIT" \

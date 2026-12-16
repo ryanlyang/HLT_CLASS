@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from . import campaign as cp, contracts as c, registry, resources, scheduler as s, site
+from . import campaign as cp, contracts as c, placement, registry, resources, scheduler as s, site
 
 state = s.state
 
@@ -61,20 +61,27 @@ def acceptance(spec,run=None):
     rows = state(spec)
     graph = cp.tasks(cp.TECH)
     records = outputs(spec,rows,graph['accept'])
-    hardware = records['mechanics']['hardware']
-    c.require(hardware and all(item['hardware']==hardware for item in records.values()),
-              'Inconsistent technical hardware')
+    hardware = {family:records[k]['hardware'] for k,family in placement.MECHANICS.items()}
+    for family,profile in hardware.items():
+        placement.verify_hardware(profile,family)
+    for key,item in records.items():
+        c.require(item['hardware']==hardware[placement.family(key)],'Inconsistent technical hardware '+key)
     if run:
         verify(spec,rows,run)
     for k in registry.FITS:
         c.require((s.root(spec)/'fits'/k/'fit.json').is_file(),'Missing technical publication')
     samples = {k:records[cp.TASK+k]['output'] for k in resources.PROFILES}
     limits = spec['data']['limits']
+    for task in placement.MECHANICS:
+        resources.check_host_budget(records[task]['output'].get('host_counter'),rows[task]['job'],limits)
+    for key,sample in samples.items():
+        peak = resources.check_host_budget(sample.get('host_counter'),rows[cp.TASK+key]['job'],limits)
+        c.require(sample['host_peak']==peak,'Profile memory differs from the measured peak for '+key)
     admission = resources.admit(samples,limits,limits['writers'])
     parents = {k:c.parse(s.path_for(spec,rows,k)/'result.json')['content_hash'] for k in graph['accept']}
     return c.record('QUALIFICATION',cp.TECH,spec['source'],dict(spec=spec['content_hash'],**parents),
                     hardware=hardware,admission=admission,scope_of_check='technical',
-                    mechanics=records['mechanics']['output'])
+                    mechanics={f:records[k]['output'] for k,f in placement.MECHANICS.items()})
 
 
 def child_command(spec,key,n):
@@ -134,14 +141,16 @@ def worker(spec,key,n,started,replay=False):
     folder = s.allocation(spec,key,n)
     hardware = None
     if key not in resources.CPU_TASKS:
-        hardware = site.qualify_devices()
+        family = placement.family(key)
+        hardware = site.qualify_devices(family)
         print('Device conformance',hardware,flush=True)
         if spec['scope']==cp.SCIENCE:
-            expected = c.parse(s.root(spec)/'evidence.json')['data']['hardware']
+            expected = c.parse(s.root(spec)/'evidence.json')['data']['hardware'][family]
             c.require(hardware==expected,'Unqualified hardware or driver')
-        elif key!='mechanics':
+        elif key not in placement.MECHANICS:
             rows = state(spec)
-            c.require(outputs(spec,rows,['mechanics'])['mechanics']['hardware']==hardware,
+            task = placement.mechanics(key)
+            c.require(outputs(spec,rows,[task])[task]['hardware']==hardware,
                       'Mechanics profile changed')
     if replay:
         c.require(key in registry.FITS,'Unexpected replay')
@@ -165,7 +174,7 @@ def worker(spec,key,n,started,replay=False):
             resources.headroom(s.root(spec),spec['data']['limits'],s.reservation(spec,rows,active))
         guard()
         run = runtime(spec)
-        if key=='mechanics':
+        if key in placement.MECHANICS:
             output = qualification.mechanics(run)
         elif key.startswith(cp.TASK):
             ident = key[len(cp.TASK):]
@@ -177,6 +186,10 @@ def worker(spec,key,n,started,replay=False):
             output = qualification.profile(run,ident,time.monotonic()-started,folder,parents)
         elif key=='accept':
             obj = acceptance(spec,run)
+            for fit,info in obj['data']['admission']['fits'].items():
+                if info['memory_mib']>placement.TARGET_MIB:
+                    print('Host memory exception',fit,placement.family(fit),info['memory_mib'],
+                          'MiB',info['host_sizing'],flush=True)
             c.publish(run.root/'accepted.json',obj)
             output = obj['content_hash']
         elif key=='report':

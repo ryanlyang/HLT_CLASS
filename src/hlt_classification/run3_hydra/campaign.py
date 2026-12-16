@@ -2,7 +2,7 @@
 from pathlib import Path
 import re
 
-from . import contracts as c, registry, resources as r, site, stage
+from . import contracts as c, host_memory, placement, registry, resources as r, site, stage
 
 TECH,SCIENCE = c.SCOPES
 TASK = 'profile-'
@@ -14,18 +14,20 @@ PRIORITY = ('OFFLINE','M0HLT','CONCAT','DE050','R00','COMMON','FROZEN','CONTEXT'
 
 def design():
     return dict(pin=registry.PIN,recipe=registry.recipe(),bundle=stage.transfer.LOCKED_BUNDLE,
+                host_memory=host_memory.policy(),placement=placement.policy(),
                 site_evidence=dict(contract=SITE_EVIDENCE,required=list(REQUIRED_CHECKS),
                                    concurrent='read_burst',site='hydra'),
                 fits=[s.record() for s in registry.FITS.values()],profiles=list(r.PROFILES),
                 assumptions=dict(epochs=900,draws=540000000,updates=4219200,eligible=42,
-                                 partition='gpus',gpu=r.GPU,one_process=True,cpus=8,
+                                 partition='gpus',gpu=dict(placement.GRES),one_process=True,cpus=8,
                                  max_minutes=2880,precision='fp32',final_test=False))
 
 
 def tasks(scope):
     graph = {k:list(v.parents) for k,v in registry.FITS.items()}
     if scope==TECH:
-        graph = {'mechanics':[],**{k:(parents or ['mechanics']) for k,parents in graph.items()}}
+        graph = {**{key:[] for key in placement.MECHANICS},
+                 **{k:(parents or list(placement.MECHANICS)) for k,parents in graph.items()}}
         for k in r.PROFILES:
             graph[TASK+k] = [k,*[TASK+p for p in registry.FITS[k].parents]]
         graph['accept'] = list(graph)
@@ -40,7 +42,7 @@ def priority(name):
     if name in registry.FITS:
         f = registry.FITS[name]
         return (3 if f.student else 2, f.parents, name)
-    return (0 if name=='mechanics' else 4, name)
+    return (0 if name in placement.MECHANICS else 4, name)
 
 
 def provenance(evidence,commit,limits):
@@ -68,7 +70,8 @@ def command(spec,key,attempt,dependencies=()):
     folder = folder_for(spec,key,attempt)
     limits = d['limits']
     cpu = key in r.CPU_TASKS
-    req = d['resources']['fits'].get(key,dict(memory_mib=196608,minutes=limits['site_minutes']))
+    default_ram = placement.PROFILE_MIB if key.startswith(TASK) else placement.TARGET_MIB
+    req = d['resources']['fits'].get(key,dict(memory_mib=default_ram,minutes=limits['site_minutes']))
     ram = (32768 if cpu else req['memory_mib'])
     minutes = min(1440,limits['site_minutes']) if cpu else req['minutes']
     part = limits['cpu_partition'] if cpu else 'gpus'
@@ -79,7 +82,7 @@ def command(spec,key,attempt,dependencies=()):
             '--kill-on-invalid-dep=yes','--job-name='+name,'--comment='+token,'--chdir='+d['project'],
             '--output='+(folder/'slurm-%j.out').as_posix()]
     if not cpu:
-        argv.append('--gres='+r.GPU)
+        argv.append('--gres='+placement.GRES[placement.family(key)])
     if dependencies:
         c.require(key=='release','Workers require already completed predecessor jobs')
         argv.append('--dependency=afterany:'+':'.join(dependencies))
@@ -94,6 +97,7 @@ def folder_for(spec,key,attempt):
 def plan(spec):
     d = spec['data']
     return c.record('PLAN',spec['scope'],spec['source'],dict(spec=spec['content_hash']),
+                    host_memory=host_memory.policy(),placement=placement.policy(),
                     root=d['root'],recipe=d['recipe'],cache=d['cache'],limits=d['limits'],
                     resources=d['resources'],mode=d['mode'],graph=tasks(spec['scope']),
                     priority=sorted(tasks(spec['scope']),key=priority),
@@ -103,12 +107,13 @@ def plan(spec):
 
 def bind(root,scope,sources,environment,bundle,pop,limits,mode,budget,external):
     c.require(mode in ('operator','auto') and scope in c.SCOPES,'Invalid release mode')
+    placement.verify_cache(budget['cache'])
     source = c.digest(sources)
     parents = dict(design=c.digest(design()),environment=c.digest(environment),bundle=stage.transfer.LOCKED_BUNDLE,
                    evidence=c.digest(external),resources=c.digest(budget))
     return c.record('SPEC',scope,source,parents,root=str(root),project=sources['project'],commit=sources['commit'],
                     population=pop.fingerprints,recipe=registry.recipe(scope==TECH),bundle=str(bundle),
-                    cache=budget['cache'],resources=budget,limits=limits,mode=mode,workers=4)
+                    cache=budget['cache'],resources=budget,limits=limits,mode=mode,workers=host_memory.WORKERS)
 
 
 def check_qualification(path,sources,environment,limits,mode):

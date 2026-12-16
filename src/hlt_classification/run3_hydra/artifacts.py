@@ -8,8 +8,8 @@ import numpy as np
 import torch
 
 from ..run3_pilot import reporting
-from . import banks, contracts as c, native, population, restart, students, training
-from .registry import FITS, CORE, FROZEN
+from . import banks, contracts as c, native, placement, population, restart, students, training
+from .registry import FITS, FROZEN
 
 
 @dataclass
@@ -24,8 +24,8 @@ class Run:
         self.cfg = self.spec['data']['recipe']
         self.lock = self.spec['content_hash']
         self.warm = set(self.spec['data']['cache'])
-        c.require(set(CORE)<=self.warm and self.pop.fingerprints==self.spec['data']['population'],
-                  'Foreign population or cache profile')
+        placement.verify_cache(self.spec['data']['cache'])
+        c.require(self.pop.fingerprints==self.spec['data']['population'],'Foreign population')
 
     def folder(self,key):
         return c.plain(self.root/'fits'/FITS[key].name)
@@ -129,6 +129,8 @@ class Run:
             if data['cache']:
                 arrays = c.load(self.folder(parent),data['cache'],'bank.npz')
             else:
+                c.require(parent not in self.warm and placement.family(parent)==placement.family(key),
+                          'Cannot regenerate missing persistent or cross-family bank '+parent)
                 arrays,proof = self.cold(parent,checked,devices)
                 c.require(proof==data['proof'],'Cold export did not reproduce '+parent)
             loaded[parent] = banks.verify(self.pop.indices['train'],arrays,data['proof'])
@@ -154,9 +156,16 @@ class Run:
         expected = c.read(self.folder(key)/'parents.json','PARENTS',self.scope,self.source)
         c.require(val.signature()==expected['data']['validation'],'Replay input changed')
         actual = training.predict(model.to(devices[0]),val,devices)['logits']
-        c.require(c.array_hash('logits',actual)==c.array_hash('logits',arrays['logits']),
-                  'Independent replay differs')
-        return c.array_hash('logits',actual)
+        expected = arrays['logits']
+        digest = c.array_hash('logits',actual)
+        if digest != c.array_hash('logits',expected):
+            c.require(actual.shape==expected.shape and actual.dtype==expected.dtype,
+                      f'Independent replay differs for {key}: logit layout changed')
+            different = np.count_nonzero(actual.view(np.uint32)!=expected.view(np.uint32))
+            maximum = np.max(np.abs(actual.astype(np.float64)-expected))
+            raise ValueError(f'Independent replay differs for {key}: {different}/{expected.size} '
+                             f'logits differ bitwise, max absolute difference {maximum:.9g}')
+        return digest
 
     def execute(self,key,devices,*,replay_command=None,guard=None):
         folder = self.folder(key)

@@ -20,7 +20,7 @@ qualified campaign. No fit, benchmark, cluster availability or launch approval i
 | Population | Original 600,000 unique TRAIN pairs, 100,000 validation pairs, six classes. No test reader. |
 | Exposure | 100,000 TRAIN draws per class with replacement per epoch, 15 full epochs, seed 12345. Original validation mixture. No pT flattening. |
 | Fit count | 15 teachers or references and 45 DE000 students, all fresh. One scientific fit per ID. |
-| Platform | One node and four GTX 1080 Ti per fit, one process, one shared host population, FP32, one global AdamW update per 128 draws, final 64. |
+| Platform | One node with four identical GPUs per fit. Assign 30 fits to GTX 1080 Ti and 30 to RTX 2080 Ti. One process, one shared host population, FP32, one global AdamW update per 128 draws, final 64. |
 | Deployment | Same native Scouting ParT and classifier as M0HLT. No extra learned components, observers, assignment or Offline input at prediction. |
 | Primary outcome | Paired validation macro one-vs-rest AUC gain over R00, also expressed as recovery percentage points when defined. |
 | Flavor outcome | X_bb and X_cc QCD rejection at 50% signal efficiency at the same checkpoint. Show all five classes at 50% and 30%. |
@@ -124,7 +124,7 @@ unchanged.
 | `banks.py`, `artifacts.py`, `restart.py` | Canonical TRAIN export, immutable publication, cold replay, rolling state, selected native model and validation predictions. |
 | `parallel.py`, `training.py`, `diagnostics.py` | Device layout, gradient sum, [sampling](../../src/hlt_classification/run3_pilot/sampling.py), [clock](../../src/hlt_classification/run3_pilot/training.py), probes and replay. |
 | `metrics.py`, `reporting.py` | Reuse [metrics, selection and recovery](../../src/hlt_classification/run3_pilot/reporting.py). Replace the five-stage-only comparison loop. |
-| `site.py`, `qualification.py`, `resources.py`, `campaign.py`, `scheduler.py`, `workflow.py`, `cli.py` | Environment and source locks, measured admission, Slurm DAG, restart and final audit. Keep `scripts/run3_hydra.py` and `sbatch/run3_hydra_*.sh` thin. |
+| `site.py`, `placement.py`, `host_memory.py`, `qualification.py`, `resources.py`, `campaign.py`, `scheduler.py`, `workflow.py`, `cli.py` | Environment and source locks, measured admission, Slurm DAG, restart and final audit. Keep `scripts/run3_hydra.py` and `sbatch/run3_hydra_*.sh` thin. |
 
 ### Implementation interfaces
 
@@ -1176,11 +1176,54 @@ Use
 [the existing resource logic](../../src/hlt_classification/luka_target_diversity_600k_hydra/resources.py)
 for the initial profile. Verify site values with live inventory, including actual eligible nodes and
 limits. Candidate Slurm settings are `gpus`, account `default`, QoS `normal`, one node, one task, 8
-CPUs, `gpu:geforce_gtx_1080_ti:4`. Start qualification with 196608 MiB host RAM. A CPU-only metadata or
+CPUs and either `gpu:geforce_gtx_1080_ti:4` or `gpu:geforce_gtx_2080_ti:4` by registered task. A CPU-only metadata or
 reporting job has no GPU request and must have a separately verified site profile. Never substitute an
 Oscar or Tigris account.
 
-* Measure peak cgroup memory including child processes and charged cache, process RSS, pinned and
+**Execution amendment, 2026-12-15.** The new placement policy supersedes the single-family
+request and the old memory floor for fresh campaigns. No old registration or partial technical
+result can be promoted under these rules. Use the 60 unchanged fit definitions and the fixed
+assignment in [placement.py](../../src/hlt_classification/run3_hydra/placement.py).
+
+* Keep OFFLINE, M0HLT, CONCAT, DE050, R00, R08 and its detached control C03 on Pascal.
+  All six combination models use Turing with their added learned teachers. Keep the
+  entire weight scan for each of R06, R07 and R08 on its respective family. Profile and
+  replay each fit on its assigned family. Never assign an individual fit based on queue
+  speed. Turing's Slurm label contains `gtx` while its CUDA device name contains `RTX`.
+* Only persistent ladder banks may cross families. Load recorded TRAIN arrays with the
+  original population, raw export and normalization bindings. An uncached teacher must
+  regenerate on the family's qualified hardware and reproduce its hashes. Reading COMMON
+  weights for a frozen branch stays within Turing. Do not require identical arithmetic
+  across architectures. An apparent small recovery gain against a different-family
+  reference needs confirmation on matched hardware before a causal interpretation.
+* Request 96 GiB for mechanics and miniature fits, 112 GiB for the 48 full-layout profiles.
+  Both fit on a node advertising 128000 MiB when the other required resources are free.
+  Use the measured rule below for science. A request of 128 GiB or larger requires a
+  larger node. A profile that cannot finish within its request needs separate review
+  before admission. The 192 GiB approval ceiling is never the default request.
+* Bound loader scratch space by writing each 256-row chunk into a single preallocated
+  shard, freeing returned buffers after copying, and joining the four loaders before
+  the next pool. Keep existing FP64 moments and normalize teacher arrays in blocks of
+  8,192 rows into FP32 storage. Preserve exact row order, shapes and byte hashes.
+
+* Prefer the allocation's hierarchical cgroup peak including child processes and charged cache.
+  **Hydra operational amendment, 2026-12-15.** On gpu1702, probe 364915 showed the v1 memory
+  and unified controllers both under `/system.slice/slurmd.service`. The freezer alone carried
+  the Slurm job ID. For that layout only, require the exact local node, user ID, job ID and
+  batch step in the freezer path, then use `SCOUTING_RUN3_HYDRA_PROCESS_BOUND/v1` in the
+  reviewed plan. Never count a daemon peak as a job peak. No fallback for a damaged job
+  counter, unrecognized membership or missing measurements.
+  After the spawned pools join, budget the Linux parent high-water RSS plus four times the
+  largest reaped child high-water RSS plus a 32 GiB file and runtime allowance. The largest
+  child covers each of four concurrent loader slots. The pools are sequential. The allowance
+  covers the 5.22 GiB staged bundle rounded to 6 GiB, 7 GiB of technical benchmarks, 2 GiB for
+  additional banks, 9 GiB for checkpoints and other outputs, and 8 GiB for runtime, kernel
+  and process overhead. Add the existing 2 GiB replay allowance and any cold rebuild charge.
+  This is an engineering estimate. Shared RSS and peaks in different phases may be counted
+  more than once. The allowances do not measure actual charged page cache. Requalify the rule
+  if the process model, data volume or allocations change. Keep the same 85% utilization,
+  192 GiB cap, four-GPU placement, qualifications and fresh release approvals.
+* Measure process RSS, pinned and
   unpinned buffers, CUDA allocated and reserved peaks and independent device free-memory samples for
   **each** GPU. Include allocation startup, full/tail steps, diagnostics, validation, export, cold
   rebuild, simultaneous old/new state and process teardown. Missing peak evidence is unknown. Record
@@ -1189,7 +1232,7 @@ Oscar or Tigris account.
   ratio.
 * For each role use a conservative bound P equal to measured fixed and transient peaks plus any missing
   full-scale arrays and concurrent workers, without double-counting resident buffers. Require
-  `P <= 0.85 * requested_host_bytes`. Request at least 128000 MiB, otherwise round `P/0.85` up to the
+  `P <= 0.85 * requested_host_bytes`. Request at least 98304 MiB, otherwise round `P/0.85` up to the
   next 16384 MiB as in the existing policy. Require measured device peak including non-Torch use ≤90% of
   available dedicated memory on every card. Test cuda:0 separately with the full negative bank. Require
   an eligible node, four-card placement and tested CPU/RAM request. No automatic OOM retry at smaller
@@ -1332,7 +1375,7 @@ ties separately. A failed tolerance requires root-cause review, never automatic 
 
 For this 60-fit Run 3 campaign only, the approved Hydra qualification replaces the general
 Tigris miniature requirement in the repository transfer plan and agent instructions. The
-Hydra workers exercise the actual Scouting inputs, Pascal transport, training, export and
+Hydra workers exercise the actual Scouting inputs, Pascal and Turing transport, training, export and
 replay used for this study. Tigris access, data and job IDs have no role in this campaign.
 The original transfer blocks and other studies retain their own requirements.
 
@@ -1347,7 +1390,8 @@ The original transfer blocks and other studies retain their own requirements.
    `SCOUTING_RUN3_HYDRA_SITE_EVIDENCE/v1`. This evidence permits technical registration only.
    The technical phase itself runs the production-worker miniatures. Require all 60 miniature
    fits, all 48 profiles and a successful matching acceptance job before science registration.
-3. On Hydra perform full/tail synthetic four-GPU mechanics first. Deliberately use branch-asymmetric
+3. On Hydra perform full/tail synthetic four-GPU mechanics independently on both families first.
+   Require both jobs to pass before releasing any miniature. Deliberately use branch-asymmetric
    labels, long sequences, an empty SV population on one device and a checkpoint reload. Compare against
    a **serial emulation of the same four local shards**, local BN, identical device RNG and reduction
    order. A single global-BN forward is a different estimator. Log known bytes, local gradients, master
@@ -1397,7 +1441,7 @@ Freeze the tool hash, user, technical spec and dry plan, registry, source,
 environment, dataset, science root, DAG, recipe, six-writer bound, joint
 storage allowance and all Slurm templates. Allow only the exact computed
 admission, reduced remaining disk allowance and resulting spec identifiers
-to resolve after qualification. Cap each fit at four 1080 Ti cards, 192 GiB
+to resolve after qualification. Cap each fit at four cards of its assigned family, 192 GiB
 and 48 hours. No changes of scope, test reads, cleanup or retries are included.
 
 An external CPU action follows each successful technical release. Only after
@@ -1439,7 +1483,9 @@ on a permanent interactive SSH shell or a job polling forever on the login node.
 
 Use an idempotent **wave submitter**. Produce the whole logical plan before the first wave. Limit each
 wave to tasks whose external predecessors have verified FIT receipts and successful accounting, and whose
-combined outstanding reservations fit. Each wave uses only fully ready tasks. A CPU-only release task with `afterany` on the wave reconciles outcomes and advances
+combined outstanding reservations fit. Take at most three fits per GPU family and six total,
+subject to the approved writer limit. Skip an already full family while scanning the ready list.
+Never fill an unused slot with a fourth job of the other family. A CPU-only release task with `afterany` on the wave reconciles outcomes and advances
 eligible independent work under the same signed plan and single release lock. Never hold GPUs waiting
 for a parent. Qualify compute-node submission permission in the miniature. If unavailable, stop the
 release service and use an explicitly reviewed operator-driven resume of the same frozen wave algorithm.

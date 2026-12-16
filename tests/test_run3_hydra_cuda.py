@@ -7,9 +7,39 @@ import torch
 
 from test_run3_hydra_cycle import index,store
 from hlt_classification.run3_hydra import (
-    native, registry, restart, site, students, training,
+    contracts, native, parallel, registry, restart, site, students, training,
 )
 from hlt_classification.run3_pilot import objectives
+
+
+@pytest.mark.skipif(os.environ.get('R3H_CUDA')!='1',reason='Opt-in single-device CUDA replay')
+@torch.no_grad()
+def test_stripped_cuda_replay_identical(tmp_path):
+    """Exercise full and tail batches including the unaligned Hydra failures."""
+    pytest.importorskip('weaver.nn.model.ParticleTransformer')
+    assert torch.cuda.is_available() and os.environ['CUBLAS_WORKSPACE_CONFIG']==':4096:8'
+    site.deterministic()
+    devices = (torch.device('cuda',0),)*4
+    data = store(registry.FITS['R00'],index('validation',192),small=False)
+    rng = np.random.default_rng(7)
+    for k in ('x0','x1'):
+        data.arrays[k][:] = rng.normal(size=data.arrays[k].shape)
+
+    def scores(model):
+        copies = parallel.inference_copies(model,devices)
+        assert copies is not None
+        return torch.cat([parallel.forward(model,data,rows,devices,serial=True,copies=copies)['logits']
+                          for rows in (np.arange(128),np.arange(128,192))]).cpu().numpy()
+
+    for key in ('R00','R01','R02','R03','R04','R05','R06','R07','R08','R10','R15','M03','M08','M15'):
+        fit = students.build_fit(registry.FITS[key]).eval().to(devices[0])
+        for trim in fit.selected.trim:
+            trim._counter.fill_(5)
+        expected = scores(fit)
+        ref = restart.save(tmp_path/(key+'.pt'),native.snapshot(fit.selected))
+        stripped = students.Deployment(restart.load(tmp_path,ref,key+'.pt')).to(devices[0])
+        actual = scores(stripped)
+        assert contracts.array_hash('logits',actual)==contracts.array_hash('logits',expected), key
 
 
 @pytest.mark.skipif(os.environ.get('R3H_CUDA')!='1',reason='Opt-in single-device CUDA kernel check')

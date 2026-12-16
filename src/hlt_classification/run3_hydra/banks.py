@@ -16,7 +16,13 @@ def normalized(x,center=False):
     else:
         mu = x.mean(axis=0,dtype=np.float64)
         scale = np.maximum(.001,x.std(axis=0,dtype=np.float64))
-    return ((x-mu)/scale).astype(np.float32),mu,scale
+    # Preserve the FP64 operation order with a bounded scratch array. One
+    # Q07 export spans six 600k x 128 matrices, so avoid a second dense temporary.
+    out = np.empty(x.shape,dtype=np.float32)
+    for i in range(0,len(x),8192):
+        block = slice(i,i+8192)
+        out[block] = (x[block]-mu)/scale
+    return out,mu,scale
 
 
 def signature(arrays):

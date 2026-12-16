@@ -164,13 +164,24 @@ def _shard(request):
     offline = view not in ('scouting','scout_sv') or physical is not None
     source = columns(path,view in ('scouting','concat','de050','scout_sv','scout_sv_match'),
                      offline,offline or view=='scout_sv')
-    chunks = []
+    # A spawned loader owns one output shard. Fill it incrementally instead of
+    # keeping every chunk alive through a second whole-shard concatenation.
+    result = ({},{})
     for i in range(0,len(ix),256):
         batch = slice(i,i+256)
         a = native.unpack(source,ix[batch])
-        chunks.append(construct(view,a,ids[batch].astype(str).tolist(),physical))
-    return tuple({k:np.concatenate([item[k] for item in group]) for k in group[0]}
-                 for group in zip(*chunks))
+        pair = construct(view,a,ids[batch].astype(str).tolist(),physical)
+        require(bool(pair[0]),'Empty shard inputs')
+        for dest,chunk in zip(result,pair,strict=True):
+            require(not i or dest.keys()==chunk.keys(),'Changed shard fields')
+            for name,x in chunk.items():
+                if not i:
+                    dest[name] = np.empty((len(ix),*x.shape[1:]),dtype=x.dtype)
+                buf = dest[name][batch]
+                require(buf.shape==x.shape and buf.dtype==x.dtype,'Changed shard layout')
+                buf[:] = x
+        del a,pair,chunk,x
+    return result
 
 
 def _ordered(requests,workers):
@@ -187,8 +198,8 @@ def _ordered(requests,workers):
             pending.append(pool.submit(_shard,request))
             if len(pending) == workers:
                 yield pending.popleft().result()
-        for f in pending:
-            yield f.result()
+        while pending:
+            yield pending.popleft().result()
 
 
 def prepare(pop,spec,role,*,moments=None,workers=1,deploy=False):
@@ -216,6 +227,7 @@ def prepare(pop,spec,role,*,moments=None,workers=1,deploy=False):
                 require(out.shape == x.shape and out.dtype == x.dtype and np.isfinite(x).all(), 'Invalid '+k)
                 out[:] = x
         offset += size
+        del chunk,fields,x
     if physical:
         from . import diagnostics
         norm = sets.normalize if physical in sets.SETS else targets.normalize

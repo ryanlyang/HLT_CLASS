@@ -6,7 +6,7 @@ import re
 import subprocess
 import time
 
-from . import contracts as c, campaign as cp, restart, resources as r
+from . import contracts as c, campaign as cp, placement, restart, resources as r
 
 FAILED = {'FAILED','CANCELLED','TIMEOUT','PREEMPTED','OUT_OF_MEMORY','BOOT_FAIL','NODE_FAIL','DEADLINE'}
 
@@ -355,9 +355,13 @@ def advance(spec,*,approval=None,retry=None,helper=None):
             c.require(retry in available and len(active)<d['limits']['writers'],'Retry unavailable')
             available = [retry]
         chosen = []
+        counts = dict.fromkeys(placement.GRES,0)
         for key in available:
             if len(active)+len(chosen)>=d['limits']['writers']:
                 break
+            family = None if key in r.CPU_TASKS else placement.family(key)
+            if family and counts[family]>=placement.PER_FAMILY:
+                continue
             try:
                 info = r.headroom(root(spec),d['limits'],reservation(spec,rows,[*active,*chosen,key]))
             except ValueError as exc:
@@ -365,6 +369,8 @@ def advance(spec,*,approval=None,retry=None,helper=None):
                     raise
                 break
             chosen.append(key)
+            if family:
+                counts[family] += 1
         if chosen:
             verify_parents(spec,rows,chosen)
             receipt = record(spec,'RESERVATION',rows=rows,chosen=chosen,headroom=info)
@@ -398,8 +404,10 @@ def allocation(spec,key,n):
               and fields['StdOut']==(folder/f'slurm-{job}.out').as_posix()
               and os.environ['SLURM_CPUS_PER_TASK']=='8','Unqualified allocation')
     if key not in r.CPU_TASKS:
-        c.require(r.GPU in fields.get('TresPerNode','').split(',') or
-                  ('gres/'+r.GPU) in fields.get('TresPerNode','').split(','),'Wrong typed GPU request')
+        expected = placement.GRES[placement.family(key)]
+        gpu = [k.removeprefix('gres/') for k in fields.get('TresPerNode','').split(',')
+               if k.removeprefix('gres/').startswith('gpu:')]
+        c.require(gpu==[expected] and '--gres='+expected in argv,'Wrong typed GPU request')
     return folder
 
 

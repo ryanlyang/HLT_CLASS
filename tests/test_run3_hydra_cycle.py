@@ -66,7 +66,7 @@ def tiny(root,monkeypatch):
     cfg['contrastive'].update(pool=5,ranks=[1,2],hard=1,same=1,broad=6)
     idx = {'train':index('train',24),'validation':index('validation',12)}
     pop = SimpleNamespace(indices=idx,fingerprints={k:i.proof() for k,i in idx.items()})
-    spec = c.record('SPEC','technical','a'*64,{},recipe=cfg,population=pop.fingerprints,cache=registry.CORE)
+    spec = c.record('SPEC','technical','a'*64,{},recipe=cfg,population=pop.fingerprints,cache=registry.LADDER)
     run = artifacts.Run(root,spec,pop)
     def build(key,role,moments=None,deploy=False):
         return store(registry.FITS[key],idx[role],moments=moments)
@@ -93,6 +93,8 @@ def test_cycle(tmp_path,monkeypatch):
     from hlt_classification.run3_hydra import reporting
     result = reporting.report(run,replicates=10)
     assert len(result['fits'])==60 and len(result['ranked'])==42
+    from hlt_classification.run3_hydra import placement
+    assert {k:v['gpu'] for k,v in result['fits'].items()}==placement.policy()['family']
     with monkeypatch.context() as context:
         context.setattr(reporting,'report',lambda run:result)
         published = reporting.publish(run)
@@ -106,6 +108,19 @@ def test_cycle(tmp_path,monkeypatch):
     assert run.replay('M03',CPU)==checked['M03']['fit']['data']['replay']
     with pytest.raises(ValueError):
         run.verify('M03',{})
+
+
+def test_native_prefix_independent_of_training_heads():
+    """A CPU forward can be exact even when CUDA sees a different weight alignment."""
+    pytest.importorskip('weaver.nn.model.ParticleTransformer')
+    for key, spec in registry.FITS.items():
+        if not spec.student and key != 'M0HLT':
+            continue
+        fit = students.build_fit(spec)
+        for collection in ('parameters', 'buffers'):
+            packed = list(getattr(fit, collection)())
+            selected = list(getattr(fit.selected, collection)())
+            assert selected and all(a is b for a, b in zip(packed[:len(selected)], selected, strict=True)), key
 
 
 def test_fixed_evaluation_replica_lifetime(monkeypatch):
@@ -127,6 +142,26 @@ def test_fixed_evaluation_replica_lifetime(monkeypatch):
     assert np.array_equal(cached['logits'],uncached['logits'])
     with pytest.raises(ValueError):
         parallel.forward(fit.train(),data,np.arange(4),CPU,copies=[None]*4)
+
+
+def test_replay_preflight_rejects_one_bit(tmp_path,monkeypatch):
+    pytest.importorskip('weaver.nn.model.ParticleTransformer')
+    from hlt_classification.run3_hydra import qualification
+    monkeypatch.setattr(qualification,'DEV',CPU)
+    run = tiny(tmp_path,monkeypatch)
+    proof = qualification.replay_layouts(run)
+    assert set(proof)=={'R02','R03','R04','R05','R06','R10','M03','M08','M15'}
+    original = training.predict
+
+    def altered(model,*args):
+        result = original(model,*args)
+        if isinstance(model,students.Deployment):
+            result['logits'].view(np.uint32)[0,0] ^= 1
+        return result
+
+    monkeypatch.setattr(training,'predict',altered)
+    with pytest.raises(ValueError,match='layout differs for R02'):
+        qualification.replay_layouts(run)
 
 
 def test_probe_and_restart(tmp_path):

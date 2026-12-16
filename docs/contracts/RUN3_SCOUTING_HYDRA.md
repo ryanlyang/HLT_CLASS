@@ -41,6 +41,14 @@ teacher outputs, identifiers and labels cannot enter the deployed tagger. The in
 student replay opens native state and validation data and authenticates the parent seals.
 The owning worker checks parent payloads. Replay must match selected logits exactly.
 
+The native Scouting tagger must be the first parameter and buffer block of each student
+and M0HLT. Four-device copies pack tensors in registration order. Register all auxiliary
+heads after the native network to keep the same offsets as standalone deployment.
+Qualification exercises full and stripped Scouting forwards on real miniature validation
+inputs in each family's mechanics job before the per-fit independent selected-state replays.
+Neither comparison permits a numerical tolerance. A prior release's optimizer slots
+must never be loaded under the new parameter order.
+
 All 45 students retain the R00 objective. Truth CE has weight 1. The three embedding
 predictions have 10/3 each. Three separate KD heads have 1/3 each with temperature 2
 and the squared temperature multiplier. OFFLINE-only matching ramps to 0.3 over three epochs.
@@ -80,6 +88,24 @@ Its identity enters the specification through the design hash. The scientific
 registry, training schedule and artifact envelopes keep their v2 semantics.
 For this study the genuine miniature requirement is fulfilled on Hydra.
 
+The nested `SCOUTING_RUN3_HYDRA_PLACEMENT/v1` policy in the design and dry plan
+binds the complete fit-to-family map, typed Slurm resources, mechanics IDs and
+memory tiers. The recipe points to this policy. Existing single-family locks,
+approvals and registrations cannot be reused. The science definitions and
+population stay fixed. See [placement.py](../../src/hlt_classification/run3_hydra/placement.py).
+
+| Family | Hydra GRES | CUDA name, with optional NVIDIA prefix | Capability | Fits | Profiles |
+| --- | --- | --- | --- | ---: | ---: |
+| `1080ti` | `gpu:geforce_gtx_1080_ti:4` | GeForce GTX 1080 Ti | 6.1 | 30 | 22 |
+| `2080ti` | `gpu:geforce_gtx_2080_ti:4` | GeForce RTX 2080 Ti | 7.5 | 30 | 26 |
+
+Each job needs one node with four visible cards of its family. Validate the
+controller request, CUDA device names and capabilities, runtime 11.8, one
+driver version and the fixed transport check. Match the mechanics record
+for that family throughout qualification, science, replay and retries.
+Compare exact outputs within this binding. The two families need not produce
+bitwise-identical results to each other. Report the family for each fit.
+
 * Admission to the technical phase requires exactly `installed_weaver` and
   `site_inventory`, plus `read_burst` when `writers > 1`. Each reviewed record
   binds a nonempty file by absolute path and SHA-256 to the exact release
@@ -87,12 +113,50 @@ For this study the genuine miniature requirement is fulfilled on Hydra.
   `concurrent` at least as large as `writers`. Registration and technical
   reload both check these bindings. An index from the previous policy must
   be regenerated for the new commit.
-* The technical graph starts with four-card mechanics. Its CPU acceptance job
-  depends on mechanics, all 60 real miniatures and 48 profiles. Science
+* The technical graph starts with `mechanics` and `mechanics_2080`.
+  Both must pass before the first miniature. The CPU acceptance job
+  depends on both mechanics records, all 60 real miniatures and 48 profiles. Science
   registration requires a completed acceptance job whose output hash matches
   the recomputed qualification and published `accepted.json`. Technical
   registration and standalone parity logs cannot authorize training on the
   full split. The full dry plan and separate operator approval remain required.
+* Mechanics checks host memory before releasing the miniature fits. Mechanics
+  and the 48 profiles record `host_counter`. The preferred nested contract is
+  `SCOUTING_RUN3_HYDRA_JOB_MEMORY/v1`. It contains `contract`, the decimal
+  Slurm `job` string, absolute counter `path` and positive integer `peak_bytes`.
+  Resolve the current process's memory hierarchy to its exact `job_<id>`
+  ancestor. Use v2 `memory.peak` or v1 `memory.max_usage_in_bytes` with
+  `memory.use_hierarchy=1`. Reject service-wide, task-only, missing and
+  ambiguous readings. For each profile take the final reading after teardown
+  and require the same counter and a nondecreasing peak since startup.
+* Only when the v1 memory and unified memberships both equal
+  `/system.slice/slurmd.service` and the freezer matches
+  `/slurm_<node>/uid_<uid>/job_<id>/step_batch` on the worker, record
+  `SCOUTING_RUN3_HYDRA_PROCESS_BOUND/v1` instead. The freezer provides
+  identity only. The record binds job, node, uid, freezer path, memory group,
+  the two Linux RSS high-water readings in KiB, four workers and a breakdown
+  of the 32 GiB allowance. After the sequential process pools join, require
+  positive parent and child readings. Compute
+  `bound_bytes = 1024 * (self_kib + 4 * largest_child_kib) + 32 * 2^30`.
+  The allowance and limitations are documented in the implementation plan.
+  Epoch diagnostics leave `cgroup_peak` null for this method.
+* Both design and dry plan include the host memory policy. CPU acceptance
+  checks job identity against the accepted attempt and verifies `host_peak`
+  equals the measured peak or recomputed bound plus 2 GiB before applying
+  the existing 85% rule and any cold rebuild allowance. The mechanics check
+  cannot substitute for a full-layout profile. A different source or policy
+  requires new evidence and approvals.
+* Reserve 96 GiB for each mechanics and miniature task and 112 GiB for each
+  full-layout profile. Size science per fit, taking the larger of its profile
+  and any cold regeneration with held banks. Round the bound divided by 0.85
+  up to a multiple of 16 GiB, minimum 96 GiB. Reject requests above the operator
+  cap or 192 GiB. Never clip an oversized request. The 12 weight-only variants
+  inherit profiles on their own family.
+* The optional `RUN3_HYDRA_CONDITIONAL_RELEASE/v2` controller verifies exact
+  CPU and per-family Slurm test-only vectors at all seven GPU memory tiers.
+  It binds the new design, full command templates and both approvals, checks
+  the two-job mechanics launch, and allows at most one CPU callback per
+  technical task. The measured resource plan must match the acceptance.
 
 ## Publication and restart
 
@@ -134,15 +198,18 @@ is allowed in admission, restart or release.
 
 ## Execution decisions and limits
 
-The scheduler releases complete waves of eligible work. A slow allocation can delay the next
+The scheduler releases complete waves of eligible work, up to the reviewed writer
+count, six overall and three per family. A slow allocation can delay the next
 wave. This sacrifices utilization for a bounded disk reservation and dependency checks before
 each release. Technical profiling uses 48 computational layouts. Every scalar variant also
 runs its own real miniature. Only the 12 additional pure coefficient variants inherit a timing
 profile. The temporary technical benchmark banks are separate from the science cache. The
 optional retirement command operates only on accepted technical benchmarks with an exact
 plan approval. M0HLT remains in the 2 GiB science pool throughout the run for simpler replay.
-The three core banks remain durable. Other banks must regenerate to the committed raw and
-normalized hashes or fail closed.
+The three core banks remain durable. Only the four persistent ladder banks can supply
+cross-family dependencies. A missing or corrupt persistent payload stops the consumer.
+Regenerate uncached optional banks only on the producing family and require the
+committed raw and normalized hashes. No new replica of a bank is needed on disk.
 
 Paired reporting uses full-precision fixed-checkpoint predictions, the pilot selection rule,
 tied log-odds thresholds, counts and linear recovery. Rank 42 non-control candidates. Publish

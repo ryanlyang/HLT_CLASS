@@ -23,7 +23,6 @@ class Fit(nn.Module):
         self.spec = spec
         self.seeds = {'base':12345}
         name = spec.name
-        self.heads = nn.ModuleDict()
         if spec.student or name in LADDER or name=='COMMON':
             self.net = PilotFit('DE000' if spec.student else 'M0HLT' if name=='COMMON' else name)
         elif name in ('T02','T06'):
@@ -35,6 +34,10 @@ class Fit(nn.Module):
             self.net = teachers.ScoutingWithSV(name.endswith('MATCH'),self.seeds)
         else:
             self.net = teachers.Correction(name,common_state,self.seeds)
+        # Replicas flatten parameters in registration order. Keep the native
+        # tagger at offset zero, exactly as in Deployment. A variable-width
+        # head before it can change CUDA alignment and the last bits of logits.
+        self.heads = nn.ModuleDict()
         for k,_ in spec.terms:
             if k=='existing_embedding_increment':
                 continue

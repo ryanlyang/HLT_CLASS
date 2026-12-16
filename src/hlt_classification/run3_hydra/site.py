@@ -72,9 +72,9 @@ def deterministic():
     torch.backends.mha.set_fastpath_enabled(False)
 
 
-def qualify_devices():
+def qualify_devices(family):
     import torch
-    from . import parallel
+    from . import parallel, placement
     for k,v in dict(NCCL_P2P_DISABLE='1',CUBLAS_WORKSPACE_CONFIG=':4096:8',PYTHONNOUSERSITE='1',
                     PYTHONDONTWRITEBYTECODE='1',OMP_NUM_THREADS='1',OPENBLAS_NUM_THREADS='1',
                     MKL_NUM_THREADS='1',NUMEXPR_NUM_THREADS='1').items():
@@ -82,12 +82,16 @@ def qualify_devices():
     c.require(os.environ['LD_LIBRARY_PATH'].split(':')[0]==str(Path(sys.base_prefix)/'lib'),
               'Managed Python library root differs')
     deterministic()
-    c.require(torch.cuda.device_count()==4 and all('1080 Ti' in torch.cuda.get_device_name(i)
-              and torch.cuda.get_device_capability(i)==(6,1) for i in range(4)), 'Expected four GTX 1080 Ti GPUs')
-    profile = dict(names=[torch.cuda.get_device_name(i) for i in range(4)],
+    model,capability = placement.DEVICES[family]
+    c.require(torch.cuda.device_count()==4 and all(
+              torch.cuda.get_device_name(i) in (model,'NVIDIA '+model)
+              and torch.cuda.get_device_capability(i)==capability for i in range(4)),
+              'Expected four '+model+' GPUs')
+    profile = dict(family=family,capability=list(capability),names=[torch.cuda.get_device_name(i) for i in range(4)],
                    driver=sorted(set(subprocess.check_output(
                        ['nvidia-smi','--query-gpu=driver_version','--format=csv,noheader'],text=True).splitlines())),
                    runtime=torch.version.cuda,transport=parallel.transport_test())
+    placement.verify_hardware(profile,family)
     for i in range(4):
         with torch.cuda.device(i):
             x = torch.ones(16,16,device='cuda')

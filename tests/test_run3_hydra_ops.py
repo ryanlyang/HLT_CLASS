@@ -12,8 +12,16 @@ import pytest
 import torch
 
 from test_run3_hydra_cycle import tiny, CPU
-from hlt_classification.run3_hydra import (registry as reg, campaign as cp, cli, contracts as c, scheduler as s,
-    resources as r, stage, restart, workflow, training, qualification, native, site, banks)
+from hlt_classification.run3_hydra import (registry as reg, host_memory as hm, campaign as cp, cli, contracts as c, scheduler as s,
+    resources as r, stage, restart, workflow, training, qualification, native, site, banks, placement, population)
+
+
+def hardware(key):
+    family = placement.family(key)
+    model,cap = placement.DEVICES[family]
+    return dict(family=family,names=['NVIDIA '+model]*4,capability=list(cap),
+                driver=['580.178.04'],runtime='11.8',transport=dict(
+                    devices=[f'cuda:{i}' for i in range(4)],reduction='0+1+2+3',peer_copy=False))
 
 
 def local(root,tech=False,mode='operator'):
@@ -40,7 +48,7 @@ def test_design_lock():
             else:
                 assert total==expected.get(key,10)
     assert len(ids)==60 and len(reg.SLOTS)==15 and len(r.PROFILES)==48
-    assert len(cp.tasks(cp.TECH))==110
+    assert len(cp.tasks(cp.TECH))==111
     for field in ('producers','students'):
         data = reg.design()
         data[field] = dict(reversed(list(data[field].items())))
@@ -52,12 +60,109 @@ def test_design_lock():
         reg.compile_registry(obj)
 
 
+def test_hardware_blocks_and_tiers(tmp_path):
+    p = placement.policy()
+    assert list(p['family'].values()).count('1080ti')==list(p['family'].values()).count('2080ti')==30
+    assert all(p['family'][k]=='1080ti' for k in (*reg.LADDER,'R00','C03','R08'))
+    assert all(placement.family(k)==placement.family(cp.TASK+r.profile(k)) for k in reg.FITS)
+    placement.verify_cache(reg.LADDER)
+    for key in reg.LADDER:
+        with pytest.raises(ValueError,match='Missing persistent'):
+            placement.verify_cache(set(reg.LADDER)-{key})
+    for bad in ('OFFLINE','R00'):
+        with pytest.raises(ValueError,match='Invalid teacher cache'):
+            placement.verify_cache([*reg.LADDER,bad])
+    for k,f in reg.FITS.items():
+        assert all(parent in reg.LADDER or placement.family(parent)==placement.family(k)
+                   for parent in f.parents)
+    spec = local(tmp_path,tech=True)
+    for k in cp.tasks(cp.TECH):
+        cmd = cp.command(spec,k,1)
+        if k=='accept':
+            assert not any(x.startswith('--gres') for x in cmd)
+            continue
+        assert '--gres='+p['gres'][placement.family(k)] in cmd
+        assert ('--mem=114688M' if k.startswith(cp.TASK) else '--mem=98304M') in cmd
+    for k,f in placement.MECHANICS.items():
+        a = hardware(k)
+        placement.verify_hardware(a,f)
+        for mutation in [dict(names=a['names'][:3]),dict(capability=[9,0]),dict(runtime='11.2'),
+                         dict(driver=['x','y']),dict(transport={}),dict(family='other')]:
+            with pytest.raises(ValueError):
+                placement.verify_hardware({**a,**mutation},f)
+    for ram in range(96,193,16):
+        b = ram*r.GIB*85//100
+        assert r.memory(b)==ram*1024 and r.memory(b+1)==(ram+16)*1024
+    with pytest.raises(ValueError):
+        r.quota(38*r.GIB,100000,7,2880,196608,'compute')
+    with pytest.raises(ValueError):
+        r.technical(dict(host_mib=98304))
+
+
+def test_cross_family_bank_loss_cannot_fall_back_to_inference(tmp_path,monkeypatch):
+    run = tiny(tmp_path,monkeypatch)
+    monkeypatch.setattr(run,'cold',lambda *args:pytest.fail('Attempted cross-family inference'))
+    assert placement.family('OFFLINE')!=placement.family('M03')
+    checked = {'OFFLINE':dict(bank=dict(data=dict(cache=None)))}
+    with pytest.raises(ValueError,match='Cannot regenerate'):
+        run.materialize('M03',checked,CPU)
+
+
+def test_all_operator_probes():
+    cmds = placement.probe_commands()
+    assert len(cmds)==15 and all(cmd[:2]==['sbatch','--test-only'] for cmd in cmds)
+    for label in ('geforce_gtx_1080_ti','geforce_gtx_2080_ti'):
+        assert {arg for cmd in cmds if '--gres=gpu:'+label+':4' in cmd
+                for arg in cmd if arg.startswith('--mem=')}=={f'--mem={k*1024}M' for k in range(96,193,16)}
+    records = [dict(command=cmd,code=0) for cmd in cmds]
+    placement.verify_probes(records)
+    for rows in (records[:-1],records[::-1],records[:-1]+[dict(command=cmds[-1],code=1)],
+                 records[:-1]+[dict(command=cmds[-1][1:],code=0)]):
+        with pytest.raises(ValueError):
+            placement.verify_probes(rows)
+
+
+@pytest.mark.parametrize('center',[True,False])
+def test_chunked_bank_normalization_exact(center):
+    x = np.random.default_rng(272).normal(size=(8201,6 if center else 128)).astype(np.float32)
+    x[:,0] = 1.
+    actual = banks.normalized(x,center)
+    if center:
+        x = x.astype(np.float64)
+        x -= x.mean(1,keepdims=True)
+        mu,scale = np.zeros(1),np.array([max(.001,np.sqrt(np.square(x).mean()))])
+    else:
+        mu = x.mean(axis=0,dtype=np.float64)
+        scale = np.maximum(.001,x.std(axis=0,dtype=np.float64))
+    expected = ((x-mu)/scale).astype(np.float32),mu,scale
+    for a,b in zip(actual,expected,strict=True):
+        assert c.array_hash('check',a)==c.array_hash('check',b)
+
+
+def test_loader_preserves_shard_order_and_tail(monkeypatch):
+    monkeypatch.setattr(population,'columns',lambda *args:None)
+    monkeypatch.setattr(population.native,'unpack',lambda source,ix:ix)
+    ix = np.arange(513)[::-1]
+    ids = ix.astype('S64')
+    def build(view,a,names,physical):
+        assert names==a.astype(str).tolist() and len(a)<=256
+        return dict(x=a[:,None]),dict(aux=(a%3).astype(np.float32))
+    monkeypatch.setattr(population,'construct',build)
+    request = None,'scouting',ix,ids,'aux'
+    arrays,targets = population._shard(request)
+    assert np.array_equal(arrays['x'][:,0],ix) and np.array_equal(targets['aux'],ix%3)
+    monkeypatch.setattr(population,'construct',lambda view,a,*args: (dict(x=a if len(a)>1 else a.astype(float)),{}))
+    with pytest.raises(ValueError,match='Changed shard layout'):
+        population._shard(request)
+
+
 def test_preview_is_scoped_no_submission(tmp_path,monkeypatch):
     monkeypatch.setattr(subprocess,'run',lambda *args,**kw:pytest.fail('unexpected submission'))
     p = cli.preview()['plan']['data']
     assert len(p['commands'])==61
     for key,cmd in p['commands'].items():
-        assert ('--gres='+r.GPU in cmd)==(key!='report')
+        actual = [x for x in cmd if x.startswith('--gres=')]
+        assert actual==([] if key=='report' else ['--gres='+placement.GRES[placement.family(key)]])
         assert '--ntasks=1' in cmd and '--export=NONE' in cmd and '--cpus-per-task=8' in cmd
         assert cmd[-2:]==[key,'1']
         assert all('\\' not in arg for arg in cmd)
@@ -91,6 +196,174 @@ def test_immutable_envelopes_and_payload(tmp_path):
         c.verify(tmp_path,{'name':'../x'})
 
 
+def test_host_peak_excludes_shared_counter(tmp_path,monkeypatch):
+    job = '364795'
+    shared = tmp_path/'system.slice/slurmd.service'
+    shared.mkdir(parents=True)
+    (shared/'memory.peak').write_text('261073915904')
+    current = tmp_path/'membership'
+    monkeypatch.setenv('SLURM_JOB_ID',job)
+    current.write_text('0::/system.slice/slurmd.service\n7:freezer:/slurm/uid_42/job_364795/step_batch\n')
+    with pytest.raises(ValueError,match='job-scoped'):
+        hm.read(current,tmp_path)
+    # A shared v2 service can coexist with a job-specific v1 memory hierarchy.
+    parent = tmp_path/'memory/slurm/uid_42/job_364795'
+    parent.mkdir(parents=True)
+    peak = parent/'memory.max_usage_in_bytes'
+    peak.write_text('123456')
+    (parent/'memory.use_hierarchy').write_text('1')
+    with current.open('a') as out:
+        out.write('2:memory:/slurm/uid_42/job_364795/step_batch/task_0\n')
+    row = hm.read(current,tmp_path)
+    assert row['job']==job and row['peak_bytes']==123456 and Path(row['path'])==peak
+    (parent/'memory.use_hierarchy').write_text('0')
+    with pytest.raises(ValueError,match='hierarchy'):
+        hm.read(current,tmp_path)
+
+
+def test_host_peak_covers_job_not_just_main_task(tmp_path,monkeypatch):
+    monkeypatch.setenv('SLURM_JOB_ID','123')
+    job = tmp_path/'system.slice/slurmstepd.scope/job_123'
+    leaf = job/'step_batch/user/task_0'
+    leaf.mkdir(parents=True)
+    (leaf/'memory.peak').write_text('1024')
+    current = tmp_path/'membership'
+    current.write_text('0::/system.slice/slurmstepd.scope/job_123/step_batch/user/task_0\n')
+    peak = job/'memory.peak'
+    with pytest.raises(ValueError,match='job-scoped'):
+        hm.read(current,tmp_path)
+    for invalid in ('0','-10','not a peak'):
+        peak.write_text(invalid)
+        with pytest.raises(ValueError):
+            hm.read(current,tmp_path)
+    peak.write_text('131072')
+    row = hm.read(current,tmp_path)
+    assert row['peak_bytes']==131072 and Path(row['path'])==peak
+    for wrong in ('12','1234',''):
+        monkeypatch.setenv('SLURM_JOB_ID',wrong)
+        with pytest.raises(ValueError):
+            hm.read(current,tmp_path)
+
+
+def test_shared_hydra_v1_process_bound(tmp_path,monkeypatch):
+    # Actual layout from 364915, excluding controllers unrelated to the decision.
+    current = tmp_path/'membership'
+    layout = ('12:freezer:/slurm_gpu1702/uid_140479753/job_364915/step_batch\n'
+              '10:memory:/system.slice/slurmd.service\n'
+              '0::/system.slice/slurmd.service\n')
+    current.write_text(layout)
+    shared = tmp_path/'memory/system.slice/slurmd.service'
+    shared.mkdir(parents=True)
+    (shared/'memory.max_usage_in_bytes').write_text('261491081216')
+    job = '364915'
+    monkeypatch.setenv('SLURM_JOB_ID',job)
+    monkeypatch.setattr(hm,'_identity',lambda:('gpu1702',140479753))
+    monkeypatch.setattr(hm,'_rss',lambda:(16*1024**2,0))
+    start = hm.read(current,tmp_path)
+    assert start['contract']==hm.PROCESS_BOUND and 'peak_bytes' not in start
+    limits = dict(host_mib=196608)
+    assert r.check_host_budget(start,job,limits,startup=True)==50*r.GIB
+    with pytest.raises(ValueError,match='process memory'):
+        r.check_host_budget(start,job,limits)
+    monkeypatch.setattr(hm,'_rss',lambda:(20*1024**2,3*1024**2))
+    row = hm.read(current,tmp_path)
+    assert r.check_host_budget(row,job,limits)==(20+4*3+32+2)*r.GIB
+    assert cp.design()['host_memory']==cp.plan(local(tmp_path,tech=True))['data']['host_memory']==hm.policy()
+    for field,value in [('bound_bytes',1),('self_kib',0),('workers',1),('node','gpu1703'),
+                        ('uid',42),('largest_child_kib',-1),('reserve_gib',{}),('peak_bytes',1)]:
+        with pytest.raises(ValueError):
+            r.check_host_budget(dict(row,**{field:value}),job,limits)
+    for old,new in [('gpu1702','gpu1703'),('140479753','42'),('364915','364916'),
+                    ('step_batch','step_0'),('slurmd.service','other.service'),
+                    ('0::','8:devices:'),('10:memory:','10:cpuset:')]:
+        current.write_text(layout.replace(old,new))
+        with pytest.raises(ValueError):
+            hm.read(current,tmp_path)
+    monkeypatch.setattr(hm,'read',lambda:row)
+    assert hm.final(start)==row
+    with pytest.raises(ValueError,match='reset'):
+        hm.final(dict(start,self_kib=21*1024**2,bound_bytes=53*r.GIB))
+
+
+def test_shared_memory_mechanics_requires_reaped_loader(tmp_path,monkeypatch):
+    run = SimpleNamespace(scope=cp.TECH,workers=4,spec=local(tmp_path,tech=True))
+    monkeypatch.setenv('SLURM_JOB_ID','364915')
+    row = dict(contract=hm.PROCESS_BOUND,job='364915',node='gpu1702',uid=42,
+               path='/slurm_gpu1702/uid_42/job_364915/step_batch',
+               memory_group=hm.SERVICE,self_kib=1024,largest_child_kib=0,
+               workers=4,reserve_gib=hm.RESERVE,bound_bytes=32*r.GIB+r.MIB)
+    monkeypatch.setattr(hm,'read',lambda:row)
+    monkeypatch.setattr(qualification,'replay_layouts',lambda run:{})
+    monkeypatch.setattr(qualification,'parity',lambda run,k:{})
+    monkeypatch.setattr(qualification,'continuation',lambda run:{})
+    with pytest.raises(ValueError,match='process memory'):
+        qualification.mechanics(run)
+    run.workers = 5
+    with pytest.raises(ValueError,match='concurrency'):
+        qualification.mechanics(run)
+
+
+def test_job_memory_evidence_and_limits():
+    job = '364795'
+    limits = dict(host_mib=196608)
+    folder = '/sys/fs/cgroup/system.slice/slurmstepd.scope/job_'+job
+    row = dict(contract=hm.JOB_MEMORY,job=job,path=folder+'/memory.peak',peak_bytes=64*r.GIB)
+    assert r.check_host_budget(row,job,limits)==66*r.GIB
+    legacy = '/sys/fs/cgroup/memory/slurm/uid_42/job_'+job+'/memory.max_usage_in_bytes'
+    assert r.check_host_budget(dict(row,path=legacy),job,limits)==66*r.GIB
+    for bad in (None,{},dict(row,job='364796'),dict(row,contract='v0'),dict(row,peak_bytes=True),
+                dict(row,peak_bytes=0),dict(row,peak_bytes=1.5)):
+        with pytest.raises(ValueError,match='evidence'):
+            r.check_host_budget(bad,job,limits)
+    for path in (folder+'/step_batch/memory.peak',folder+'/memory.current',
+                 folder+'0/memory.peak','/sys/fs/cgroup/system.slice/slurmd.service/memory.peak',
+                 '/tmp/job_'+job+'/memory.peak',folder+'/../job_'+job+'/memory.peak'):
+        with pytest.raises(ValueError,match='outside'):
+            r.check_host_budget(dict(row,path=path),job,limits)
+    with pytest.raises(ValueError,match='requires 311296 MiB'):
+        r.check_host_budget(dict(row,peak_bytes=261073915904),job,limits)
+
+
+def test_mechanics_stops_before_layouts_if_host_limit_exceeded(tmp_path,monkeypatch):
+    run = SimpleNamespace(scope=cp.TECH,workers=4,spec=local(tmp_path,tech=True))
+    monkeypatch.setenv('SLURM_JOB_ID','364795')
+    monkeypatch.setattr(hm,'read',lambda:dict(
+        contract=hm.JOB_MEMORY,job='364795',peak_bytes=261073915904,
+        path='/sys/fs/cgroup/slurm/job_364795/memory.peak'))
+    monkeypatch.setattr(qualification,'replay_layouts',lambda run:pytest.fail('Unexpected GPU work'))
+    with pytest.raises(ValueError,match='requires 311296 MiB'):
+        qualification.mechanics(run)
+
+
+def test_acceptance_binds_profile_memory_to_its_slurm_attempt(tmp_path,monkeypatch):
+    spec = local(tmp_path,tech=True)
+    for key in reg.FITS:
+        folder = s.root(spec)/'fits'/key
+        folder.mkdir(parents=True)
+        (folder/'fit.json').touch()
+    rows,records = {},{}
+    for number,key in enumerate(cp.tasks(cp.TECH)['accept'],1):
+        job = str(number)
+        rows[key] = dict(job=job)
+        counter = dict(contract=hm.JOB_MEMORY,job=job,peak_bytes=64*r.GIB,
+                       path=f'/sys/fs/cgroup/slurm/job_{job}/memory.peak')
+        records[key] = dict(hardware=hardware(key),output=dict(host_counter=counter,host_peak=66*r.GIB))
+    monkeypatch.setattr(workflow,'state',lambda _:rows)
+    monkeypatch.setattr(workflow,'outputs',lambda *args:records)
+    monkeypatch.setattr(r,'admit',lambda *args:pytest.fail('Unverified memory evidence'))
+    key = cp.TASK+r.PROFILES[-1]
+    with monkeypatch.context() as ctx:
+        ctx.setitem(records['profile-T02'],'hardware',hardware('OFFLINE'))
+        with pytest.raises(ValueError,match='Inconsistent technical hardware'):
+            workflow.acceptance(spec)
+    records[key]['output']['host_peak'] -= 1
+    with pytest.raises(ValueError,match='differs from the measured peak'):
+        workflow.acceptance(spec)
+    records[key]['output'] = records['mechanics']['output']
+    with pytest.raises(ValueError,match='foreign job'):
+        workflow.acceptance(spec)
+
+
 def test_admission_and_limits():
     t = dict(startup=2.,build=3.,warmup=16,blocks=[.2,.3,.2,.4],tail=.3,probe=3.,
              validation=12.,commit=8.,replay=9.,export=12.,teardown=1.)
@@ -108,6 +381,19 @@ def test_admission_and_limits():
     assert {'OFFLINE','DE050','CONCAT','M0HLT','FROZEN'}<=set(out['cache'])
     assert out['fits']['R07_W30']==out['fits']['R07']
     assert out['fits']['R00']['minutes']==r.duration(r.forecast(evidence['R00']))
+    assert all(row['memory_mib']==96*1024 for row in out['fits'].values())
+    # A same-family cold rebuild must leave space for all already held banks.
+    larger = {**evidence,'EXTRA':dict(sample('EXTRA'),cache=dict(cache,cold=8.),
+                                     host_peak=81*r.GIB)}
+    sized = r.admit(larger,limits,3)
+    assert 'EXTRA' not in sized['cache']
+    assert sized['fits']['EXTRA']['memory_mib']==96*1024
+    assert sized['fits']['R09']['memory_mib']==112*1024
+    assert sized['fits']['R09']['host_sizing']==dict(profile='R09',profile_bytes=64*r.GIB,
+            cold_producers=['EXTRA'],held_bank_bytes=r.GIB,cold_bytes=82*r.GIB)
+    larger['EXTRA']['host_peak']=164*r.GIB
+    with pytest.raises(ValueError,match='host request'):
+        r.admit(larger,limits,3)
     with pytest.raises(ValueError):
         r.admit(evidence,limits,2)
     evidence['Q07']['devices'][0]['peak'] = 10*r.GIB
@@ -152,22 +438,26 @@ def test_recovery_and_no_unreviewed_retries(tmp_path,monkeypatch):
     events = {}
     fake_scheduler(monkeypatch,events)
     first = s.advance(spec,approval=s.token(spec))
-    assert first['submitted']==['mechanics']
-    assert s.status(spec)['tasks']['M0HLT']['missing']==['mechanics']
+    assert first['submitted']==list(placement.MECHANICS)
+    assert s.status(spec)['tasks']['M0HLT']['missing']==list(placement.MECHANICS)
     with pytest.raises(ValueError):
         s.advance(spec,approval=s.token(spec))
-    assert len(events)==1
+    assert len(events)==2
     events['1']['state']='FAILED'
+    events['2']['state']='COMPLETED'
+    other = cp.folder_for(spec,'mechanics_2080',1)
+    c.publish(other/'result.json',s.record(spec,'RESULT',key='mechanics_2080',attempt=1,output={},
+              accepted=c.parse(other/'accepted.json')['content_hash']))
     plan = s.recovery(spec,'mechanics')
     assert plan['data']['next']['data']['attempt']==2
     retry = s.advance(spec,approval='RETRY_'+plan['content_hash'],retry='mechanics')
-    assert retry['jobs']==['2']
-    events['2']['state']='COMPLETED'
+    assert retry['jobs']==['3']
+    events['3']['state']='COMPLETED'
     f = cp.folder_for(spec,'mechanics',2)
     c.publish(f/'result.json',s.record(spec,'RESULT',key='mechanics',attempt=2,output={},
                accepted=c.parse(f/'accepted.json')['content_hash']))
     assert s.advance(spec,approval=s.token(spec))['submitted']==['OFFLINE','M0HLT','CONCAT']
-    events['3']['comment']='foreign'
+    events['4']['comment']='foreign'
     with pytest.raises(ValueError,match='Slurm job'):
         s.state(spec)
 
@@ -178,8 +468,7 @@ def test_all_reviewed_waves(tmp_path,monkeypatch,technical):
     events = {}
     fake_scheduler(monkeypatch,events)
     spec = local(tmp_path,technical,'auto')
-    # Keep this test fast on Windows by batching ready fits in wider waves.
-    limits = r.quota(36*r.GIB,100000,20,2880,196608,'cpu-long')
+    limits = r.quota(36*r.GIB,100000,6,2880,196608,'cpu-long')
     spec = cp.bind(tmp_path,spec['scope'],dict(project='/tmp/code',commit='1'*40),{},'/tmp/bundle',
                    SimpleNamespace(fingerprints={}),limits,'auto',r.technical(limits),{})
     graph = cp.tasks(spec['scope'])
@@ -197,6 +486,10 @@ def test_all_reviewed_waves(tmp_path,monkeypatch,technical):
         n += 1
         keys = set(wave['submitted'])
         assert keys.isdisjoint(complete) and len(keys)<=limits['writers']
+        families = [placement.family(k) for k in keys if k not in r.CPU_TASKS]
+        assert all(families.count(f)<=3 for f in placement.GRES)
+        if 'OFFLINE' in keys or (not technical and keys!={'report'}):
+            assert sorted(families)==['1080ti']*3+['2080ti']*3
         assert all(set(graph[k])<=complete for k in keys)
         for k in keys:
             out = {}
@@ -218,6 +511,7 @@ def test_all_reviewed_waves(tmp_path,monkeypatch,technical):
         wave = s.advance(spec,helper=n)
         finish('release',n,wave)
     assert complete==set(graph)
+    assert n==(22 if technical else 11)
     assert all(v['state']=='done' for v in s.state(spec).values())
     if not technical:
         with pytest.raises(ValueError):
@@ -345,9 +639,9 @@ def test_accounting_finishes_during_controller_lookup(monkeypatch):
                 s.accounting(['123'])
 
 
-def test_live_and_historical_reconciliation_and_gpu_contract(tmp_path,monkeypatch):
+@pytest.mark.parametrize('key',list(placement.MECHANICS))
+def test_live_and_historical_reconciliation_and_gpu_contract(tmp_path,monkeypatch,key):
     spec = local(tmp_path,tech=True)
-    key = 'mechanics'
     folder = cp.folder_for(spec,key,1)
     intent = c.publish(folder/'intent.json',s.propose(spec,key,1,[]))
     tag = next(x.split('=',1)[1] for x in intent['data']['argv'] if x.startswith('--comment='))
@@ -355,7 +649,8 @@ def test_live_and_historical_reconciliation_and_gpu_contract(tmp_path,monkeypatc
     title = 'r3h_'+key
     fields = dict(JobId=job,Comment=tag,Command='/tmp/code/sbatch/run3_hydra_worker.sh',JobName=title,
                   WorkDir='/tmp/code',StdOut=(folder/'slurm-315.out').as_posix(),NumTasks='1',Partition='gpus',
-                  NumNodes='1',Account='default',QOS='normal',JobState='RUNNING',TresPerNode='gres/'+r.GPU)
+                  NumNodes='1',Account='default',QOS='normal',JobState='RUNNING',
+                  TresPerNode='gres/'+placement.GRES[placement.family(key)])
     def invoke(args,**kw):
         if args[0]=='scontrol':
             return ' '.join(f'{k}={v}' for k,v in fields.items())
@@ -365,12 +660,15 @@ def test_live_and_historical_reconciliation_and_gpu_contract(tmp_path,monkeypatc
         return f'315|{s.getpass.getuser()}|{title}|{tag}\n'
     monkeypatch.setattr(subprocess,'check_output',invoke)
     assert s.matching_jobs(folder,intent)=={job}
-    monkeypatch.setenv('SLURM_MEM_PER_NODE','196608')
+    monkeypatch.setenv('SLURM_MEM_PER_NODE','98304')
     monkeypatch.setenv('SLURM_CPUS_PER_TASK','8')
     monkeypatch.setenv('SLURM_JOB_ID',job)
     c.publish(tmp_path/'approval.json',s.record(spec,'APPROVAL',token=s.token(spec)))
     s.seal(spec,intent,folder,job)
     assert s.allocation(spec,key,1)==folder
+    fields['TresPerNode']='gres/'+next(v for k,v in placement.GRES.items() if k!=placement.family(key))
+    with pytest.raises(ValueError,match='typed GPU'):
+        s.allocation(spec,key,1)
     fields['TresPerNode']='gres/gpu:geforce_gtx_1080_ti:2'
     with pytest.raises(ValueError,match='typed GPU'):
         s.allocation(spec,key,1)
@@ -479,8 +777,8 @@ def test_hydra_qualification_registration_and_drift(tmp_path,monkeypatch):
     spec = cp.register(root,cp.TECH,bundle,commit,limits,'operator',index)
     assert cp.load(root)==spec
     graph = cp.plan(spec)['data']['graph']
-    assert set(graph['accept'])=={'mechanics',*reg.FITS,*(cp.TASK+k for k in r.PROFILES)}
-    assert [k for k,parents in graph.items() if not parents]==['mechanics']
+    assert set(graph['accept'])=={*placement.MECHANICS,*reg.FITS,*(cp.TASK+k for k in r.PROFILES)}
+    assert [k for k,parents in graph.items() if not parents]==list(placement.MECHANICS)
     # Site proofs alone must never qualify a science root.
     science = root.parent/('science_'+design['development_validation_prefix']+'_r1')
     with pytest.raises(ValueError,match='technical admission'):
@@ -540,5 +838,16 @@ def test_restart_and_export_only(tmp_path,monkeypatch):
         run.execute(key,CPU)
     monkeypatch.setattr(run,'replay',original)
     monkeypatch.setattr(training,'update',lambda *args,**kw:pytest.fail('Unexpected retraining'))
+    # The independent reader must still reject a single changed FP32 bit.
+    predict = training.predict
+    def changed(*args,**kwargs):
+        result = predict(*args,**kwargs)
+        result['logits'].view(np.uint32)[0,0] ^= 1
+        return result
+    with monkeypatch.context() as ctx:
+        ctx.setattr(training,'predict',changed)
+        with pytest.raises(ValueError,match='Independent replay differs for M0HLT: 1/72 logits'):
+            run.replay(key,CPU)
+    assert not (run.folder(key)/'fit.json').exists()
     run.execute(key,CPU)
     assert run.verify(key,{})['fit']['data']['id']==key

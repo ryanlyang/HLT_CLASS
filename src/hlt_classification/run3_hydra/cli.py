@@ -10,7 +10,7 @@ from . import campaign as cp, contracts as c, registry, resources as r, schedule
 
 def preview():
     """Deterministic, disconnected illustration. It cannot be used as release evidence."""
-    limits = r.quota(30*r.GIB,100000,2,2880,196608,'CPU_UNVERIFIED')
+    limits = r.quota(30*r.GIB,100000,6,2880,196608,'CPU_UNVERIFIED')
     source = dict(project='/EXAMPLE/project',commit='0'*40)
     spec = cp.bind('/EXAMPLE/science',cp.SCIENCE,source,{},stage.DEST,SimpleNamespace(fingerprints={}),
                    limits,'auto',r.technical(limits),{})

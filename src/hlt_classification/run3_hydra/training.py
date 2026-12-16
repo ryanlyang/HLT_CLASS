@@ -167,9 +167,12 @@ def validation(net,store,devices):
 def readings(devices):
     if devices[0].type=='cpu':
         return {}
-    from .qualification import memory_peak
+    from . import host_memory
     from pathlib import Path
-    return dict(cgroup_peak=memory_peak(),cuda=[dict(allocated=torch.cuda.max_memory_allocated(d),
+    host = host_memory.read()
+    host_memory.verified_bytes(host,host['job'])
+    return dict(cgroup_peak=host.get('peak_bytes'),host_counter=host,
+                cuda=[dict(allocated=torch.cuda.max_memory_allocated(d),
                 reserved=torch.cuda.max_memory_reserved(d),free=torch.cuda.mem_get_info(d)[0]) for d in devices],
                 process_io=Path('/proc/self/io').read_text().splitlines())
 

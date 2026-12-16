@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 import shutil
 
+from . import host_memory, placement
 from .contracts import require
 from .registry import FITS,CORE,FROZEN
 
@@ -17,7 +18,6 @@ BENCHMARKS = 7*GIB
 # Loss-only variants and the detached control have the same layout. Measure C03 separately.
 PROFILES = tuple(k for k in FITS if '_W' not in k or k.startswith(('Q','T')))
 CPU_TASKS = ('release','report','accept')
-GPU = 'gpu:geforce_gtx_1080_ti:4'
 
 
 def profile(key):
@@ -26,7 +26,8 @@ def profile(key):
 
 def quota(free_bytes,free_inodes,writers,site_minutes,host_mib,cpu_partition):
     require(all(type(v)==int and v>0 for v in (free_bytes,free_inodes,writers,site_minutes,host_mib))
-            and writers<=60 and free_inodes>=10000 and re.fullmatch('[A-Za-z0-9][A-Za-z0-9_-]*',cpu_partition),
+            and writers<=2*placement.PER_FAMILY and host_mib<=placement.MAX_MIB
+            and free_inodes>=10000 and re.fullmatch('[A-Za-z0-9][A-Za-z0-9_-]*',cpu_partition),
             'Invalid operator quota or site limits')
     return dict(free_bytes=free_bytes,free_inodes=free_inodes,writers=writers,
                 site_minutes=min(2880,site_minutes),host_mib=host_mib,cpu_partition=cpu_partition,
@@ -59,8 +60,20 @@ def headroom(folder,limits,required,*,inodes=10000):
 
 
 def memory(peak):
-    require(peak>0,'Missing cgroup peak')
-    return max(128000,math.ceil(peak/(.85*16384*MIB))*16384)
+    require(type(peak) is int and peak>0,'Missing host memory evidence')
+    # Integer ceiling avoids rounding the first byte over 85% down to the previous tier.
+    unit = 85*placement.STEP_MIB*MIB
+    return max(placement.TARGET_MIB,((100*peak+unit-1)//unit)*placement.STEP_MIB)
+
+
+def check_host_budget(counter,job,limits,*,startup=False):
+    """Reconcile measured inputs and job identity before any sizing decision."""
+    peak = host_memory.verified_bytes(counter,job,startup=startup)+host_memory.policy()['replay_bytes']
+    requested = memory(peak)
+    require(requested<=limits['host_mib'],
+            f'Job {job} memory plus replay allowance requires {requested} MiB, '
+            f'limit {limits["host_mib"]} MiB. Source {counter["path"]}')
+    return peak
 
 
 def duration(seconds):
@@ -120,7 +133,7 @@ def admit(samples,limits,burst):
         require(len(s['devices'])==4 and all(0<d['peak']<=.90*d['total'] and
                 0<d['allocated']<=d['reserved']<=d['peak'] for d in s['devices']), 'Device budget exceeded')
         ram = memory(s['host_peak'])
-        require(ram<=limits['host_mib'],'No qualified host request')
+        require(ram<=limits['host_mib'],f'No qualified host request for {key} at {ram} MiB')
         warm_times[key] = forecast(s)
         if s['cache'] is not None:
             cache[key] = s['cache']
@@ -129,6 +142,7 @@ def admit(samples,limits,burst):
         results[key] = dict(memory_mib=ram, live=3*state+3*selected+output+64*MIB,
                             durable=selected+output+64*MIB)
     active,overhead = choose_cache(cache,warm_times)
+    placement.verify_cache([*CORE,*active])
     require(sum(samples[p]['benchmark']['ref']['bytes'] for p in FITS if not FITS[p].student)
             <=BENCHMARKS,'Technical export pool exceeds its reservation')
     paths = {}
@@ -136,11 +150,14 @@ def admit(samples,limits,burst):
         # Cold inference runs before the consumer builds its own training populations.
         # Allow room for the other banks retained in host memory during that pass.
         rebuild = [p for p in consumers(k) if p not in active]
+        held = cold = 0
         if rebuild:
             held = sum(samples[p]['benchmark']['ref']['bytes'] for p in FITS[k].parents)
-            peak = max(samples[p]['host_peak'] for p in rebuild)+held
-            info['memory_mib'] = max(info['memory_mib'],memory(peak))
-            require(info['memory_mib']<=limits['host_mib'],'Cold rebuild exceeds host budget')
+            cold = max(samples[p]['host_peak'] for p in rebuild)+held
+            info['memory_mib'] = max(info['memory_mib'],memory(cold))
+            require(info['memory_mib']<=limits['host_mib'],'Cold rebuild exceeds host budget for '+k)
+        info['host_sizing'] = dict(profile=profile(k),profile_bytes=samples[profile(k)]['host_peak'],
+                                   cold_producers=rebuild,held_bank_bytes=held,cold_bytes=cold)
         seconds = warm_times[k]+sum(max(0,cache[p]['cold']-cache[p]['warm'])
                                     for p in consumers(k) if p not in active)
         minutes = duration(seconds)
@@ -154,9 +171,9 @@ def admit(samples,limits,burst):
 
 
 def technical(limits):
-    require(limits['host_mib']>=196608,'Technical profile needs 196608 MiB')
+    require(limits['host_mib']>=placement.PROFILE_MIB,'Need room for full-layout profiling')
     # Bounds are deliberately higher than the miniature payloads. No science reuse.
-    return dict(fits={k:dict(memory_mib=196608,minutes=limits['site_minutes'],live=GIB,durable=96*MIB)
+    return dict(fits={k:dict(memory_mib=placement.TARGET_MIB,minutes=limits['site_minutes'],live=GIB,durable=96*MIB)
                       for k in FITS},cache=[*CORE,'M0HLT'],cache_bytes=128*MIB,helpers=2*GIB)
 
 

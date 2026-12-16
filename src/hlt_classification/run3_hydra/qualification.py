@@ -1,6 +1,7 @@
 """Compute-node conformance and cost measurements. Only the technical scope may use them."""
 from pathlib import Path
 import gc
+import os
 import tempfile
 import time
 
@@ -8,7 +9,7 @@ import numpy as np
 import torch
 
 from ..run3_pilot import sampling, objectives
-from . import banks, contracts as c, native, parallel, population, registry, restart, training
+from . import banks, contracts as c, host_memory, native, parallel, population, registry, resources, restart, training
 
 DEV = parallel.DEVICES
 
@@ -96,26 +97,47 @@ def continuation(run):
     return dict(epochs=2,updates=state['update'],selected=state['winning']['epoch'])
 
 
+def replay_layouts(run):
+    """Catch head-dependent CUDA rounding before releasing any miniature fits."""
+    from .students import Deployment
+    c.require(run.scope=='technical','Technical worker only')
+    # All students share the Scouting-only validation view. Exercise actual
+    # four-device packing after trim warmup without loading any target banks.
+    val = run.store('M0HLT','validation')
+    hashes = {}
+    for key in ('R02','R03','R04','R05','R06','R10','M03','M08','M15'):
+        fit = run.create(key,{}).to(DEV[0])
+        for trim in fit.selected.trim:
+            trim._counter.fill_(trim.warmup_steps)
+        before = training.predict(fit,val,DEV)['logits']
+        exported = Deployment(native.snapshot(fit.selected)).to(DEV[0])
+        after = training.predict(exported,val,DEV)['logits']
+        hashes[key] = c.array_hash('logits',before)
+        c.require(hashes[key]==c.array_hash('logits',after),f'Deployment replay layout differs for {key}')
+        del fit, exported
+    print('Exact Scouting replay before miniature training:',list(hashes),flush=True)
+    return hashes
+
+
+def start_memory(run):
+    job,limits = os.environ['SLURM_JOB_ID'],run.spec['data']['limits']
+    c.require(run.workers==host_memory.WORKERS,'Unqualified loader concurrency')
+    initial = host_memory.read()
+    print('Hydra host memory source',initial,flush=True)
+    resources.check_host_budget(initial,job,limits,startup=True)
+    return initial
+
+
 def mechanics(run):
     c.require(run.scope=='technical','Technical worker only')
-    return dict(parity={k:parity(run,k) for k in ('M0HLT','OFFLINE','CONCAT')},
-                continuation=continuation(run))
-
-
-def memory_peak():
-    """Require the Slurm cgroup rather than silently falling back to process RSS."""
-    paths = []
-    for line in Path('/proc/self/cgroup').read_text().splitlines():
-        index,controllers,path = line.split(':',2)
-        if path=='/' or '..' in Path(path).parts:
-            continue
-        if index=='0':
-            paths.append(Path('/sys/fs/cgroup')/path.lstrip('/')/'memory.peak')
-        elif 'memory' in controllers.split(','):
-            paths.append(Path('/sys/fs/cgroup/memory')/path.lstrip('/')/'memory.max_usage_in_bytes')
-    values = [int(p.read_text()) for p in paths if p.is_file()]
-    c.require(values and min(values)>0,'No qualified allocation memory counters')
-    return max(values)
+    initial = start_memory(run)
+    evidence = dict(replay_layouts=replay_layouts(run),
+                    parity={k:parity(run,k) for k in ('M0HLT','OFFLINE','CONCAT')},
+                    continuation=continuation(run))
+    counter = host_memory.final(initial)
+    resources.check_host_budget(counter,os.environ['SLURM_JOB_ID'],run.spec['data']['limits'])
+    print('Hydra mechanics host memory',counter,flush=True)
+    return dict(host_counter=counter,**evidence)
 
 
 class Meter:
@@ -148,6 +170,8 @@ def profile(run,key,startup,attempt,parents):
     """Use real full layouts and actual miniature-selected frozen teachers for timing only."""
     import resource
     c.require(run.scope=='technical','Technical worker only')
+    initial = start_memory(run)
+    job, limits = os.environ['SLURM_JOB_ID'],run.spec['data']['limits']
     key_spec = registry.FITS[key]
     meter = Meter()
     start = meter.sample()
@@ -167,8 +191,7 @@ def profile(run,key,startup,attempt,parents):
             if p=='COMMON' and key in registry.FROZEN:
                 continue
             folder,info = parents[p]
-            arrays = c.load(folder,info['ref'],'benchmark.npz')
-            loaded[p] = banks.verify(idx,arrays,info['proof'])
+            loaded[p] = banks.verify(idx,c.load(folder,info['ref'],'benchmark.npz'),info['proof'])
         build_start = meter.sample()
         train = population.prepare(pop,key_spec,'train',workers=run.workers)
         val = population.prepare(pop,key_spec,'validation',workers=run.workers,moments=train.stats.get('tree'))
@@ -256,6 +279,10 @@ def profile(run,key,startup,attempt,parents):
     if key in registry.CORE:
         sizes['unpublished'] += export_info['ref']['bytes']
     # Include space for container overhead, an independent interpreter and replay.
-    return dict(runs=runs,cache=cache,benchmark=export_info,devices=meter.devices(),
-                host_peak=memory_peak()+2*(1<<30),rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+    devices = meter.devices()
+    counter = host_memory.final(initial)
+    print('Hydra profile host memory',counter,flush=True)
+    return dict(runs=runs,cache=cache,benchmark=export_info,devices=devices,
+                host_counter=counter,host_peak=resources.check_host_budget(counter,job,limits),
+                rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                 **sizes)
