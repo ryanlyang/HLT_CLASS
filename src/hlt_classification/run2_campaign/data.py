@@ -315,7 +315,10 @@ def load(spec, population, stage, role):
                     or hashlib.sha256(common["identities"].tobytes()).hexdigest()!=row["identity_sha256"]):
                 raise ValueError("Packed row identities/labels differ")
             ids.append(common["identities"]);labels.append(common["labels"])
-            arrays={key:np.load(c.verified(root/view,ref,key+".npy"),allow_pickle=False,mmap_mode="r")
+            # These arrays are concatenated into resident memory below. Eager NPY
+            # reads close each file immediately; retained memmaps exhaust the
+            # descriptor limit when the population contains many source blocks.
+            arrays={key:np.load(c.verified(root/view,ref,key+".npy"),allow_pickle=False)
                     for key,ref in row["views"][view].items()}
             for i,(width,cap) in enumerate(c.LAYOUTS[view]):
                 o,v=arrays[f"offsets{i}"],arrays[f"values{i}"]
@@ -329,6 +332,7 @@ def load(spec, population, stage, role):
             or len(np.unique(keys))!=len(keys)):
         raise ValueError("Packed population coverage differs")
     arrays=join_packed(parts,view)
+    parts.clear()
     # A final zero row is used only for empty collections, never as an input token.
     for i,(width,_) in enumerate(c.LAYOUTS[view]):
         arrays[f"values{i}"]=np.concatenate((arrays[f"values{i}"],np.zeros((1,width+4),np.float32)))

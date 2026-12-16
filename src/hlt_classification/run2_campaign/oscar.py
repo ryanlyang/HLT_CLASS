@@ -14,7 +14,7 @@ import time
 from ..data.cache_contracts import write_immutable_json
 
 from ..run2_inputs import membership as frozen
-from . import contracts as c, data
+from . import contracts as c, data, ema
 
 BASE=Path("/oscar/home/rlyang/hlt_classification")
 SCRATCH=Path("/oscar/scratch/rlyang/hlt_classification")
@@ -30,6 +30,8 @@ REQUIRED=(WORKER,"sbatch/run2_campaign_environment.sh","scripts/run2_campaign.py
           "docs/contracts/RUN2_EXTRA_FEATURES_CAMPAIGN.md",
           "tests/test_run2_campaign_views.py","tests/test_run2_campaign_data.py",
           "tests/test_run2_campaign_training.py","tests/test_run2_campaign_oscar.py",
+          "tests/test_run2_campaign_prepared_reuse.py",
+          "tests/test_run2_campaign_ema.py",
           "tests/test_run2_inputs.py")
 
 
@@ -153,6 +155,7 @@ def measurements(spec,cache,fits,capacity):
                 raise ValueError("Miniature packed class coverage differs")
             predicted_view[view]+=sum(size/n*q for size,n,q in zip(totals,counts,full["quotas"][role],strict=True))
     predicted_cache=sum(predicted_view.values())
+    home_bytes=0
     unique_ratio=(sum(full["quotas"]["train"])+sum(full["quotas"]["validation"]))/(
         sum(mini["quotas"]["train"])+sum(mini["quotas"]["validation"]))
     builder=sum(sh["builder_seconds"] for sh in cache["shards"])
@@ -164,7 +167,8 @@ def measurements(spec,cache,fits,capacity):
     for stage,r in fits.items():
         if not r["native_replay_exact"] or "L40S" not in r["gpu"].upper():
             raise ValueError("Missing native replay or wrong qualification GPU")
-        per_epoch=r["train_seconds"]/mini["epochs"]*train+r["validation_seconds"]/mini["epochs"]*val
+        per_epoch=(r["train_seconds"]/mini["epochs"]*train+r["validation_seconds"]/mini["epochs"]*val
+                   +r.get("checkpoint_seconds",0.)/mini["epochs"])
         final_extra=r["selected_replay_seconds"]*val+r["export_seconds"]*unique
         seconds=5*per_epoch+final_extra
         chunks[stage]=seconds
@@ -174,6 +178,15 @@ def measurements(spec,cache,fits,capacity):
             extra+=(sum(full["quotas"]["train"])-sum(mini["quotas"]["train"]))*128*4
         gpu[stage]=r["gpu_reserved_bytes"]+extra
         host[stage]=2.2*predicted_view[c.VIEWS[stage]]+12*GIB
+        if ema.enabled(spec):
+            if (r.get("ema",{}).get("policy")!=ema.policy()
+                    or r["ema"].get("native_replay_exact") is not True):
+                raise ValueError("Missing genuine EMA miniature evidence")
+            # Every epoch stores optimizer/RAW state plus the EMA native shadow.
+            # Both selected native payloads and paired prediction files are durable.
+            home_bytes+=(full["epochs"]*r["epoch_checkpoint_bytes"]+r["native_checkpoint_bytes"]
+                         +r["ema"]["checkpoint"]["bytes"]
+                         +(r["validation_prediction_bytes"]+r["ema"]["predictions"]["bytes"])*val)
         if (not all(math.isfinite(x) and x>0 for x in (seconds,gpu[stage],host[stage]))
                 or 1.3*seconds+1200>24*3600 or 1.15*gpu[stage]+GIB>.94*capacity
                 or host[stage]>.9*FULL_MEMORY):
@@ -182,8 +195,9 @@ def measurements(spec,cache,fits,capacity):
     # Packed input estimate + four unique target banks + metadata + atomic-write headroom.
     bank=4*sum(full["quotas"]["train"])*(134*4+72)
     scratch=math.ceil((1.25*predicted_cache+bank+10*GIB)/GIB)
+    home=max(8,math.ceil((1.25*home_bytes+2*GIB)/GIB))
     return dict(prepare_seconds=prepare_seconds,chunk_seconds=chunks,gpu_reserved_bytes=gpu,host_bytes=host,capacity=capacity,
-                predicted_view_bytes=predicted_view,required_scratch_gib=scratch,required_home_gib=8,
+                predicted_view_bytes=predicted_view,required_scratch_gib=scratch,required_home_gib=home,
                 mini_spec=spec["content_hash"],cache_bytes=cache["bytes"])
 
 
@@ -200,6 +214,10 @@ def _qualification(spec):
     q=c.read(root/"qualification.json","QUALIFICATION",dict(spec=spec["content_hash"],results=final["content_hash"]))
     probe=c.read(root/"restart_probe.json","RESTART",dict(spec=spec["content_hash"],population=cache["content_hash"]))
     row=c.read(root/"M0HLT/epoch_01.json","EPOCH")
+    if ema.enabled(spec):
+        ema_results=c.read(root/"results_ema.json","EMA_RESULTS",training._parents(spec,cache,fits))
+        if ema_results["policy"]!=ema.policy():
+            raise ValueError("Genuine EMA results differ")
     if (probe["epoch"]!=row["content_hash"] or not q["independent_restart"]
             or q["resources"]!=measurements(spec,cache,fits,q["resources"]["capacity"])):
         raise ValueError("Genuine miniature or independent restart differs")
@@ -208,7 +226,7 @@ def _qualification(spec):
     return q
 
 
-def specification(commit,mode,run):
+def specification(commit,mode,run,reuse_prepared=None):
     root,cache=locations(commit,mode,run)
     src,env=source(commit),environment()
     m=frozen.verify(FOUNDATION)
@@ -218,17 +236,31 @@ def specification(commit,mode,run):
     parents=dict(membership=c.MEMBERSHIP)
     quota=None
     if mode=="full":
+        if reuse_prepared is not None:
+            raise ValueError("Prepared reuse is miniature-only")
         mini=read_spec(root.parent/"mini/campaign_spec.json")
+        mini_parents={"membership":c.MEMBERSHIP}
+        if "prepared_reuse" in mini:
+            from . import prepared_reuse
+            prepared_reuse.validate(mini)
+            mini_parents["prepared_reuse"]=mini["prepared_reuse"]["content_hash"]
         if (mini["source"]!=src or mini["environment"]!=env or mini["recipe"]!=c.recipe("mini")
-                or mini["foundation"]!=str(FOUNDATION) or mini["parents"]!={"membership":c.MEMBERSHIP}):
+                or mini.get("ema")!=ema.policy()
+                or mini["foundation"]!=str(FOUNDATION) or mini["parents"]!=mini_parents):
             raise ValueError("A matching genuine Oscar miniature is required")
         quota=_qualification(mini)
         parents["qualification"]=quota["content_hash"]
-    return c.record("SPEC",parents,run=run,root=str(root),cache=str(cache),foundation=str(FOUNDATION),
-                    raw=execution["raw"],source=src,environment=env,recipe=c.recipe(mode),
+    spec=c.record("SPEC",parents,run=run,root=str(root),cache=str(cache),foundation=str(FOUNDATION),
+                    raw=execution["raw"],source=src,environment=env,recipe=c.recipe(mode),ema=ema.policy(),
                     dependencies=dependencies(mode),resource_proof=quota,
                     evaluation_scope="development_validation",final_test_accessed=False,
                     event_independence_verified=False)
+    if reuse_prepared is not None:
+        from . import prepared_reuse
+        proof=prepared_reuse.binding(reuse_prepared,spec)
+        fields={k:v for k,v in spec.items() if k not in ("content_hash","contract","schema_version","parents")}
+        spec=c.record("SPEC",dict(parents,prepared_reuse=proof["content_hash"]),**fields,prepared_reuse=proof)
+    return spec
 
 
 def storage_requirements(spec):
@@ -287,6 +319,7 @@ def validate_worker(root,task,attempt):
             or os.environ.get("USER")!="rlyang" or task not in spec["dependencies"]
             or spec["source"]!=source(spec["source"]["commit"]) or spec["environment"]!=environment()
             or spec["recipe"]!=c.recipe(spec["recipe"]["mode"])
+            or spec.get("ema")!=ema.policy()
             or spec["dependencies"]!=dependencies(spec["recipe"]["mode"])
             or spec["parents"]["membership"]!=c.MEMBERSHIP
             or spec["evaluation_scope"]!="development_validation" or spec["final_test_accessed"] is not False
@@ -337,7 +370,11 @@ def worker(root,task,attempt):
     spec,job=validate_worker(root,task,attempt)
     (root/f"submit_{attempt}"/(task+".started")).mkdir()
     if task=="prepare":
-        data.prepare(spec,workers=4,job=dict(id=job,attempt=attempt))
+        if "prepared_reuse" in spec:
+            from . import prepared_reuse
+            prepared_reuse.prepare(spec,job=dict(id=job,attempt=attempt))
+        else:
+            data.prepare(spec,workers=4,job=dict(id=job,attempt=attempt))
         return
     import torch
     from . import training

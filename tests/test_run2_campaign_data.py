@@ -1,6 +1,9 @@
 """Binary ROOT role cuts, packed artifacts and corruption-safe restart."""
 from copy import deepcopy
 from pathlib import Path
+import hashlib
+import os
+import weakref
 import awkward as ak
 import numpy as np
 import pytest
@@ -92,3 +95,49 @@ def test_identity_stable_across_chunks_and_filename_relocation():
     parts=np.r_[data.identity_keys("a"*64,np.arange(8)),data.identity_keys("a"*64,np.arange(8,30))]
     np.testing.assert_array_equal(full,parts)
     assert not np.array_equal(full,data.identity_keys("b"*64,np.arange(30)))
+
+
+def test_many_shards_fit_a_small_open_file_budget(packed_source, monkeypatch):
+    """Exercise real NPY payloads with a capped budget for live mmap handles."""
+    spec,_=packed_source
+    cache=data.prepare(spec,workers=1,job="synthetic")
+    expected=data.load(spec,cache,"M0HLT","train")
+    original=cache["shards"][0]
+    row=next(r for r in original["roles"] if r["role"]=="train")
+    source=Path(spec["cache"])/"shards"/original["name"]/"train"
+    shards=[]
+    for j in range(40):
+        name=f"block_{j:03d}"
+        folder=Path(spec["cache"])/"shards"/name/"train"
+        (folder/"hlt").mkdir(parents=True)
+        common=data.load_npz_arrays(source/"rows.npz")
+        common["identities"]=data.identity_keys(f"{j+1:064x}",np.arange(len(expected.ids)))
+        np.savez(folder/"rows.npz",**common)
+        copied=deepcopy(row)
+        copied["common"]=c.ref(folder/"rows.npz")
+        copied["identity_sha256"]=hashlib.sha256(common["identities"].tobytes()).hexdigest()
+        for key in row["views"]["hlt"]:
+            os.link(source/"hlt"/(key+".npy"),folder/"hlt"/(key+".npy"))
+        shards.append(dict(name=name,roles=[copied]))
+    spec=deepcopy(spec)
+    spec["recipe"]["quotas"]["train"]=[80]*6
+    spec=c.with_content_hash({k:v for k,v in spec.items() if k!="content_hash"})
+    cache=dict(parents=dict(spec=spec["content_hash"]),shards=shards)
+    real_load=np.load
+    live=[]
+    def limited_load(*args,**kwargs):
+        if kwargs.get("mmap_mode") and sum(r() is not None for r in live)>=24:
+            raise OSError(24,"Too many open files")
+        value=real_load(*args,**kwargs)
+        if isinstance(value,np.memmap):
+            live.append(weakref.ref(value))
+        return value
+    monkeypatch.setattr(np,"load",limited_load)
+    actual=data.load(spec,cache,"M0HLT","train")
+    assert len(actual.ids)==480
+    np.testing.assert_array_equal(actual.labels,np.tile(expected.labels,40))
+    for i in range(2):
+        offsets=expected.arrays[f"offsets{i}"]
+        values=expected.arrays[f"values{i}"][:-1]
+        np.testing.assert_array_equal(actual.arrays[f"values{i}"][:-1],np.tile(values,(40,1)))
+        np.testing.assert_array_equal(np.diff(actual.arrays[f"offsets{i}"]),np.tile(np.diff(offsets),40))

@@ -2,7 +2,7 @@
 # Explicit operator launch wrapper; full training additionally requires Oscar qualification.
 set -euo pipefail
 [[ $# -ge 5 && "$1" =~ ^[0-9a-f]{40}$ && "$2" =~ ^(mini|full)$ ]] || {
-    echo 'Usage: COMMIT mini|full r1 HOME_GIB SCRATCH_GIB [--attempt N] [--execute PLAN_SHA256]' >&2
+    echo 'Usage: COMMIT mini|full r1 HOME_GIB SCRATCH_GIB [--attempt N] [--reuse-prepared OLD_MINI_ROOT] [--execute PLAN_SHA256]' >&2
     exit 2
 }
 COMMIT="$1"

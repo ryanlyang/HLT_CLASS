@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from hlt_classification.run2_campaign import contracts as c, data, training
+from hlt_classification.run2_campaign import contracts as c, data, training, ema
 
 
 def tiny_population(role, view):
@@ -28,8 +28,10 @@ def test_five_real_models_restart_banks_and_stripped_native_export(tmp_path,monk
     r=c.recipe("mini")
     r.update(batch=8,draws_per_epoch=48,quotas=dict(train=[8]*6,validation=[2]*6))
     r["contrastive"].update(broad=6,same=2,pool=15,hard=2,ranks=[2,8])
-    spec=c.record("SPEC",{},root=str(tmp_path/"root"),cache=str(tmp_path/"scratch"),recipe=r)
+    spec=c.record("SPEC",dict(membership=c.MEMBERSHIP),root=str(tmp_path/"root"),cache=str(tmp_path/"scratch"),recipe=r,ema=ema.policy())
     cache=c.record("POPULATION",dict(spec=spec["content_hash"]))
+    c.write_immutable_json(tmp_path/"root/campaign_spec.json",spec)
+    c.write_immutable_json(tmp_path/"root/population.json",cache)
     monkeypatch.setattr(data,"load",lambda s,p,k,r:tiny_population(r,c.VIEWS[k]))
     device=torch.device("cpu")
     assert training.fit(spec,cache,"M0HLT",device,"1",stop_after_epoch=1) is None
@@ -37,6 +39,9 @@ def test_five_real_models_restart_banks_and_stripped_native_export(tmp_path,monk
     for stage in c.STAGES:
         result=training.fit(spec,cache,stage,device,"2")
         assert result["stage"]==stage and result["native_replay_exact"]
+        assert result["ema"]["native_replay_exact"] and result["ema"]["policy"]==ema.policy()
+        ema_payload=c.load_state(tmp_path/"root"/stage,result["ema"]["checkpoint"],"selected_ema.pt")
+        assert ema_payload["readout"]=="ema" and not any("heads" in k or "query" in k for k in ema_payload["state"])
         assert (result["bank"] is None)==(stage=="DE000")
         payload=c.load_state(tmp_path/"root"/stage,result["checkpoint"],"selected.pt")
         assert not any("heads" in k or "query" in k for k in payload["state"])
@@ -50,8 +55,26 @@ def test_five_real_models_restart_banks_and_stripped_native_export(tmp_path,monk
     repeat=c.read(tmp_path/"again/M0HLT/epoch_02.json","EPOCH")
     assert resumed["validation"]==repeat["validation"] and resumed["losses"]==repeat["losses"]
     assert resumed["sampling"]==repeat["sampling"]
+    # EMA observations and validation must not alter RAW optimization or RNG.
+    a=training._checkpoint(tmp_path/"root/M0HLT",resumed)
+    b=training._checkpoint(tmp_path/"again/M0HLT",repeat)
+    assert all(torch.equal(a["net"][k],b["net"][k]) for k in a["net"])
+    assert all(torch.equal(a["trim"][k],b["trim"][k]) for k in a["trim"])
     summary=training.summarize(spec,cache)
     assert summary["validation_rows"]==12 and len(summary["recovery_pct"]["R50"])==5
+    ema_summary=c.read(tmp_path/"root/results_ema.json","EMA_RESULTS")
+    assert ema_summary["validation_rows"]==12 and len(ema_summary["recovery_pct"]["R50"])==5
+    fits={stage:training.completed(spec,cache,stage) for stage in c.STAGES}
+    expected=training.reporting.comparison({stage:fit["ema"] for stage,fit in fits.items()})
+    assert ema_summary["recovery_pct"]==expected["recovery_pct"]
+    for stage in c.STAGES:
+        history,_=training._restore(tmp_path/"root"/stage,fits[stage]["parents"],r,stage)
+        best=max(history,key=lambda row:training.reporting.selection(dict(epoch=row["epoch"],validation=row["ema"]["validation"])))
+        assert fits[stage]["ema"]["epoch"]==best["epoch"]
+    from hlt_classification.run2_campaign import reporting as saved
+    monkeypatch.setattr(saved.c,"recipe",lambda mode:r)
+    saved.show(tmp_path/"root",readout="both")
+    saved.show(tmp_path/"root",epochs=True,readout="ema")
     assert training.fit(spec,cache,"DE000",device,"4")["job"]=="2"
     (tmp_path/"scratch/targets/OFFLINE/train_targets.npz").write_bytes(b"corrupt")
     with pytest.raises(ValueError,match="corrupt"):
@@ -63,7 +86,7 @@ def test_full_five_epoch_chunks_match_uninterrupted_twenty_epoch_state(tmp_path,
     pytest.importorskip("weaver.nn.model.ParticleTransformer")
     r=c.recipe("full")
     r.update(batch=8,draws_per_epoch=48,quotas=dict(train=[8]*6,validation=[2]*6))
-    spec=c.record("SPEC",{},root=str(tmp_path/"chunked"),cache=str(tmp_path/"chunked_cache"),recipe=r)
+    spec=c.record("SPEC",{},root=str(tmp_path/"chunked"),cache=str(tmp_path/"chunked_cache"),recipe=r,ema=ema.policy())
     cache=c.record("POPULATION",dict(spec=spec["content_hash"]))
     monkeypatch.setattr(data,"load",lambda s,p,k,r:tiny_population(r,c.VIEWS[k]))
     device=torch.device("cpu")
@@ -75,7 +98,7 @@ def test_full_five_epoch_chunks_match_uninterrupted_twenty_epoch_state(tmp_path,
         assert training.fit(spec,cache,"M0HLT",device,str(end),stop_after_epoch=end) is None
         assert not (tmp_path/f"chunked/M0HLT/epoch_{end+1:02d}.json").exists()
     training.fit(spec,cache,"M0HLT",device,"20")
-    other=c.record("SPEC",{},root=str(tmp_path/"whole"),cache=str(tmp_path/"whole_cache"),recipe=r)
+    other=c.record("SPEC",{},root=str(tmp_path/"whole"),cache=str(tmp_path/"whole_cache"),recipe=r,ema=ema.policy())
     whole=c.record("POPULATION",dict(spec=other["content_hash"]))
     training.fit(other,whole,"M0HLT",device,"21")
     a=c.read(tmp_path/"chunked/M0HLT/epoch_20.json","EPOCH")
@@ -85,3 +108,6 @@ def test_full_five_epoch_chunks_match_uninterrupted_twenty_epoch_state(tmp_path,
     sb=training._checkpoint(tmp_path/"whole/M0HLT",b)
     assert all(torch.equal(sa["net"][k],sb["net"][k]) for k in sa["net"])
     assert all(torch.equal(sa["trim"][k],sb["trim"][k]) for k in sa["trim"])
+    assert a["ema"]["validation"]==b["ema"]["validation"]
+    assert sa["ema"]["updates"]==sb["ema"]["updates"]==120
+    assert all(torch.equal(sa["ema"]["tensors"][k],sb["ema"]["tensors"][k]) for k in sa["ema"]["tensors"])

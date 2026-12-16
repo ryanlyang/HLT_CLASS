@@ -10,7 +10,7 @@ import shlex
 import subprocess
 import zlib
 
-from . import contracts as c, data
+from . import contracts as c, data, ema
 
 PROJECT=Path(__file__).resolve().parents[3]
 LOCAL_DATA=PROJECT/"artifacts/datasets/run2_extrafeatures_20261214_dev_v1"
@@ -168,6 +168,23 @@ def run(device="cuda"):
             replay=fit.native(*pop.batch(slice(None),dev))
         if not torch.equal(reference,replay):
             raise ValueError("Packed/direct native replay differs: "+stage)
+        # Copy/update/restart mechanics only: this probe performs no optimizer
+        # updates and cannot qualify an EMA training run or measure its quality.
+        cpu_rng=torch.get_rng_state().clone()
+        cuda_rng=torch.cuda.get_rng_state(dev).clone() if dev.type=="cuda" else None
+        average=ema.Average(fit.native)
+        average.update(fit.native);average.update(fit.native)
+        with torch.no_grad():
+            ema_replay=average.model(*pop.batch(slice(None),dev))
+        shadow=average.state()
+        restored=ema.Average(fit.native);restored.restore(shadow,2)
+        with torch.no_grad():
+            ema_restored=restored.model(*pop.batch(slice(None),dev))
+        if (not torch.equal(replay,ema_replay) or not torch.equal(ema_replay,ema_restored)
+                or not torch.equal(cpu_rng,torch.get_rng_state())
+                or cuda_rng is not None and not torch.equal(cuda_rng,torch.cuda.get_rng_state(dev))):
+            raise ValueError("EMA copy/restart/RNG mechanics differ: "+stage)
+        del average,restored,shadow,ema_replay,ema_restored
         fit.train();fit.zero_grad(set_to_none=True)
         output=fit(*pop.batch(slice(None),dev))
         loss=torch.nn.functional.cross_entropy(output[0].float(),torch.as_tensor(ys,device=dev).long())
@@ -178,7 +195,8 @@ def run(device="cuda"):
         trainable=[p.grad for p in fit.parameters() if p.requires_grad]
         if any(g is None or not torch.isfinite(g).all() for g in trainable):
             raise ValueError("Missing/nonfinite native or auxiliary gradient: "+stage)
-        outcomes[stage]=dict(rows=len(ids),native_packed_replay_exact=True,all_gradients_finite=True)
+        outcomes[stage]=dict(rows=len(ids),native_packed_replay_exact=True,all_gradients_finite=True,
+                             ema_native_copy_replay_exact=True,ema_restore_exact=True,ema_rng_preserved=True)
         del fit,output,reference,replay
         if dev.type=="cuda":torch.cuda.empty_cache()
     if source!=_source():

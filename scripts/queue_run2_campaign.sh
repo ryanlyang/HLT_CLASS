@@ -2,7 +2,7 @@
 # Review only unless --execute supplies the exact saved PLAN digest.
 set -euo pipefail
 [[ $# -ge 5 && "$1" =~ ^[0-9a-f]{40}$ ]] || {
-    echo 'Usage: COMMIT mini|full r1 HOME_GIB SCRATCH_GIB [--attempt N] [--execute PLAN_SHA256]' >&2
+    echo 'Usage: COMMIT mini|full r1 HOME_GIB SCRATCH_GIB [--attempt N] [--reuse-prepared OLD_MINI_ROOT] [--execute PLAN_SHA256]' >&2
     exit 2
 }
 export PROJECT_DIR="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"

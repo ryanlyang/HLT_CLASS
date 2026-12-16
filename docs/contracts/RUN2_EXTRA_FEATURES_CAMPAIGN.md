@@ -10,6 +10,8 @@ schema_version1, with canonical SHA-256 content hashes and explicit parents.
 Kinds are SPEC,PLAN,REQUEST,JOB,LEDGER,CACHE_SHARD,POPULATION,SAMPLING,EPOCH,FIT,
 RESULTS,RESTART,QUALIFICATION and LOCAL_REAL_MECHANICS. These are distinct from
 Run3 metadata, even when generic model/loss/reporting primitives are reused.
+The parallel observation kinds are EMA_POLICY,EMA_EPOCH,EMA_FIT and EMA_RESULTS,
+also explicitly versioned v1. Existing RAW and input-cache semantics stay v1.
 
 ## Scientific recipe
 
@@ -97,6 +99,52 @@ class AUC,R50,R30 and linear recovery against the new selected anchors. Zero-QCD
 passing is censored. Nonpositive anchor gaps give undefined recovery. Such
 scientific outcomes never fail an experiment or suppress a registered row.
 
+## EMA companion observations
+
+New executions require `SPEC.ema` to equal `run2_campaign.ema.policy()`, a hashed
+`RUN2_EXTRA_FEATURES_CAMPAIGN_EMA_POLICY/v1`. The optimizer/data/loss recipe is
+unchanged. Historical specs without this field remain RAW-only and cannot be
+silently resumed as EMA executions. Production registration/worker/qualification
+checks require the complete new policy and matching source.
+
+All five stages maintain a separate native EMA, initialized by a deepcopy that
+consumes no RNG and has no connection to the optimizer or losses. After every
+optimizer update, copy the first native state; thereafter average floating
+parameters and buffers with decay0.999 and copy integer buffers. The snapshot
+includes nonpersistent SequenceTrimmer counters. Native parameter flags are
+preserved, with every EMA forward under eval/no-grad: freezing those flags can
+select a numerically different Weaver inference path. No auxiliary predictor
+averages, BatchNorm recalibration, altered teacher targets or extra TRAIN pass
+is introduced.
+
+Each full epoch snapshot adds `state['ema']`: policy, completed update count and
+all native tensors/counters. Resume requires exactly
+`epoch * ceil(draws_per_epoch / batch)` updates, matching tensor inventory,
+shape/dtype and finite values. EPOCH adds a separately hashed EMA_EPOCH record
+with the same parents/epoch/stage/checkpoint, validation metrics and matched-EMA
+recovery. Its checkpoint reference authenticates the joint RAW/EMA snapshot.
+Original RAW metric fields keep their original meaning.
+
+FIT adds a hashed EMA_FIT child binding its own AUC-selected epoch, native
+`selected_ema.pt`, paired `validation_ema.npz`, policy, update count and exact
+standalone replay evidence. Selection is independent of RAW, with the same
+AUC/CE/earliest tie rule. RAW `selected.pt`, `validation.npz` and outgoing
+TRAIN teacher banks continue to use the RAW selection. No outgoing EMA bank
+is produced. No auxiliary heads enter either selected native checkpoint.
+
+RESULTS remains the RAW comparison. `results_ema.json` is an EMA_RESULTS record
+whose parents bind the same SPEC/POPULATION and all complete FITs. It recomputes
+paired saved predictions and uses EMA M0HLT/OFFLINE anchors. `results_ema.txt`
+contains accuracy, AUC, CE, R50/R30 and recovery for that readout. Epoch reports
+can display both readouts using their matching anchors. Final-test access stays
+sealed. Poor EMA performance never prevents publication or continuation.
+
+Miniature timing includes the EMA update and second validation pass, both
+selected native replays and joint checkpoint serialization. Peak GPU memory
+includes the EMA native shadow. HOME projection includes20 joint checkpoints
+per model and both selected checkpoints/prediction files, with25% margin and
+2GiB headroom (minimum8GiB). Scratch target-bank semantics are unchanged.
+
 ## Oscar release and retries
 
 Miniature:one CPU-prepare job then one L40S job,1024unique TRAIN and128validation jets per
@@ -129,3 +177,35 @@ the accepted request. Full workers reauthenticate miniature acceptance. Final-te
 inference remains sealed and event independence remains unverified. Local real
 mechanics use only authenticated TRAIN rows, make zero optimizer updates, and
 explicitly cannot grant Oscar qualification.
+
+## Prepared miniature reuse after the descriptor-limit repair
+
+Packed population loading eagerly reads and closes each NPY file before moving
+to the next; it does not retain one memory mapping per array per shard. Joined
+arrays remain identical FP32 values. Shard arrays are released before adding
+the empty-collection sentinel. This is an I/O-lifetime repair with no cache,
+input, sampling, loss or scientific schema change.
+
+`RUN2_EXTRA_FEATURES_CAMPAIGN_PREPARED_REUSE/v1` permits reuse only from the
+completed miniature preparation at commit
+4044535263d988bef313fafb7e3e8c3a7b607028, run r1. Its proof binds the original
+SPEC and POPULATION content/file hashes, exact source tree, accepted completed
+prepare job, terminal old job journal, recipe, raw/foundation locations, runtime
+and producer equivalence inventory. Cache dependencies must match byte-for-byte;
+`data.py` must have the same AST after excluding only the consumer `load`
+function. Changed builders require fresh preparation.
+
+The CPU recovery worker authenticates every shard/payload and checks each native
+view's TRAIN/validation coverage, identities, dtypes, offsets and finite values.
+It hardlinks the identical bytes into the new commit's scratch cache, then
+publishes new shard and population envelopes with the new SPEC parent and old
+artifact/proof hashes. No symlinks, replacement of conflicting paths, ROOT
+particle decoding, model fitting or final-test access is involved. Partial links
+are reusable only after checksum verification. Original builder and preparation
+timings remain the inputs to full resource projection; recovery time is separate.
+
+The new SPEC adds a `prepared_reuse` parent. This does not grant qualification:
+all five miniature fits and independent restart still run under the new clean
+pushed source. Full registration authenticates that proof and requires the
+genuine new qualification. Full preparation remains fresh. Preserve the original
+source, immutable metadata and cache while this recovery lineage is needed.

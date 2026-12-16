@@ -63,6 +63,31 @@ fresh at seed12345. Select by highest validation macro-OVR AUC, then lowest CE,
 then earliest epoch. Retain poor scientific outcomes and report undefined recovery
 for nonpositive anchor gaps. R50/R30 use the same AUC-selected checkpoint.
 
+## Parallel EMA observations for all five fits
+
+The user additionally requested saving EMA results for every model on15December.
+Keep the registered optimization, RAW selection and RAW teacher banks unchanged.
+Track a separate native-classifier EMA at decay0.999 after every optimizer step,
+copying the first post-update state. Average floating parameters/buffers, including
+BatchNorm statistics; copy integer buffers and nonpersistent trimmer counters.
+Keep the EMA outside the optimizer and loss. Use native eval/no-grad inference
+with the original parameter flags so standalone replay follows the same numeric
+path. No BatchNorm recalibration or additional TRAIN forward pass is added.
+
+Evaluate RAW and EMA on the same natural validation jets at every completed
+epoch. Save all EMA native states inside the existing epoch checkpoints, restore
+their update count exactly across five-epoch jobs, and independently select the
+best EMA epoch by the same AUC/CE/earliest rule. Save its native checkpoint and
+paired validation predictions separately. EMA is an additional readout, not a
+replacement for the RAW models supplying embeddings/logits to later fits.
+
+Publish RAW recovery against RAW anchors and EMA recovery against independently
+selected EMA M0HLT/OFFLINE anchors. Never mix readouts in the recovery denominator.
+The SPEC binds a versioned EMA observation policy; new EMA-specific envelopes
+version the additional metrics/selection/results without redefining old RAW
+artifacts. The genuine miniature measures both validation passes, EMA update and
+checkpoint costs, memory and durable storage before full release.
+
 ## Data access and execution
 
 Keep source ROOTs and input/teacher caches on scratch, durable model reports and
@@ -102,3 +127,10 @@ does not by itself submit the five full scientific fits. Provide an exact dry
 review and concrete operator launch workflow when ready. Additional Offline-only
 field reconstruction remains deferred. Event independence and exact producer
 revision remain unverified provenance, inherited from the frozen foundation.
+
+The first Oscar miniature failed before training because the consumer retained
+too many shard memory mappings. Repairing file lifetimes leaves the scientific
+recipe and packed bytes unchanged. The completed original miniature cache may
+be authenticated and rebound to the repair commit under the explicit
+PREPARED_REUSE contract. Genuine miniature training, independent restart and
+resource qualification must still pass before full registration.

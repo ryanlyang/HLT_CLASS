@@ -19,6 +19,7 @@ def main():
     q.add_argument("scratch_gib",type=int)
     q.add_argument("--attempt",type=int,default=1)
     q.add_argument("--execute")
+    q.add_argument("--reuse-prepared",type=Path)
     w=sub.add_parser("worker")
     w.add_argument("root",type=Path)
     w.add_argument("task")
@@ -29,9 +30,10 @@ def main():
     r=sub.add_parser("results")
     r.add_argument("root",type=Path)
     r.add_argument("--epochs",action="store_true")
+    r.add_argument("--readout",choices=("raw","ema","both"),default="both")
     x=p.parse_args()
     if x.action=="queue":
-        spec=oscar.specification(x.commit,x.mode,x.run)
+        spec=oscar.specification(x.commit,x.mode,x.run,reuse_prepared=x.reuse_prepared)
         oscar.submit(spec,x.home_gib,x.scratch_gib,x.attempt,x.execute)
     elif x.action=="worker":
         oscar.worker(x.root,x.task,x.attempt)
@@ -39,7 +41,7 @@ def main():
         oscar.restart_probe(x.root,x.attempt)
     else:
         from hlt_classification.run2_campaign.reporting import show
-        show(x.root,epochs=x.epochs)
+        show(x.root,epochs=x.epochs,readout=x.readout)
 
 
 if __name__=="__main__":
