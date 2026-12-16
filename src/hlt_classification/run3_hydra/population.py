@@ -191,8 +191,11 @@ def _ordered(requests,workers):
     from concurrent.futures import ProcessPoolExecutor
     import multiprocessing
     from collections import deque
+    from . import host_memory
     # Bound in-flight results. Workers never inherit a CUDA context via fork.
-    with ProcessPoolExecutor(workers,mp_context=multiprocessing.get_context('spawn')) as pool:
+    ctx = multiprocessing.get_context('spawn')
+    with (host_memory.loader_options(ctx,workers) as options,
+          ProcessPoolExecutor(workers,mp_context=ctx,**options) as pool):
         pending = deque()
         for request in requests:
             pending.append(pool.submit(_shard,request))

@@ -132,12 +132,22 @@ bitwise-identical results to each other. Report the family for each fit.
 * Only when the v1 memory and unified memberships both equal
   `/system.slice/slurmd.service` and the freezer matches
   `/slurm_<node>/uid_<uid>/job_<id>/step_batch` on the worker, record
-  `SCOUTING_RUN3_HYDRA_PROCESS_BOUND/v1` instead. The freezer provides
+  `SCOUTING_RUN3_HYDRA_PROCESS_BOUND/v2`. The freezer provides
   identity only. The record binds job, node, uid, freezer path, memory group,
-  the two Linux RSS high-water readings in KiB, four workers and a breakdown
-  of the 32 GiB allowance. After the sequential process pools join, require
-  positive parent and child readings. Compute
-  `bound_bytes = 1024 * (self_kib + 4 * largest_child_kib) + 32 * 2^30`.
+  the parent and largest reaped child RSS in KiB, the joined loader pools,
+  four worker slots and the 32 GiB allowance. Each process registers its PID
+  at initialization and records its own positive Linux `VmHWM` in KiB at
+  shutdown after sending results. Require one reading per registered PID,
+  unique within each pool. Pool lifetimes are sequential. Mechanics collects
+  six pools (one layout check, three parity checks and two continuation
+  views). A profile collects six pools (TRAIN and validation for three
+  trials). Require all six on final qualification and CPU acceptance.
+  Epoch diagnostics may record a partial sequence of complete pools.
+  Recompute `loader_peak_kib` as the maximum over the individual readings.
+  Compute `bound_bytes = 1024 * (max(self_kib, largest_child_kib) + 4 * loader_peak_kib) + 32 * 2^30`.
+  The largest reaped child can reflect the parent before exec and includes
+  unrelated helper processes. Version 1 evidence lacks loader measurements
+  and cannot qualify a version 2 run.
   The allowance and limitations are documented in the implementation plan.
   Epoch diagnostics leave `cgroup_peak` null for this method.
 * Both design and dry plan include the host memory policy. CPU acceptance

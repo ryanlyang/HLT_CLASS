@@ -68,7 +68,8 @@ def memory(peak):
 
 def check_host_budget(counter,job,limits,*,startup=False):
     """Reconcile measured inputs and job identity before any sizing decision."""
-    peak = host_memory.verified_bytes(counter,job,startup=startup)+host_memory.policy()['replay_bytes']
+    peak = host_memory.verified_bytes(counter,job,startup=startup,qualification=not startup)
+    peak += host_memory.policy()['replay_bytes']
     requested = memory(peak)
     require(requested<=limits['host_mib'],
             f'Job {job} memory plus replay allowance requires {requested} MiB, '

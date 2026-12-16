@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from . import campaign as cp, contracts as c, placement, registry, resources, scheduler as s, site
+from . import campaign as cp, contracts as c, host_memory, placement, registry, resources, scheduler as s, site
 
 state = s.state
 
@@ -135,6 +135,7 @@ def retire_profiles(spec,approval=None):
                          plan=plan['content_hash'],bytes=sum(x['bytes'] for x in files.values())))
 
 
+@host_memory.capture_loaders()
 def worker(spec,key,n,started,replay=False):
     from . import parallel,qualification,reporting
     c.require(key in cp.tasks(spec['scope']) or key=='release','Unknown task')

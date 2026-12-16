@@ -266,11 +266,15 @@ def test_shared_hydra_v1_process_bound(tmp_path,monkeypatch):
     with pytest.raises(ValueError,match='process memory'):
         r.check_host_budget(start,job,limits)
     monkeypatch.setattr(hm,'_rss',lambda:(20*1024**2,3*1024**2))
-    row = hm.read(current,tmp_path)
+    with hm.capture_loaders():
+        hm._POOLS.get().extend([[dict(pid=i,vmhwm_kib=3*1024**2)] for i in range(1,7)])
+        row = hm.read(current,tmp_path)
     assert r.check_host_budget(row,job,limits)==(20+4*3+32+2)*r.GIB
     assert cp.design()['host_memory']==cp.plan(local(tmp_path,tech=True))['data']['host_memory']==hm.policy()
     for field,value in [('bound_bytes',1),('self_kib',0),('workers',1),('node','gpu1703'),
-                        ('uid',42),('largest_child_kib',-1),('reserve_gib',{}),('peak_bytes',1)]:
+                        ('uid',42),('largest_child_kib',-1),('reserve_gib',{}),('peak_bytes',1),
+                        ('loader_peak_kib',1),('loader_pools',row['loader_pools'][:-1]),
+                        ('contract','SCOUTING_RUN3_HYDRA_PROCESS_BOUND/v1')]:
         with pytest.raises(ValueError):
             r.check_host_budget(dict(row,**{field:value}),job,limits)
     for old,new in [('gpu1702','gpu1703'),('140479753','42'),('364915','364916'),
@@ -285,13 +289,66 @@ def test_shared_hydra_v1_process_bound(tmp_path,monkeypatch):
         hm.final(dict(start,self_kib=21*1024**2,bound_bytes=53*r.GIB))
 
 
+@pytest.mark.parametrize('job,kib,old_gib',[('365050',31368692,224),('365051',33097356,240)])
+def test_hydra_child_accounting_regression(job,kib,old_gib,monkeypatch,tmp_path):
+    # The first two counters are from the failed jobs. The individual 2 GiB
+    # loader values are synthetic since v1 never measured those processes.
+    node = 'gpu1801' if job=='365050' else 'gpu2003'
+    path = tmp_path/'membership'
+    path.write_text(f'12:freezer:/slurm_{node}/uid_42/job_{job}/step_batch\n'
+                    '10:memory:/system.slice/slurmd.service\n0::/system.slice/slurmd.service\n')
+    monkeypatch.setenv('SLURM_JOB_ID',job)
+    monkeypatch.setattr(hm,'_identity',lambda:(node,42))
+    monkeypatch.setattr(hm,'_rss',lambda:(kib,kib))
+    limits = dict(host_mib=196608)
+    assert r.memory(5*kib*1024+34*r.GIB)==old_gib*1024
+    with hm.capture_loaders():
+        pools = hm._POOLS.get()
+        pools.extend([[dict(pid=i,vmhwm_kib=2*1024**2) for i in range(1,5)] for _ in range(6)])
+        row = hm.read(path,tmp_path)
+        peak = r.check_host_budget(row,job,limits)
+        assert peak==kib*1024+42*r.GIB and r.memory(peak)==96*1024
+        monkeypatch.setattr(hm,'_rss',lambda:(kib,kib+1024))
+        assert r.check_host_budget(hm.read(path,tmp_path),job,limits)==peak+r.MIB
+        pools[0][0]['vmhwm_kib'] = 40*1024**2
+        with pytest.raises(ValueError,match='requires'):
+            r.check_host_budget(hm.read(path,tmp_path),job,limits)
+
+
+def test_loader_receipts_and_units(tmp_path,monkeypatch):
+    import multiprocessing
+    ctx = multiprocessing.get_context('spawn')
+    path = tmp_path/'status'
+    path.write_text('VmRSS: 128 kB\nVmHWM:\t 256 kB\n')
+    assert hm._vmhwm(path)==256
+    for value in ('','VmHWM: 1 MB','VmHWM: 0 kB','VmHWM: 1 kB\nVmHWM: 2 kB'):
+        path.write_text(value)
+        with pytest.raises(ValueError,match='VmHWM'):
+            hm._vmhwm(path)
+    monkeypatch.setattr(hm,'read',lambda:dict(contract=hm.PROCESS_BOUND))
+    with hm.capture_loaders():
+        for slots in ([0,0],[123,0],[123,20,123,10],[123,20,0,10]):
+            with pytest.raises(ValueError,match='loader'):
+                with hm.loader_options(ctx,4) as options:
+                    options['initargs'][0][:len(slots)] = slots
+        assert hm._POOLS.get()==[]
+        with hm.loader_options(ctx,4) as options:
+            options['initargs'][0][:4] = [123,10,456,17]
+        assert hm._loader_peak(hm._POOLS.get())==17
+        monkeypatch.setattr(hm,'read',lambda:dict(contract=hm.JOB_MEMORY))
+        with hm.loader_options(ctx,4) as options:
+            assert options=={}
+    assert hm._POOLS.get() is None
+
+
 def test_shared_memory_mechanics_requires_reaped_loader(tmp_path,monkeypatch):
     run = SimpleNamespace(scope=cp.TECH,workers=4,spec=local(tmp_path,tech=True))
     monkeypatch.setenv('SLURM_JOB_ID','364915')
     row = dict(contract=hm.PROCESS_BOUND,job='364915',node='gpu1702',uid=42,
                path='/slurm_gpu1702/uid_42/job_364915/step_batch',
                memory_group=hm.SERVICE,self_kib=1024,largest_child_kib=0,
-               workers=4,reserve_gib=hm.RESERVE,bound_bytes=32*r.GIB+r.MIB)
+               workers=4,reserve_gib=hm.RESERVE,bound_bytes=32*r.GIB+r.MIB,
+               loader_pools=[],loader_peak_kib=0)
     monkeypatch.setattr(hm,'read',lambda:row)
     monkeypatch.setattr(qualification,'replay_layouts',lambda run:{})
     monkeypatch.setattr(qualification,'parity',lambda run,k:{})

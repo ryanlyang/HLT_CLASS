@@ -1210,12 +1210,20 @@ assignment in [placement.py](../../src/hlt_classification/run3_hydra/placement.p
   **Hydra operational amendment, 2026-12-15.** On gpu1702, probe 364915 showed the v1 memory
   and unified controllers both under `/system.slice/slurmd.service`. The freezer alone carried
   the Slurm job ID. For that layout only, require the exact local node, user ID, job ID and
-  batch step in the freezer path, then use `SCOUTING_RUN3_HYDRA_PROCESS_BOUND/v1` in the
+  batch step in the freezer path, then use `SCOUTING_RUN3_HYDRA_PROCESS_BOUND/v2` in the
   reviewed plan. Never count a daemon peak as a job peak. No fallback for a damaged job
   counter, unrecognized membership or missing measurements.
-  After the spawned pools join, budget the Linux parent high-water RSS plus four times the
-  largest reaped child high-water RSS plus a 32 GiB file and runtime allowance. The largest
-  child covers each of four concurrent loader slots. The pools are sequential. The allowance
+  **Loader measurement amendment, 2026-12-16.** Jobs 365050 and 365051 each reported the
+  same high-water RSS for the parent and largest reaped child. Version 1 multiplied that
+  child value by four. Linux [getrusage](https://man7.org/linux/man-pages/man2/getrusage.2.html)
+  covers children of any kind and can reflect memory before a new interpreter starts.
+  Version 2 counts the larger of the parent and all-child high-water readings once.
+  Each spawned loader records its own [VmHWM](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html)
+  in KiB at shutdown after serializing its results. Verify the readings after joining the
+  pool. Budget four times the largest such reading across all sequential pools, in addition
+  to the single parent/child maximum. Missing worker readings fail qualification. These
+  approximate process counters cannot establish how much memory the failed jobs used
+  simultaneously. Retain the 32 GiB file and runtime allowance. The allowance
   covers the 5.22 GiB staged bundle rounded to 6 GiB, 7 GiB of technical benchmarks, 2 GiB for
   additional banks, 9 GiB for checkpoints and other outputs, and 8 GiB for runtime, kernel
   and process overhead. Add the existing 2 GiB replay allowance and any cold rebuild charge.

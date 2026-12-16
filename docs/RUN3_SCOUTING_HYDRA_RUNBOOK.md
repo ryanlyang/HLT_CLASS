@@ -193,8 +193,13 @@ or silently drop a loss.
 Check the `Hydra host memory source` and `Hydra mechanics host memory` lines.
 The preferred source is the allocation's `job_<id>/memory.peak` or hierarchical v1
 equivalent. On the hybrid controller layout observed in job 364915, expect
-`PROCESS_BOUND/v1` with job-scoped freezer identity and positive final parent and
-child RSS readings. Its 32 GiB cache and runtime allowance is an estimate. Review
+`PROCESS_BOUND/v2` with job-scoped freezer identity. At the end of mechanics
+and each profile, check for six joined `loader_pools` and positive per-process
+`vmhwm_kib` readings. The largest reading is `loader_peak_kib`. The parent
+and largest reaped child may have the same peak, as in jobs 365050 and 365051.
+Only the loader peak gets multiplied by four. Missing shutdown readings or
+old v1 records require investigation and a fresh qualification. The 32 GiB
+cache and runtime allowance is an estimate. Review
 `host_memory` in the new dry plan before approving. For other layouts, inspect
 `/proc/self/cgroup` and the memory controller mounts
 **inside a batch allocation on the affected node**. Login-node readings cannot
@@ -226,8 +231,9 @@ allows a total bound of 81.6 GiB after allowances. Each admission row includes
 `host_sizing`. Compare `profile_bytes` with `cold_bytes`, which already includes
 `held_bank_bytes`. The larger determines the tier. The acceptance log prints
 `Host memory exception` for every fit above 96 GiB. On the shared-controller
-fallback this leaves 47.6 GiB for parent RSS plus four times largest child
-RSS before any cold rebuild charge. The 112 GiB tier still fits a 128000 MiB
+fallback this leaves 47.6 GiB for the larger of the parent and reaped child
+RSS peaks plus four times the loader peak before any cold rebuild charge.
+The 112 GiB tier still fits a 128000 MiB
 node. A 128 GiB request needs at least 131072 MiB. Never lower a measured
 request to force a job onto a smaller node. Refresh quota
 again after technical work, including any other reservations. Do not charge the same

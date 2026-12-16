@@ -135,8 +135,8 @@ def mechanics(run):
                     parity={k:parity(run,k) for k in ('M0HLT','OFFLINE','CONCAT')},
                     continuation=continuation(run))
     counter = host_memory.final(initial)
-    resources.check_host_budget(counter,os.environ['SLURM_JOB_ID'],run.spec['data']['limits'])
     print('Hydra mechanics host memory',counter,flush=True)
+    resources.check_host_budget(counter,os.environ['SLURM_JOB_ID'],run.spec['data']['limits'])
     return dict(host_counter=counter,**evidence)
 
 
