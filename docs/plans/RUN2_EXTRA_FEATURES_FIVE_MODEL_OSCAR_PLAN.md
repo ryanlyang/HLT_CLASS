@@ -1,0 +1,104 @@
+# Run 2 extra-feature five-model Oscar campaign
+
+This is the active implementation plan for the user-requested full Run 2
+comparison. It follows the completed v3 native-input audit and the frozen
+six-class membership, rather than rebuilding a split. The user explicitly chose
+20 epochs, batch128 and peak LR3e-4 on15 December2026. The older balanced Run3
+pilot used15 epochs; that duration is historical and does not override this plan.
+
+## Population and training objective
+
+Bind manifest `1ccf434338c32af9202699361b84f4a72cdea4c7a859f3765c06198ebad6de19`
+under `/oscar/home/rlyang/hlt_classification/foundations/run2_extrafeatures_sixclass_v1`.
+TRAIN has4,507,526 unique jets and validation1,000,000. The2,000,000 final-test
+jets remain sealed. Keep all six classes, the existing raw-label mapping and
+no pT cut or flattening. Recovery uses fresh matching M0HLT/OFFLINE anchors.
+
+Each full epoch draws4,507,392 examples with replacement:751,232 per class,
+followed by a common global shuffle. This is the nearest multiple of384
+(LCM of six classes and batch128) to the unique TRAIN size. It is134 fewer
+exposures, not134 removed jets, and avoids a four-example final batch. Every eligible
+TRAIN jet stays available. All fits use PCG64 seed[12345,epoch,2] and identical
+identity-ordered class pools. No class weights are added to any loss. Teacher
+statistics and exports use every unique TRAIN jet once, with natural unique
+population weighting. Validation is evaluated once per pass with natural class
+proportions and no resampling.
+
+## Fits, views and losses
+
+| Fit | Inputs | Auxiliary teachers |
+|---|---|---|
+| M0HLT | Native HLT charged19x90, neutral7x60 | None |
+| OFFLINE | Charged PF plus lost tracks30x90, neutral7x60, SV11x10 | None |
+| CONCAT | Capped native HLT and Offline union in common19/7 fields,180/120 tokens | None |
+| DE050 | Half-strength paired common-field view | OFFLINE,CONCAT,M0HLT |
+| DE000 | Exactly the M0HLT HLT builder | OFFLINE,CONCAT,DE050 |
+
+Reuse the Run3 native128-wide eight-block Weaver ParT architecture and removable
+auxiliary heads. Native logits use CE with coefficient1. Each DE stage has three
+128-dimensional SmoothL1 predictions with weights10/3, and three separate
+temperature2 logit-KD heads with weights1/3 and the usual T-squared scaling.
+The native classifier receives no direct logit KD. Standardize embeddings using
+FP64 TRAIN mean/std with a0.001 std floor.
+
+DE000 also has an independent Offline query head with contrastive weight0.3,
+ramped linearly over three epochs, temperature0.1. Keep512 class-balanced broad
+negatives,256 additional same-class negatives and256 other-class semi-hard
+negatives sampled from ranks257..1024 of4096 proposals. Exclude the positive
+identity and duplicate candidates. Repeated training draws index one frozen
+target per unique jet. No subclass or per-particle reconstruction target is added.
+
+DE050 reuses the exact SALIENCE_PT_LINEAR full-cardinality matcher and rational
+half-strength endpoint repair. Adapt Run2 raw PF fields to the common endpoint
+record with the v3 sign/unit mapping before interpolation/clipping. Select the
+same native HLT charged/neutral caps before matching. Exclude lost tracks from
+matching; preserve unmatched HLT slots. Coherent identity/quality/hit-category
+switches use stable jet identity. The field bridge is new and separately tested;
+it does not reinterpret the native Offline v3 inputs or claim physical matching.
+
+AdamW uses betas0.9/0.999, eps1e-8, weight decay0.01, two warmup epochs and cosine
+decay to1.5e-5 at the last update of epoch20. Use BF16 native-network training on
+qualified CUDA hardware, FP32 auxiliary losses/evaluation/export. Start all fits
+fresh at seed12345. Select by highest validation macro-OVR AUC, then lowest CE,
+then earliest epoch. Retain poor scientific outcomes and report undefined recovery
+for nonpositive anchor gaps. R50/R30 use the same AUC-selected checkpoint.
+
+## Data access and execution
+
+Keep source ROOTs and input/teacher caches on scratch, durable model reports and
+checkpoints in HOME. Store only valid capped particles as FP32 packed records,
+plus offsets; reconstruct exactly the original wrapped padding/masks per batch.
+No FP16 cache or changed feature normalization is authorized. Bounded ROOT reads
+use the frozen TRAIN/validation mask as an Uproot cut before exposing rows to the
+application's builders. ROOT may internally decompress shared baskets containing
+neighboring entries; no final-test row is returned, transformed, cached, fitted
+or evaluated. This clarifies physical basket I/O versus logical role access in
+the membership plan. Final-test inference and application-level particle access
+still require a later locked evaluation path.
+
+Version new campaign/packed-cache/target/sampling contracts and bind membership,
+native-input contract, exact source, runtime, identities and parent results.
+Source existence is insufficient for reuse. Cache preparation and exports resume
+from immutable completed shards; training resumes at committed epoch boundaries,
+including optimizer and trimmer state. No historical root is overwritten.
+
+Full fits use four five-epoch allocations per model, preserving the one20-epoch
+schedule, sampler seeds, optimizer and trimmer states. Only epoch20 finalization
+exports the selected teacher. Each chunk has a24-hour ceiling and the entire DAG
+is serialized. This bounds individual allocations and supports exact epoch-boundary
+recovery without repeating earlier epochs; it adds no optimization updates.
+
+The queue workflow first prepares and runs a genuine five-fit Oscar miniature
+using only authenticated TRAIN/validation rows and production workers. It must
+check selected native replay, teacher exports, restart mechanics and measured
+GPU/RAM/storage/time margins before scientific registration. Use a clean, exact
+pushed commit for Oscar execution. Full jobs request one L40S and are serialized
+to avoid multiplying host caches; M0HLT/OFFLINE/CONCAT precede DE050 then DE000.
+The miniature is a technical gate, never a quality threshold. Local CUDA checks
+are useful evidence but cannot substitute for Oscar qualification.
+
+The implementation request authorizes development and technical validation. It
+does not by itself submit the five full scientific fits. Provide an exact dry
+review and concrete operator launch workflow when ready. Additional Offline-only
+field reconstruction remains deferred. Event independence and exact producer
+revision remain unverified provenance, inherited from the frozen foundation.
