@@ -63,7 +63,7 @@ def acceptance(spec,run=None):
     records = outputs(spec,rows,graph['accept'])
     hardware = {family:records[k]['hardware'] for k,family in placement.MECHANICS.items()}
     for family,profile in hardware.items():
-        placement.verify_hardware(profile,family)
+        placement.verify_hardware(profile,family,spec['data']['placement'])
     for key,item in records.items():
         c.require(item['hardware']==hardware[placement.family(key)],'Inconsistent technical hardware '+key)
     if run:
@@ -81,6 +81,7 @@ def acceptance(spec,run=None):
     parents = {k:c.parse(s.path_for(spec,rows,k)/'result.json')['content_hash'] for k in graph['accept']}
     return c.record('QUALIFICATION',cp.TECH,spec['source'],dict(spec=spec['content_hash'],**parents),
                     hardware=hardware,admission=admission,scope_of_check='technical',
+                    driver_survey=spec['data']['placement']['driver_survey'],
                     mechanics={f:records[k]['output'] for k,f in placement.MECHANICS.items()})
 
 
@@ -143,7 +144,7 @@ def worker(spec,key,n,started,replay=False):
     hardware = None
     if key not in resources.CPU_TASKS:
         family = placement.family(key)
-        hardware = site.qualify_devices(family)
+        hardware = site.qualify_devices(family,spec['data']['placement'])
         print('Device conformance',hardware,flush=True)
         if spec['scope']==cp.SCIENCE:
             expected = c.parse(s.root(spec)/'evidence.json')['data']['hardware'][family]

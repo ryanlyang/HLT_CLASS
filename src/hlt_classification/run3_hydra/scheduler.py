@@ -407,9 +407,10 @@ def allocation(spec,key,n):
         family = placement.family(key)
         expected = placement.GRES[family]
         node = fields.get('NodeList')
-        c.require(node in placement.NODES[family] and fields.get('BatchHost',node)==node,
+        pool = spec['data']['placement']
+        c.require(node in pool['nodes'][family] and fields.get('BatchHost',node)==node,
                   f'Outside reviewed {family} driver pool: {node}')
-        c.require([x for x in argv if x.startswith(('--gres=','--exclude='))]==placement.gpu_args(family),
+        c.require([x for x in argv if x.startswith(('--gres=','--exclude='))]==placement.gpu_args(family,pool),
                   'GPU placement differs from reviewed driver pool')
         gpu = [k.removeprefix('gres/') for k in fields.get('TresPerNode','').split(',')
                if k.removeprefix('gres/').startswith('gpu:')]

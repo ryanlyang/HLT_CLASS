@@ -20,7 +20,7 @@ def hardware(key):
     family = placement.family(key)
     model,cap = placement.DEVICES[family]
     return dict(family=family,names=['NVIDIA '+model]*4,capability=list(cap),
-                driver=[placement.DRIVERS[family]],runtime='11.8',transport=dict(
+                driver=[placement.pools()['drivers'][family]],runtime='11.8',transport=dict(
                     devices=[f'cuda:{i}' for i in range(4)],reduction='0+1+2+3',peer_copy=False))
 
 
@@ -62,8 +62,8 @@ def test_design_lock():
 
 def test_hardware_blocks_and_tiers(tmp_path):
     p = placement.policy()
-    assert p['contract']=='SCOUTING_RUN3_HYDRA_PLACEMENT/v2'
-    assert p['drivers']=={'1080ti':'580.178.04','2080ti':'615.71.09'}
+    assert p['contract']=='SCOUTING_RUN3_HYDRA_PLACEMENT/v3'
+    assert p['drivers']=={'1080ti':'580.196.07','2080ti':'615.71.09'}
     assert list(p['family'].values()).count('1080ti')==list(p['family'].values()).count('2080ti')==30
     assert all(p['family'][k]=='1080ti' for k in (*reg.LADDER,'R00','C03','R08'))
     assert all(placement.family(k)==placement.family(cp.TASK+r.profile(k)) for k in reg.FITS)
@@ -87,13 +87,14 @@ def test_hardware_blocks_and_tiers(tmp_path):
         assert ('--mem=114688M' if k.startswith(cp.TASK) else '--mem=98304M') in cmd
     for k,f in placement.MECHANICS.items():
         a = hardware(k)
-        placement.verify_hardware(a,f)
+        placement.verify_hardware(a,f,p)
+        alternate = next(v for v in placement.BUILDS[f] if v!=a['driver'][0])
         with pytest.raises(ValueError,match='driver mismatch'):
-            placement.verify_hardware(dict(a,driver=['580.196.07']),f)
+            placement.verify_hardware(dict(a,driver=[alternate]),f,p)
         for mutation in [dict(names=a['names'][:3]),dict(capability=[9,0]),dict(runtime='11.2'),
                          dict(driver=['x','y']),dict(transport={}),dict(family='other')]:
             with pytest.raises(ValueError):
-                placement.verify_hardware({**a,**mutation},f)
+                placement.verify_hardware({**a,**mutation},f,p)
     for ram in range(96,193,16):
         b = ram*r.GIB*85//100
         assert r.memory(b)==ram*1024 and r.memory(b+1)==(ram+16)*1024
@@ -124,8 +125,8 @@ def test_reviewed_driver_pools(tmp_path):
         with pytest.raises(ValueError,match='inventory'):
             placement.verify_inventory('\n'.join(bad))
     policy = placement.policy()
-    assert policy['nodes']=={'1080ti':['gpu1703','gpu1706','gpu1707','gpu1708','gpu1801'],
-                             '2080ti':['gpu1901','gpu2003']}
+    assert policy['nodes']=={'1080ti':['gpu1703','gpu1708','gpu1801','gpu1802'],
+                             '2080ti':['gpu2003']}
     for tech in (False,True):
         spec = local(tmp_path,tech=tech)
         plan = cp.plan(spec)['data']
@@ -141,6 +142,85 @@ def test_reviewed_driver_pools(tmp_path):
                 assert exclusions==['--exclude='+','.join(policy['excluded'][family])]
                 eligible = {f'gpu{i}' for i in (pascal if family=='1080ti' else turing)}
                 assert eligible-set(exclusions[0].split('=')[1].split(','))==set(policy['nodes'][family])
+
+
+def survey(**observations):
+    readings = {n:'busy' for nodes in placement.INVENTORY.values() for n in nodes}
+    return dict(contract=placement.SURVEY,readings={**readings,**observations})
+
+
+def test_survey_reproduces_december_16_and_catches_drift():
+    # Same two builds on Turing, only one high-memory Turing node measured.
+    data = survey(gpu1701='unavailable',gpu1708='580.196.07',gpu1801='580.196.07',
+                  gpu1802='580.196.07',gpu2003='615.71.09')
+    pool = placement.pools(data)
+    assert pool['nodes']=={'1080ti':['gpu1708','gpu1801','gpu1802'],'2080ti':['gpu2003']}
+    assert pool['prior_observations']=={'1080ti':[],'2080ti':[]}
+    busy = placement.pools(survey(gpu1801='580.196.07',gpu1901='620.73.04'))
+    assert busy['prior_observations']=={'1080ti':['gpu1703','gpu1708','gpu1802'],'2080ti':['gpu2003']}
+    assert 'gpu1901' in pool['excluded']['2080ti']
+    data['readings'].update(gpu2002='620.73.04',gpu1903='620.73.04',gpu1703='580.178.04')
+    fresh = placement.pools(data)
+    assert fresh['nodes']['2080ti']==['gpu1903','gpu2002']
+    assert fresh['drivers']['2080ti']=='620.73.04'
+    assert 'gpu1703' in fresh['excluded']['1080ti']
+    with pytest.raises(ValueError,match='driver mismatch'):
+        placement.verify_hardware(hardware('T02'),'2080ti',fresh)
+    placement.verify_hardware(dict(hardware('T02'),driver=['620.73.04']),'2080ti',fresh)
+    data['readings'].update(gpu2002='unavailable',gpu2003='777.12.34')
+    with pytest.raises(ValueError,match='192 GiB'):
+        placement.pools(data)
+    for bad in (survey(gpu9999='580.196.07'),survey(gpu1703='busy\n'),dict(contract='x',readings={})):
+        with pytest.raises(ValueError):
+            placement.pools(bad)
+
+
+def test_survey_can_use_every_measured_node_without_empty_exclusion():
+    data = survey(**{n:placement.BUILDS[f][0] for f,ns in placement.INVENTORY.items() for n in ns})
+    pool = placement.pools(data)
+    for f in placement.GRES:
+        assert not pool['excluded'][f] and not pool['prior_observations'][f]
+        assert placement.gpu_args(f,pool)==['--gres='+placement.GRES[f]]
+    assert all('--exclude=' not in cmd for cmd in placement.probe_commands(pool))
+
+
+def test_driver_discovery_uses_one_card_only_on_schedulable_hosts(monkeypatch):
+    rows = []
+    for f,nodes in placement.INVENTORY.items():
+        for n in nodes:
+            state = {'gpu1703':'mix','gpu2002':'idle','gpu2003':'idle','gpu1701':'drain'}.get(n,'alloc')
+            rows.append(f"{n}|{placement.GRES[f]}(S:0-1)|{state}|257000|12")
+    monkeypatch.delenv('SLURM_JOB_ID',raising=False)
+    monkeypatch.setattr(subprocess,'check_output',lambda *a,**kw:'\n'.join(rows))
+    calls = []
+    def fake(argv,**kw):
+        n = argv[argv.index('-w')+1]
+        calls.append(n)
+        assert argv[:2]==['srun','--immediate=15'] and kw['stdin']==subprocess.DEVNULL
+        assert any(arg.startswith('--gres=gpu:') and arg.endswith(':1') for arg in argv)
+        if n=='gpu2002':
+            return subprocess.CompletedProcess(argv,1,'','Requested nodes are busy')
+        m,v = ('GTX 1080','580.196.07') if n=='gpu1703' else ('RTX 2080','615.71.09')
+        return subprocess.CompletedProcess(argv,0,n+'\n'+f'NVIDIA GeForce {m} Ti, {v}\n'*4,'')
+    monkeypatch.setattr(subprocess,'run',fake)
+    result = placement.survey_drivers()
+    assert sorted(calls)==['gpu1703','gpu2002','gpu2003']
+    assert result['readings']['gpu2002']=='busy' and result['readings']['gpu1701']=='unavailable'
+    assert placement.pools(result)['nodes']['2080ti']==['gpu2003']
+    monkeypatch.setenv('SLURM_JOB_ID','1')
+    with pytest.raises(ValueError,match='outside an allocation'):
+        placement.survey_drivers()
+
+
+@pytest.mark.parametrize('text',[
+    'gpu9999\nNVIDIA GeForce GTX 1080 Ti, 580.196.07',
+    'gpu1703\nNVIDIA GeForce RTX 2080 Ti, 620.73.04',
+    'gpu1703\nGeForce GTX 1080 Ti, 580.196.07\nGeForce GTX 1080 Ti, 580.178.04',
+    'gpu1703\nGeForce GTX 1080 Ti, not-a-version'])
+def test_driver_survey_rejects_wrong_host_card_and_ambiguous_versions(text,monkeypatch):
+    monkeypatch.setattr(subprocess,'run',lambda *a,**kw:subprocess.CompletedProcess([],0,text,''))
+    with pytest.raises(ValueError,match='survey'):
+        placement._read_driver('gpu1703','1080ti')
 
 
 def test_all_operator_probes():
@@ -745,7 +825,7 @@ def test_live_and_historical_reconciliation_and_gpu_contract(tmp_path,monkeypatc
     fields = dict(JobId=job,Comment=tag,Command='/tmp/code/sbatch/run3_hydra_worker.sh',JobName=title,
                   WorkDir='/tmp/code',StdOut=(folder/'slurm-315.out').as_posix(),NumTasks='1',Partition='gpus',
                   NumNodes='1',Account='default',QOS='normal',JobState='RUNNING',
-                  NodeList=placement.NODES[placement.family(key)][0],
+                  NodeList=spec['data']['placement']['nodes'][placement.family(key)][0],
                   TresPerNode='gres/'+placement.GRES[placement.family(key)])
     def invoke(args,**kw):
         if args[0]=='scontrol':
@@ -834,6 +914,11 @@ def site_proofs(folder,commit):
         path = folder/(name+'.log')
         path.write_bytes(name.encode())
         proofs[name] = dict(file=str(path),sha256=c.sha256_file(path),commit=commit,passed=True)
+    data = survey()
+    report = Path(proofs['site_inventory']['file'])
+    report.write_bytes(c.encode(dict(commit=commit,driver_survey=data,requests=[
+        dict(command=v,code=0) for v in placement.probe_commands(placement.pools(data))])))
+    proofs['site_inventory'].update(sha256=c.sha256_file(report),driver_survey=data)
     proofs['read_burst']['concurrent'] = 3
     return proofs
 
@@ -873,13 +958,51 @@ def test_hydra_qualification_registration_and_drift(tmp_path,monkeypatch):
     monkeypatch.setattr(population,'register',lambda *_:SimpleNamespace(fingerprints={}))
     monkeypatch.setattr(r,'headroom',lambda *_:None)
     design = cli.dispatch(cli.parser().parse_args(['design','--commit',commit]),None)
-    assert design['site_evidence']['contract']=='SCOUTING_RUN3_HYDRA_SITE_EVIDENCE/v1'
+    assert design['site_evidence']['contract']=='SCOUTING_RUN3_HYDRA_SITE_EVIDENCE/v2'
     root = tmp_path/'campaigns'/('tech_'+design['technical_prefix']+'_r1')
     index = tmp_path/'review.json'
     evidence = site_proofs(tmp_path,commit)
+    sample = survey(gpu1702='580.196.07',gpu2002='620.73.04',gpu1902='620.73.04')
+    pool = placement.pools(sample)
+    requests = [dict(command=v,code=0) for v in placement.probe_commands(pool)]
+    inv = evidence['site_inventory']
+    report = Path(inv['file'])
+    report.write_bytes(c.encode(dict(commit=commit,driver_survey=sample,requests=requests)))
+    inv.update(sha256=c.sha256_file(report),driver_survey=survey())
+    with pytest.raises(ValueError,match='Changed driver survey'):
+        cp.provenance(evidence,commit,limits)
+    inv.update(driver_survey=sample)
+    stale = [dict(command=v,code=0) for v in placement.probe_commands()]
+    report.write_bytes(c.encode(dict(commit=commit,driver_survey=sample,requests=stale)))
+    inv.update(sha256=c.sha256_file(report))
+    with pytest.raises(ValueError,match='Slurm request test'):
+        cp.provenance(evidence,commit,limits)
+    report.write_bytes(c.encode(dict(commit=commit,driver_survey=sample,requests=requests)))
+    inv.update(sha256=c.sha256_file(report))
     c.publish(index,evidence)
     spec = cp.register(root,cp.TECH,bundle,commit,limits,'operator',index)
+    monkeypatch.setattr(placement,'survey_drivers',lambda:pytest.fail('Re-survey after registration'))
     assert cp.load(root)==spec
+    locked = spec['data']['placement']
+    assert locked['drivers']['2080ti']=='620.73.04' and 'gpu1702' in locked['nodes']['1080ti']
+    assert c.parse(root/'design.json')['placement']==locked
+    assert c.parse(root/'plan.json')['data']['placement']==locked
+    for k in ['mechanics_2080','T02','profile-T02']:
+        assert all(arg in cp.command(spec,k,2) for arg in placement.gpu_args('2080ti',pool))
+    with monkeypatch.context() as ctx:
+        accepted = c.record('QUALIFICATION',cp.TECH,spec['source'],dict(spec=spec['content_hash']),
+                            driver_survey=sample,admission=r.technical(limits))
+        ctx.setattr(cp,'check_qualification',lambda *args:accepted)
+        target = root.parent/('science_'+design['development_validation_prefix']+'_r2')
+        full = cp.register(target,cp.SCIENCE,bundle,commit,limits,'operator',root/'accepted.json')
+        assert cp.load(target)==full and full['parents']['design']==spec['parents']['design']
+        assert full['data']['placement']==locked
+        assert '--exclude=gpu1901,gpu1903,gpu1904,gpu2003' in cp.command(full,'M03',1)
+        edited = c.parse(target/'spec.json')
+        edited['data']['placement']['drivers']['2080ti']='615.71.09'
+        (target/'spec.json').write_bytes(c.encode(edited))
+        with pytest.raises(ValueError,match='spec mismatch'):
+            cp.load(target)
     graph = cp.plan(spec)['data']['graph']
     assert set(graph['accept'])=={*placement.MECHANICS,*reg.FITS,*(cp.TASK+k for k in r.PROFILES)}
     assert [k for k,parents in graph.items() if not parents]==list(placement.MECHANICS)

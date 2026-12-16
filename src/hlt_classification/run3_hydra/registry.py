@@ -11,7 +11,7 @@ from ..run3_pilot import sampling, contracts as pilot
 
 
 PIN = '7dc77f8f90fe380dfe35e9ec6f0920ebc0ed223e1317d000571952da20482208'
-PLACEMENT_CONTRACT = 'SCOUTING_RUN3_HYDRA_PLACEMENT/v2'
+PLACEMENT_CONTRACT = 'SCOUTING_RUN3_HYDRA_PLACEMENT/v3'
 REPLAY_FIELDS = ('ece15', 'brier', 'cross_entropy')
 REPLAY_EPS = 8 * 2.0**-52
 CORE = ('OFFLINE', 'CONCAT', 'DE050')

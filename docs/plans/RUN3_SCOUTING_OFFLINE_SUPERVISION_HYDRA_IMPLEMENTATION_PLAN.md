@@ -1190,18 +1190,19 @@ assignment in [placement.py](../../src/hlt_classification/run3_hydra/placement.p
   entire weight scan for each of R06, R07 and R08 on its respective family. Profile and
   replay each fit on its assigned family. Never assign an individual fit based on queue
   speed. Turing's Slurm label contains `gtx` while its CUDA device name contains `RTX`.
-* **Hydra placement amendment, 2026-12-16.** A single GPU family spans multiple driver
-  versions. The first Pascal mechanics job on `gpu1905` in `tech_b3aada149819_r1` qualified
-  driver `580.196.07`. Three later jobs on `gpu1703` saw `580.178.04` and stopped.
-  The new placement contract uses the larger observed group for Pascal (`gpu1703`,
-  `gpu1706`, `gpu1707`, `gpu1708`, `gpu1801` with `580.178.04`) and the two observed
-  Turing hosts (`gpu1901`, `gpu2003` with `615.71.09`). Bind the same node exclusions to
-  Slurm probes, mechanics, miniatures, profiles, science and all retries. Validate actual
-  host membership and driver even on the first mechanics job. Keep the full per-family
-  mechanics comparison. A driver update or an expanded pool needs a newly reviewed release.
-  Plan for at most two simultaneous Turing fits on this inventory. Only `gpu2003` in that
-  pool has enough RAM for a request above 112 GiB. The three-job per-family submission
-  ceiling is unchanged. Start a fresh qualification before any science launch.
+* **Hydra placement amendment, 2026-12-16.** Jobs 366598 and 366599 showed that
+  driver versions can change on the same hosts. Placement v3 supersedes the fixed
+  v2 node lists. Before registration, use the [survey and deterministic group
+  selection](../contracts/RUN3_SCOUTING_HYDRA.md#hydra-qualification) to choose
+  one exact driver per family with capacity for the entire RAM ladder. Prefer
+  freshly measured hosts. Review any busy-host fallback explicitly. Bind the
+  same node exclusions to Slurm probes, mechanics, miniatures, profiles, science
+  and retries. Verify actual host, driver and the complete per-family mechanics
+  profile. Never expand a running campaign or accept drift. A different pool
+  requires fresh registration, approval and qualification. New driver builds or
+  inventory changes also require source review. The three-job per-family
+  submission ceiling is unchanged. A single eligible Turing host may serialize
+  that block, even when other Turing hosts appear idle.
 * Only persistent ladder banks may cross families. Load recorded TRAIN arrays with the
   original population, raw export and normalization bindings. An uncached teacher must
   regenerate on the family's qualified hardware and reproduce its hashes. Reading COMMON
@@ -1420,7 +1421,7 @@ The original transfer blocks and other studies retain their own requirements.
 2. Prove native FP32 parity against the installed Hydra Weaver build with production feature widths
    and real masks. Review site inventory and, for multiple concurrent fits, a read test at the
    intended concurrency or higher. Bind these checks to the exact commit using
-   `SCOUTING_RUN3_HYDRA_SITE_EVIDENCE/v1`. This evidence permits technical registration only.
+   `SCOUTING_RUN3_HYDRA_SITE_EVIDENCE/v2`. This evidence permits technical registration only.
    The technical phase itself runs the production-worker miniatures. Require all 60 miniature
    fits, all 48 profiles and a successful matching acceptance job before science registration.
 3. On Hydra perform full/tail synthetic four-GPU mechanics independently on both families first.

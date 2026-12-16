@@ -83,12 +83,12 @@ native R00 state exactly. A failure of this invariance is a technical failure.
 
 ## Hydra qualification
 
-`SCOUTING_RUN3_HYDRA_SITE_EVIDENCE/v1` is the site policy in `design.json`.
+`SCOUTING_RUN3_HYDRA_SITE_EVIDENCE/v2` is the site policy in `design.json`.
 Its identity enters the specification through the design hash. The scientific
 registry, training schedule and artifact envelopes keep their v2 semantics.
 For this study the genuine miniature requirement is fulfilled on Hydra.
 
-The nested `SCOUTING_RUN3_HYDRA_PLACEMENT/v2` policy in the design and dry plan
+The nested `SCOUTING_RUN3_HYDRA_PLACEMENT/v3` policy in the design, SPEC and dry plan
 binds the complete fit-to-family map, typed Slurm resources, mechanics IDs,
 memory tiers, allowed hosts, exclusions and exact per-family drivers. The recipe
 points to this policy. Prior locks, approvals and registrations cannot be
@@ -100,16 +100,38 @@ population stay fixed. See [placement.py](../../src/hlt_classification/run3_hydr
 | `1080ti` | `gpu:geforce_gtx_1080_ti:4` | GeForce GTX 1080 Ti | 6.1 | 30 | 22 |
 | `2080ti` | `gpu:geforce_gtx_2080_ti:4` | GeForce RTX 2080 Ti | 7.5 | 30 | 26 |
 
-| Family | Required driver | Allowed hosts | Exclude from that GRES request |
+| Family | Reviewed builds in tie order | Hosts sized for 192 GiB | Other hosts sized for 112 GiB |
 | --- | --- | --- | --- |
-| `1080ti` | `580.178.04` | gpu1703, gpu1706, gpu1707, gpu1708, gpu1801 | gpu1701, gpu1702, gpu1704, gpu1705, gpu1802, gpu1905, gpu1906 |
-| `2080ti` | `615.71.09` | gpu1901, gpu2003 | gpu1902, gpu1903, gpu1904, gpu2002 |
+| `1080ti` | `580.196.07`, `580.178.04` | gpu1701–gpu1708 | gpu1801, gpu1802, gpu1905, gpu1906 |
+| `2080ti` | `620.73.04`, `615.71.09` | gpu2002, gpu2003 | gpu1901–gpu1904 |
+
+The `site_inventory` entry and its checksummed JSON file must agree on
+`driver_survey`. It has contract `SCOUTING_RUN3_HYDRA_DRIVER_SURVEY/v1`
+and a `readings` map covering the 18 hosts above. Each value is the single
+driver reported by that host, `busy` or `unavailable`. The file also records
+`commit` and `requests`, the 15 successful test-only command records in
+`probe_commands` order. Recompute and compare the exact requests on registration
+and technical reload. The initial disconnected design and preview use the
+December 16 observations as an illustration. Registration requires the survey.
+
+Group readings by family and reviewed build. Each candidate must include at
+least one host sized for 192 GiB. If any fresh group in a family qualifies,
+use only fresh readings for that family. Otherwise a busy host may retain its
+explicit December 16 observation from mechanics 366598/366599 or the subsequent
+operator survey. These were gpu1703, gpu1708, gpu1801 and gpu1802 on 580.196.07,
+gpu1901 on 620.73.04 and gpu2003 on 615.71.09. List such hosts separately
+in `prior_observations`. An unavailable host, an unknown build or a changed
+reading never falls back to its older value. Stop if no group covers all tiers.
+Maximize fresh host count, total hosts and large hosts in that order, breaking
+ties by the table. Freeze one exact driver and its eligible hosts per family.
+Technical acceptance carries the same survey to science. Never reselect on retry.
 
 The December 16 Hydra inventory exposes GPU types without driver features.
 Before approving, compare the typed node inventory with the union of the
 allowed and excluded hosts for each family. Use the same
 [`--exclude`](https://slurm.schedmd.com/sbatch.html#OPT_exclude) arguments for
 the fourteen GPU admission probes and the corresponding production requests.
+Omit the flag for an empty exclusion list.
 CPU jobs have neither GPU nor exclusion flags. The worker must check that
 Slurm assigned a single allowed node, then verify the actual device profile
 against the required driver before the family can qualify. Excluded hosts

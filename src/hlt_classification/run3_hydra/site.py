@@ -72,7 +72,7 @@ def deterministic():
     torch.backends.mha.set_fastpath_enabled(False)
 
 
-def qualify_devices(family):
+def qualify_devices(family,pool):
     import torch
     from . import parallel, placement
     for k,v in dict(NCCL_P2P_DISABLE='1',CUBLAS_WORKSPACE_CONFIG=':4096:8',PYTHONNOUSERSITE='1',
@@ -91,7 +91,7 @@ def qualify_devices(family):
                    driver=sorted(set(subprocess.check_output(
                        ['nvidia-smi','--query-gpu=driver_version','--format=csv,noheader'],text=True).splitlines())),
                    runtime=torch.version.cuda,transport=parallel.transport_test())
-    placement.verify_hardware(profile,family)
+    placement.verify_hardware(profile,family,pool)
     for i in range(4):
         with torch.cuda.device(i):
             x = torch.ones(16,16,device='cuda')

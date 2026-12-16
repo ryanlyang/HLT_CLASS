@@ -140,8 +140,21 @@ and managed environment if both pass validation again.
   requests, one for each family at every 16 GiB tier from 96 through 192 GiB.
   Compare `sinfo -N -h -p gpus -o '%N|%G'` with the
   [reviewed driver pools](contracts/RUN3_SCOUTING_HYDRA.md#hydra-qualification).
-  Inspect `placement.nodes`, `placement.drivers` and `placement.excluded` in the dry
-  plan. All GPU requests include the typed GRES and the matching exclusions.
+  Before testing requests, run `placement.survey_drivers()` from the Hydra login
+  node in the reviewed checkout. This explicitly requests one card for up to
+  one minute per idle or mixed host, at most three concurrently. Each step
+  checks the host and reads the card name and driver with `nvidia-smi`.
+  Use the result as `driver_survey` in both the `site_inventory` entry and
+  its JSON evidence file. Include `commit` and the `requests` array in that
+  file. Run `placement.probe_commands(placement.pools(driver_survey))` on
+  the CPU probe host and record each exact `command`, exit `code` and `output`.
+  The release helper performs these steps before operator approval.
+  Inspect `placement.nodes`, `drivers`, `excluded` and `prior_observations`
+  in the registered dry plan. The disconnected preview lacks the fresh survey.
+  If a family depends on busy-host observations, review their dates and the
+  driver rollout before proceeding. Every actual allocation checks the
+  frozen driver. A host update can still stop a job. All GPU requests use
+  typed GRES with the same exclusions, omitted if the exclusion list is empty.
   Requalify on the new source even if the previous mechanics checks passed.
   Never edit a live worktree or carry an earlier approval to a new source.
   Review any errors before continuing. Start estimates do not reserve capacity.
@@ -149,8 +162,8 @@ and managed environment if both pass validation again.
   a representative concurrent cold read of the bundle and targets, including throughput,
   memory and the absence of storage errors. The count limits concurrent **fits**, each using
   four cards. Use six writers only with six-reader evidence. At most three jobs
-  of either family enter a wave. The current approved Turing nodes fit one
-  four-card job each. A third request can wait for one of those two slots.
+  of either family enter a wave. With only gpu2003 on the chosen Turing
+  driver, its seven cards can run just one four-card job at once.
   A slower wave can hold up the next wave.
 * Choose `operator` for manual waves or `auto` if CPU workers may submit the next wave.
   Automatic release must also work in qualification. Each helper has an `afterany`
