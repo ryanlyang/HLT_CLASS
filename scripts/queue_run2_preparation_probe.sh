@@ -2,7 +2,7 @@
 # CPU benchmark only; execution requires the exact reviewed PLAN digest.
 set -euo pipefail
 [[ $# -ge 4 && "$1" =~ ^[0-9a-f]{40}$ ]] || {
-    echo 'Usage: COMMIT r1 HOME_GIB SCRATCH_GIB [--attempt N] [--execute PLAN_SHA256]' >&2
+    echo 'Usage: COMMIT r1 HOME_GIB SCRATCH_GIB [--workers 4|8] [--attempt N] [--execute PLAN_SHA256]' >&2
     exit 2
 }
 export PROJECT_DIR="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"

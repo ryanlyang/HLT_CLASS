@@ -19,6 +19,19 @@ from . import contracts as c, data
 PARENT_COMMIT="1c5b3dd5873dd6752b3093a8729966195c504db2"
 WINDOWS_PER_CLASS=2
 WORKERS=4
+SUPPORTED_WORKERS=(4,8)
+
+
+def parallelism(workers):
+    if type(workers) is not int or workers not in SUPPORTED_WORKERS:
+        raise ValueError("Preparation probe workers must be 4 or 8")
+    return dict(workers=workers,cpus=workers*3//2,memory_mib=workers*8000)
+
+
+def workers_for(spec):
+    workers=spec.get("policy",{}).get("workers",WORKERS)
+    parallelism(workers)
+    return workers
 
 
 def hardware():
@@ -105,10 +118,11 @@ def _source(args):
                      batch_sizes=plan["batch_sizes"],shards=shards,seconds=monotonic()-start,hardware=hardware())
 
 
-def estimate(sources, *, fixed_seconds=600.):
+def estimate(sources, *, fixed_seconds=600.,workers=WORKERS):
     """Conservative source-stratified timing; retain all per-source measurements."""
     if not math.isfinite(fixed_seconds) or fixed_seconds<600.:
         raise ValueError("Invalid preparation fixed-cost allowance")
+    parallelism(workers)
     total_seconds=0.;view_bytes={k:0. for k in c.LAYOUTS};rows=0;sample_rows=0;details=[]
     batches=[];empty=[]
     for source in sources:
@@ -140,7 +154,7 @@ def estimate(sources, *, fixed_seconds=600.):
     # Retain the existing conservative builder and scheduling margins. Raw-file
     # authentication and packed writes are explicit volume-based allowances.
     io_seconds=(sum(s["raw_bytes"] for s in sources)+sum(view_bytes.values()))/(50*1024**2)
-    seconds=fixed_seconds+1.5*total_seconds/WORKERS+io_seconds
+    seconds=fixed_seconds+1.5*total_seconds/workers+io_seconds
     scheduled=1.3*seconds+1200.
     full_batch_rows=sum(n for n in batches if n==data.BUILD_ROWS)
     return dict(ordinary_rows=rows,sample_rows=sample_rows,sources=details,empty_sources=empty,
@@ -148,7 +162,7 @@ def estimate(sources, *, fixed_seconds=600.):
                 builder_batch_count=len(batches),full_batch_row_fraction=full_batch_rows/sum(batches),
                 median_builder_batch_rows=float(np.median(batches)),predicted_view_bytes=view_bytes,
                 batching_representative=bool(np.median(batches)==data.BUILD_ROWS and full_batch_rows>=sum(batches)/2),
-                projected_builder_worker_seconds=total_seconds,workers=WORKERS,
+                projected_builder_worker_seconds=total_seconds,workers=workers,
                 fixed_seconds=fixed_seconds,io_allowance_seconds=io_seconds,
                 projected_prepare_seconds=seconds,projected_scheduled_seconds=scheduled,
                 fits_24h=scheduled<=24*3600,qualification_granted=False)
@@ -156,15 +170,16 @@ def estimate(sources, *, fixed_seconds=600.):
 
 def run(spec,job):
     start=monotonic()
+    workers=workers_for(spec)
     m=data.foundation(spec["foundation"],spec["parents"]["membership"])
     tasks=[(spec,ref) for ref in m["files"]]
-    with ProcessPoolExecutor(max_workers=WORKERS,mp_context=multiprocessing.get_context("spawn")) as pool:
+    with ProcessPoolExecutor(max_workers=workers,mp_context=multiprocessing.get_context("spawn")) as pool:
         sources=[]
         for result in pool.map(_source,tasks):
             sources.append(result)
             print(f"Dense preparation sources {len(sources)}/{len(tasks)}; "
                   f"sample ordinary rows {sum(result['sample_counts']):,}",flush=True)
-    measured=estimate(sources,fixed_seconds=spec.get("fixed_seconds",600.))
+    measured=estimate(sources,fixed_seconds=spec.get("fixed_seconds",600.),workers=workers)
     if measured["ordinary_rows"]!=sum(sum(q) for q in c.QUOTAS.values()):
         raise ValueError("Dense probe does not cover the registered ordinary population")
     root=Path(spec["root"])
@@ -178,7 +193,7 @@ def run(spec,job):
           f"Projected preparation: {measured['projected_prepare_seconds']/3600:.2f} hours\n"
           f"With scheduling margin: {measured['projected_scheduled_seconds']/3600:.2f} hours\n"
           f"Fits existing 24-hour allocation: {measured['fits_24h']}\n"
-          "Worst observed shard builder rate within each source; four workers; existing margins retained.\n"
+          f"Worst observed shard builder rate within each source; {workers} workers; existing margins retained.\n"
           "No training, inference, final-test particles, full registration or qualification.\n")
     c.atomic_publish_bytes(root/"results.txt",text.encode())
     print(text,flush=True)

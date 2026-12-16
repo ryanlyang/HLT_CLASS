@@ -150,3 +150,11 @@ workers. It does not retrain the completed models, modify sampling/losses, acces
 final-test logical particles or grant qualification. Its source-weighted timing
 keeps the original conservative margins. Full registration remains blocked
 pending measured resource review and an explicit execution recovery.
+
+The completed four-worker benchmark10645941 sampled101,897ordinary jets across
+all30sources, with median batch128 and89.7%of rows in full batches. Its new
+projection is18.89hours,24.89hours with scheduling margin, still above the current
+24-hour allocation. The next technical comparison is the same source/class
+window plan using eight workers with12CPUs/64000MiB. Measure this concurrency
+before assigning its resources to full preparation; do not assume linear speedup
+or change the existing scientific/full-registration gates from this estimate.

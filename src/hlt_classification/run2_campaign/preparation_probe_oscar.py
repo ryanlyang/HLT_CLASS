@@ -63,7 +63,8 @@ def locations(commit,run):
     return oscar.BASE/"reports"/name,oscar.SCRATCH/"caches"/name
 
 
-def specification(commit,run):
+def specification(commit,run,workers=probe.WORKERS):
+    probe.parallelism(workers)
     src,env=oscar.source(commit),oscar.environment()
     tracked=set(oscar._run(["git","-C",str(oscar.PROJECT),"ls-files"]).splitlines())
     if not set(REQUIRED).issubset(tracked):
@@ -83,15 +84,17 @@ def specification(commit,run):
                     run=run,source=src,environment=env,root=str(root),cache=str(cache),
                     foundation=parent["foundation"],raw=parent["raw"],parent_miniature=parent,
                     selections=selections,planned_sample_rows=sampled,required_scratch_gib=scratch_gib,fixed_seconds=parent["fixed_seconds"],
-                    policy=dict(workers=probe.WORKERS,windows_per_class=probe.WINDOWS_PER_CLASS,
+                    policy=dict(workers=workers,windows_per_class=probe.WINDOWS_PER_CLASS,
                                 seed=12345,read_rows=probe.data.READ_ROWS,build_rows=probe.data.BUILD_ROWS,
                                 selection="source_and_class_stratified_dense_raw_windows"),
                     training_performed=False,inference_performed=False,final_test_accessed=False)
 
 
 def command(spec,attempt):
+    resources=probe.parallelism(probe.workers_for(spec))
     return ["sbatch","--parsable","--no-requeue","--nodes=1","--ntasks=1","--export=NONE",
-            "--account=default","--partition=batch","--cpus-per-task=6","--mem=32000M","--time=04:00:00",
+            "--account=default","--partition=batch",f"--cpus-per-task={resources['cpus']}",
+            f"--mem={resources['memory_mib']}M","--time=04:00:00",
             "--job-name=r2nat_"+TASK,"--chdir="+spec["source"]["project"],
             "--output="+str(Path(spec["root"])/f"probe_a{attempt}-%j.out"),
             str(Path(spec["source"]["project"])/WORKER),spec["source"]["project"],spec["root"],
@@ -154,7 +157,7 @@ def submit(spec,home_gib,scratch_gib,attempt=1,execute=None):
 def worker(root,attempt):
     spec=c.read(Path(root)/"probe_spec.json","PREP_PROBE_SPEC")
     if (os.environ.get("USER")!="rlyang" or os.environ.get("SLURM_JOB_NAME")!="r2nat_"+TASK
-            or spec!=specification(spec["source"]["commit"],spec["run"]) or str(root)!=spec["root"]):
+            or spec!=specification(spec["source"]["commit"],spec["run"],workers=probe.workers_for(spec)) or str(root)!=spec["root"]):
         raise ValueError("Foreign preparation probe worker/source/runtime")
     job=os.environ["SLURM_JOB_ID"]
     folder=Path(root)/f"submit_{attempt}"

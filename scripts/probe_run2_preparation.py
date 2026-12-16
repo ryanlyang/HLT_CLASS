@@ -18,12 +18,13 @@ def main():
     queue.add_argument("scratch_gib",type=int)
     queue.add_argument("--attempt",type=int,default=1)
     queue.add_argument("--execute")
+    queue.add_argument("--workers",type=int,choices=(4,8),default=4)
     worker=sub.add_parser("worker")
     worker.add_argument("root",type=Path)
     worker.add_argument("attempt",type=int)
     args=parser.parse_args()
     if args.action=="queue":
-        site.submit(site.specification(args.commit,args.run),args.home_gib,args.scratch_gib,args.attempt,args.execute)
+        site.submit(site.specification(args.commit,args.run,workers=args.workers),args.home_gib,args.scratch_gib,args.attempt,args.execute)
     else:
         site.worker(args.root,args.attempt)
 

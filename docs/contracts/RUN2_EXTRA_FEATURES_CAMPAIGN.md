@@ -237,13 +237,22 @@ builder measurement. Corruption/lineage/window mismatches fail closed.
 The estimate takes the worst measured shard builder seconds per ordinary row
 within each source, multiplied by that source's full ordinary count. It predicts
 packed bytes by source/class and reports dense-batch representativeness. It
-retains the original fixed-cost floor, four workers,1.5x builder factor,
+retains the original fixed-cost floor, registered worker count,1.5x builder factor,
 50MiB/s raw/output allowance,1.3x scheduling factor and1200seconds. Over-budget
 or unrepresentative technical measurements are reported, not silently approved.
 The report always has `qualification_granted=false`.
 
-The CPU-only six-CPU/32000MiB/four-hour submission has exact clean pushed source,
+The CPU-only four-hour submission has exact clean pushed source,
 runtime and reviewed PLAN guards, exclusive attempt claims and REQUEST/JOB
 journals. Terminal retries preserve original per-source measurements. Its scratch
 bound uses the frozen sample count and worst capped per-jet storage with atomic
 headroom. No input/model payload, existing job or final-test state is modified.
+
+`PREP_PROBE_SPEC.policy.workers` supports the explicit execution profiles4and8.
+Four workers reserve six CPUs/32000MiB; eight reserve12CPUs/64000MiB. The
+canonical command, actual process pool and estimate denominator all derive from
+that same registered value. Invalid or changed values fail closed. Each profile
+uses its own immutable SPEC and cache/report lineage; four-worker measurements
+are never relabeled as an observed eight-worker speedup. Source/window selection,
+native arrays, timing margins and the `qualification_granted=false` meaning are
+unchanged, so the existing probe contract meanings remain v1.

@@ -71,6 +71,10 @@ def test_source_weighted_worst_shard_rate_and_io_allowances():
     assert estimate["projected_prepare_seconds"]>600+1.5*72/4
     assert estimate["projected_scheduled_seconds"]==pytest.approx(1.3*estimate["projected_prepare_seconds"]+1200)
     assert estimate["qualification_granted"] is False
+    doubled=p.estimate(sources,workers=8)
+    base=estimate["fixed_seconds"]+estimate["io_allowance_seconds"]
+    assert doubled["projected_prepare_seconds"]==pytest.approx(base+(estimate["projected_prepare_seconds"]-base)/2)
+    assert doubled["workers"]==8 and doubled["qualification_granted"] is False
     bad=deepcopy(sources);bad[0]["sample_counts"][0]=0
     with pytest.raises(ValueError,match="cover every"):
         p.estimate(bad)
@@ -79,14 +83,23 @@ def test_source_weighted_worst_shard_rate_and_io_allowances():
         p.estimate(bad)
 
 
-def test_real_spawned_worker_publishes_technical_report_only(packed_source,monkeypatch):
+@pytest.mark.parametrize("workers",[4,8])
+def test_real_spawned_worker_publishes_technical_report_only(packed_source,monkeypatch,workers):
     spec,_=packed_source
+    spec=c.with_content_hash(dict(spec,policy=dict(workers=workers)))
     monkeypatch.setattr(c,"QUOTAS",dict(train=[2]*6,validation=[2]*6))
     report=p.run(spec,"synthetic-cpu")
     assert report["estimate"]["ordinary_rows"]==24
+    assert report["estimate"]["workers"]==workers
     assert report["estimate"]["qualification_granted"] is False
     assert report["training_performed"] is False and report["inference_performed"] is False
     assert report["final_test_accessed"] is False
     assert report["hardware"]["timing_clock"]=="monotonic_wall_per_worker"
     assert (data.Path(spec["root"])/"results.txt").is_file()
     assert not (data.Path(spec["root"])/"population.json").exists()
+
+
+@pytest.mark.parametrize("workers",[0,6,16,True])
+def test_unregistered_concurrency_is_rejected(workers):
+    with pytest.raises(ValueError,match="4 or 8"):
+        p.parallelism(workers)

@@ -8,7 +8,8 @@ import pytest
 from hlt_classification.run2_campaign import contracts as c, oscar, preparation_probe_oscar as site
 
 
-def test_cpu_review_execute_and_terminal_retry_keep_exact_commands(tmp_path,monkeypatch):
+@pytest.mark.parametrize("workers",[4,8])
+def test_cpu_review_execute_and_terminal_retry_keep_exact_commands(tmp_path,monkeypatch,workers):
     monkeypatch.setenv("USER","rlyang")
     monkeypatch.setattr(oscar,"BASE",tmp_path);monkeypatch.setattr(oscar,"SCRATCH",tmp_path)
     monkeypatch.setattr(site.shutil,"disk_usage",lambda p:SimpleNamespace(free=1000*oscar.GIB))
@@ -19,12 +20,14 @@ def test_cpu_review_execute_and_terminal_retry_keep_exact_commands(tmp_path,monk
         return "estimate" if "--test-only" in args else str(100+len(calls))
     monkeypatch.setattr(oscar,"_run",run)
     spec=c.record("PREP_PROBE_SPEC",dict(membership=c.MEMBERSHIP),root=str(tmp_path/"probe"),
-                  cache=str(tmp_path/"scratch"),source=dict(project="/project"),required_scratch_gib=8)
+                  cache=str(tmp_path/"scratch"),source=dict(project="/project"),required_scratch_gib=8,
+                  policy=dict(workers=workers))
     with pytest.raises(ValueError,match="8 GiB"):
         site.submit(spec,5,4)
     plan=site.submit(spec,5,20)
     assert len(calls)==1 and "--test-only" in calls[0]
     assert "--partition=batch" in calls[0] and "--time=04:00:00" in calls[0]
+    assert f"--cpus-per-task={workers*3//2}" in calls[0] and f"--mem={workers*8000}M" in calls[0]
     assert not any("gres" in x or "--gpus" in x for x in calls[0])
     with pytest.raises(PermissionError,match="PLAN"):
         site.submit(spec,5,20,execute="0"*64)
@@ -104,7 +107,8 @@ def test_parent_training_and_results_remain_bound_and_unchanged(bound_parent):
         site.parent_binding(environment)
 
 
-def test_registration_freezes_window_plan_and_bounded_storage_without_particle_reads(tmp_path,monkeypatch):
+@pytest.mark.parametrize("workers",[4,8])
+def test_registration_freezes_window_plan_and_bounded_storage_without_particle_reads(tmp_path,monkeypatch,workers):
     environment=dict(runtime="fixture")
     monkeypatch.setattr(oscar,"source",lambda commit:dict(project=str(tmp_path),commit=commit))
     monkeypatch.setattr(oscar,"environment",lambda:environment)
@@ -118,7 +122,24 @@ def test_registration_freezes_window_plan_and_bounded_storage_without_particle_r
     monkeypatch.setattr(site.probe.data,"membership_arrays",lambda *a:members)
     monkeypatch.setattr(c,"QUOTAS",dict(train=[8]*6,validation=[4]*6))
     monkeypatch.setattr(site.probe.data,"_source_task",lambda *a:pytest.fail("Registration must not read particles"))
-    spec=site.specification("c"*40,"r1")
+    spec=site.specification("c"*40,"r1",workers=workers)
     assert spec["planned_sample_rows"]==72 and spec["required_scratch_gib"]>=3
     assert spec["selections"]["a"*64]["full_counts"]==[12]*6
+    assert spec["policy"]["workers"]==workers
     assert not spec["training_performed"] and not spec["inference_performed"] and not spec["final_test_accessed"]
+
+
+def test_worker_rechecks_and_executes_the_registered_eight_worker_policy(tmp_path,monkeypatch):
+    spec=c.publish(tmp_path/"probe_spec.json","PREP_PROBE_SPEC",{},root=str(tmp_path),
+                   source=dict(commit="c"*40),run="r1",policy=dict(workers=8))
+    c.publish(tmp_path/"submit_1/job.json","PREP_PROBE_JOB",{},job="123",attempt=1)
+    monkeypatch.setenv("USER","rlyang")
+    monkeypatch.setenv("SLURM_JOB_NAME","r2nat_"+site.TASK)
+    monkeypatch.setenv("SLURM_JOB_ID","123")
+    def canonical(commit,run,workers):
+        assert commit=="c"*40 and run=="r1" and workers==8
+        return spec
+    monkeypatch.setattr(site,"specification",canonical)
+    monkeypatch.setattr(site,"accepted",lambda s,a,j:None)
+    monkeypatch.setattr(site.probe,"run",lambda s,j:(site.probe.workers_for(s),j))
+    assert site.worker(tmp_path,1)==(8,"123")
