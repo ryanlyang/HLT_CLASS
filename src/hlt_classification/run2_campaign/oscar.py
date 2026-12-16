@@ -32,6 +32,7 @@ REQUIRED=(WORKER,"sbatch/run2_campaign_environment.sh","scripts/run2_campaign.py
           "tests/test_run2_campaign_training.py","tests/test_run2_campaign_oscar.py",
           "tests/test_run2_campaign_prepared_reuse.py",
           "tests/test_run2_campaign_ema.py",
+          "tests/test_run2_dense_execution.py",
           "tests/test_run2_inputs.py")
 
 
@@ -89,9 +90,18 @@ def read_spec(path):
     return c.read(path,"SPEC")
 
 
+def execution_mode(spec):
+    if "dense_policy" in spec:
+        from . import dense_execution
+        if spec["dense_policy"]!=dense_execution.policy() or spec["execution_phase"] not in ("recover","full"):
+            raise ValueError("Unexpected dense execution policy/phase")
+        return spec["execution_phase"]
+    return spec["recipe"]["mode"]
+
+
 def locations(commit,mode,run):
-    if mode not in ("mini","full") or not re.fullmatch("r[1-9][0-9]*",run):
-        raise ValueError("Expected mini/full and a run such as r1")
+    if mode not in ("mini","full","recover") or not re.fullmatch("r[1-9][0-9]*",run):
+        raise ValueError("Expected mini/full/recover and a run such as r1")
     name="run2_extrafeatures_"+commit[:8]+"_"+run
     return BASE/"checkpoints"/name/mode,SCRATCH/"caches"/name/mode
 
@@ -104,6 +114,8 @@ def decode_task(task):
 
 
 def dependencies(mode):
+    if mode=="recover":
+        return dict(requalify=[])
     if mode=="mini":
         return dict(prepare=[],miniature=["prepare"])
     if mode!="full":
@@ -118,12 +130,18 @@ def dependencies(mode):
 
 def commands(spec):
     out={}
-    for task in dependencies(spec["recipe"]["mode"]):
+    for task in dependencies(execution_mode(spec)):
         gpu=task!="prepare"
-        hours=8 if task=="miniature" else 24
+        hours=1 if task=="requalify" else (8 if task=="miniature" else 24)
         memory="32000M" if not gpu else ("64000M" if task=="miniature" else "192000M")
+        cpus=6
+        if task=="requalify":
+            memory="64000M"
+        elif task=="prepare" and "dense_policy" in spec:
+            cpus=spec["dense_policy"]["prepare_cpus"]
+            memory=str(spec["dense_policy"]["prepare_memory_mib"])+"M"
         args=["sbatch","--parsable","--no-requeue","--nodes=1","--ntasks=1","--export=NONE",
-              "--account=default","--cpus-per-task=6","--mem="+memory,"--time="+str(hours)+":00:00",
+              "--account=default","--cpus-per-task="+str(cpus),"--mem="+memory,"--time="+str(hours)+":00:00",
               "--partition="+("gpu" if gpu else "batch"),"--job-name="+_job_prefix()+task,
               "--chdir="+spec["source"]["project"],"--output="+str(Path(spec["root"])/(task+"-%j.out"))]
         if gpu:
@@ -133,7 +151,7 @@ def commands(spec):
     return out
 
 
-def measurements(spec,cache,fits,capacity):
+def measurements(spec,cache,fits,capacity,*,preparation=None):
     """Scale exposures, natural validation and unique exports separately; no quality gate."""
     mini,full=c.recipe("mini"),c.recipe("full")
     if set(fits)!=set(c.STAGES) or capacity<=0:
@@ -161,6 +179,14 @@ def measurements(spec,cache,fits,capacity):
     builder=sum(sh["builder_seconds"] for sh in cache["shards"])
     fixed=max(600.,cache["seconds"]-builder/4)
     prepare_seconds=fixed+1.5*builder*unique_ratio/4+predicted_cache/(50*1024**2)
+    if preparation is not None:
+        from . import dense_execution
+        dense_execution.check_estimate(preparation["estimate"])
+        prepare_seconds=preparation["estimate"]["projected_prepare_seconds"]
+        # Use the larger measured storage estimate for each native view.
+        predicted_view={view:max(size,preparation["estimate"]["predicted_view_bytes"][view])
+                        for view,size in predicted_view.items()}
+        predicted_cache=sum(predicted_view.values())
     if not math.isfinite(prepare_seconds) or 1.3*prepare_seconds+1200>24*3600:
         raise ValueError("Review measured full CPU preparation time before release")
     teacher_bytes=(sum(full["quotas"]["train"])-sum(mini["quotas"]["train"]))*134*4
@@ -226,7 +252,14 @@ def _qualification(spec):
     return q
 
 
-def specification(commit,mode,run,reuse_prepared=None):
+def specification(commit,mode,run,reuse_prepared=None,preparation_report=None,recovery_root=None):
+    if mode=="recover" or recovery_root is not None:
+        from . import dense_execution
+        if reuse_prepared is not None:
+            raise ValueError("Prepared-cache reuse is unrelated to dense execution recovery")
+        return dense_execution.specification(commit,mode,run,preparation_report=preparation_report,recovery_root=recovery_root)
+    if preparation_report is not None:
+        raise ValueError("Use preparation-report only for recover")
     root,cache=locations(commit,mode,run)
     src,env=source(commit),environment()
     m=frozen.verify(FOUNDATION)
@@ -264,6 +297,8 @@ def specification(commit,mode,run,reuse_prepared=None):
 
 
 def storage_requirements(spec):
+    if execution_mode(spec)=="recover":
+        return 2,1
     if spec["recipe"]["mode"]=="mini":
         return 2,4
     q=spec["resource_proof"]
@@ -274,7 +309,8 @@ def storage_requirements(spec):
 
 def _remaining(spec,attempt):
     root=Path(spec["root"])
-    tasks=list(dependencies(spec["recipe"]["mode"]))
+    phase=execution_mode(spec)
+    tasks=list(dependencies(phase))
     if attempt==1:
         return tasks
     for previous in range(1,attempt):
@@ -285,7 +321,7 @@ def _remaining(spec,attempt):
         for task,job in ledger["jobs"].items():
             _accepted(spec,task,previous,job)
             _terminal(job,task)
-    if (root/"population.json").exists():
+    if phase!="recover" and (root/"population.json").exists():
         cache=_population(spec)
         tasks.remove("prepare")
         if spec["recipe"]["mode"]=="full":
@@ -306,7 +342,7 @@ def _remaining(spec,attempt):
                     for end in (5,10,15):
                         if len(rows)>=end:
                             tasks.remove(f"{stage}_e{end:02d}")
-    finish="qualification.json" if spec["recipe"]["mode"]=="mini" else "results.json"
+    finish="qualification.json" if phase in ("mini","recover") else "results.json"
     if (root/finish).exists():
         raise FileExistsError("Campaign is already published")
     return tasks
@@ -314,13 +350,14 @@ def _remaining(spec,attempt):
 
 def validate_worker(root,task,attempt):
     spec=read_spec(Path(root)/"campaign_spec.json")
-    expected_root,expected_cache=locations(spec["source"]["commit"],spec["recipe"]["mode"],spec["run"])
+    phase=execution_mode(spec)
+    expected_root,expected_cache=locations(spec["source"]["commit"],phase,spec["run"])
     if (Path(root)!=expected_root or str(root)!=spec["root"] or Path(spec["cache"])!=expected_cache
             or os.environ.get("USER")!="rlyang" or task not in spec["dependencies"]
             or spec["source"]!=source(spec["source"]["commit"]) or spec["environment"]!=environment()
-            or spec["recipe"]!=c.recipe(spec["recipe"]["mode"])
+            or spec["recipe"]!=c.recipe("mini" if phase=="recover" else phase)
             or spec.get("ema")!=ema.policy()
-            or spec["dependencies"]!=dependencies(spec["recipe"]["mode"])
+            or spec["dependencies"]!=dependencies(phase)
             or spec["parents"]["membership"]!=c.MEMBERSHIP
             or spec["evaluation_scope"]!="development_validation" or spec["final_test_accessed"] is not False
             or os.environ.get("SLURM_JOB_NAME")!=_job_prefix()+task):
@@ -332,6 +369,10 @@ def validate_worker(root,task,attempt):
         time.sleep(1)
     _accepted(spec,task,attempt,job)
     data.foundation(spec["foundation"])
+    if "dense_policy" in spec:
+        from . import dense_execution
+        dense_execution.validate_spec(spec)
+        return spec,job
     if spec["recipe"]["mode"]=="full":
         mini=read_spec(Path(root).parent/"mini/campaign_spec.json")
         q=_qualification(mini)
@@ -374,11 +415,16 @@ def worker(root,task,attempt):
             from . import prepared_reuse
             prepared_reuse.prepare(spec,job=dict(id=job,attempt=attempt))
         else:
-            data.prepare(spec,workers=4,job=dict(id=job,attempt=attempt))
+            workers=spec["dense_policy"]["workers"] if "dense_policy" in spec else 4
+            data.prepare(spec,workers=workers,job=dict(id=job,attempt=attempt))
         return
     import torch
     from . import training
-    device=gpu_device();cache=_population(spec)
+    device=gpu_device()
+    if task=="requalify":
+        from . import dense_execution
+        return dense_execution.requalify(spec,device,job,attempt)
+    cache=_population(spec)
     if task=="miniature":
         if not (root/"restart_probe.json").exists():
             # New Python/CUDA process commits epoch1, then exits; this process resumes it.
@@ -441,8 +487,8 @@ def _command(template, deps, attempt):
     return ["sbatch", *options, *template[1:], str(attempt)]
 
 def submit(spec, home_gib, scratch_gib, attempt, execute=None):
-    mode = spec["recipe"]["mode"]
-    if spec["dependencies"] != dependencies(mode) or spec["recipe"] != _recipe(mode, _balanced(spec)):
+    mode = execution_mode(spec)
+    if spec["dependencies"] != dependencies(mode) or spec["recipe"] != _recipe("mini" if mode=="recover" else mode, _balanced(spec)):
         raise ValueError("Unregistered schedule or job dependencies")
     if mode == "full" and not spec["parents"].get("qualification"):
         raise PermissionError("Run the matching miniature first")

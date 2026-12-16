@@ -1,5 +1,11 @@
 # Run 2 extra-feature five-model Oscar runbook
 
+For the completed1c5b3dd5 miniature and successful eight-worker benchmark10648440,
+use the [dense execution recovery runbook](RUN2_DENSE_EXECUTION_RECOVERY_OSCAR_RUNBOOK.md).
+It preserves the completed fits and requires a short new GPU replay/qualification
+before full release. The original miniature workflow below remains available for
+fresh independent qualification; do not rerun the old failed job blindly.
+
 The [scientific plan](plans/RUN2_EXTRA_FEATURES_FIVE_MODEL_OSCAR_PLAN.md) and
 [contracts](contracts/RUN2_EXTRA_FEATURES_CAMPAIGN.md) define this campaign.
 It uses the completed frozen membership:4,507,526 unique TRAIN jets,1M natural

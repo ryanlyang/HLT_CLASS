@@ -39,6 +39,8 @@ def test_five_real_models_restart_banks_and_stripped_native_export(tmp_path,monk
     for stage in c.STAGES:
         result=training.fit(spec,cache,stage,device,"2")
         assert result["stage"]==stage and result["native_replay_exact"]
+        from hlt_classification.run2_campaign import dense_execution
+        assert dense_execution.replay(spec,cache,stage,result,device)==dense_execution._bindings({stage:result})[stage]
         assert result["ema"]["native_replay_exact"] and result["ema"]["policy"]==ema.policy()
         ema_payload=c.load_state(tmp_path/"root"/stage,result["ema"]["checkpoint"],"selected_ema.pt")
         assert ema_payload["readout"]=="ema" and not any("heads" in k or "query" in k for k in ema_payload["state"])

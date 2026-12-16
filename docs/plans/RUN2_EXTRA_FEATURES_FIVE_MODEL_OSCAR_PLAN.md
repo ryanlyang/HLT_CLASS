@@ -158,3 +158,33 @@ projection is18.89hours,24.89hours with scheduling margin, still above the curre
 window plan using eight workers with12CPUs/64000MiB. Measure this concurrency
 before assigning its resources to full preparation; do not assume linear speedup
 or change the existing scientific/full-registration gates from this estimate.
+
+## Eight-worker execution recovery
+
+The user supplied successful benchmark10648440 (8m43s): the same101,897ordinary
+jets across30sources, projected9.87hours and13.16hours with scheduling margin.
+This supports eight production preparation workers with12CPUs/64000MiB and a
+24-hour allocation. It is a projection, not a completed full preparation.
+
+Use an explicit execution bridge rather than rerunning the completed miniature
+fits. Authenticate the old1c5b3dd5 mini SPEC, cache, all RAW/EMA FIT/checkpoint/
+prediction/teacher payloads, results, independent restart and terminal scheduler
+journal. Authenticate the eight-worker report, source/window selections, every
+probe shard and its successful bound CPU job. Require unchanged scientific
+builders, loader, model, sampler, training, EMA, metrics and GPU precision policy
+between the original mini and current source; orchestration may change.
+
+A new one-hour L40S technical job replays all ten selected native RAW/EMA
+checkpoints on their original miniature validation rows and restores/replays
+M0HLT epoch1 with optimizer/trimmer/EMA state. It makes zero optimizer updates.
+The old failed budget-check job remains failed. Full release requires this new
+job to complete successfully and publish a separate DENSE_QUALIFICATION proof.
+
+The proof replaces only the sparse CPU extrapolation with the authenticated
+dense measurement. Keep existing GPU/chunk, host-memory and storage gates;
+take the larger miniature or dense packed-byte estimate per view. Full fits
+remain fresh20-epoch fits with unchanged recipes and RAW teacher readouts.
+Freeze the eight-worker full CPU request in an explicit DENSE_POLICY and retain
+the existing serialized five-epoch GPU requests. Both recovery and subsequent
+full submission require their exact reviewed PLAN hashes. Existing legacy
+SPECs retain their original commands and interpretation. Final test stays sealed.

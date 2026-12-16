@@ -13,13 +13,15 @@ def main():
     sub=p.add_subparsers(dest="action",required=True)
     q=sub.add_parser("queue")
     q.add_argument("commit")
-    q.add_argument("mode",choices=("mini","full"))
+    q.add_argument("mode",choices=("mini","full","recover"))
     q.add_argument("run")
     q.add_argument("home_gib",type=int)
     q.add_argument("scratch_gib",type=int)
     q.add_argument("--attempt",type=int,default=1)
     q.add_argument("--execute")
     q.add_argument("--reuse-prepared",type=Path)
+    q.add_argument("--preparation-report",type=Path)
+    q.add_argument("--recovery-root",type=Path)
     w=sub.add_parser("worker")
     w.add_argument("root",type=Path)
     w.add_argument("task")
@@ -33,7 +35,8 @@ def main():
     r.add_argument("--readout",choices=("raw","ema","both"),default="both")
     x=p.parse_args()
     if x.action=="queue":
-        spec=oscar.specification(x.commit,x.mode,x.run,reuse_prepared=x.reuse_prepared)
+        spec=oscar.specification(x.commit,x.mode,x.run,reuse_prepared=x.reuse_prepared,
+                                preparation_report=x.preparation_report,recovery_root=x.recovery_root)
         oscar.submit(spec,x.home_gib,x.scratch_gib,x.attempt,x.execute)
     elif x.action=="worker":
         oscar.worker(x.root,x.task,x.attempt)

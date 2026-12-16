@@ -256,3 +256,36 @@ uses its own immutable SPEC and cache/report lineage; four-worker measurements
 are never relabeled as an observed eight-worker speedup. Source/window selection,
 native arrays, timing margins and the `qualification_granted=false` meaning are
 unchanged, so the existing probe contract meanings remain v1.
+
+## Dense execution bridge
+
+New explicit `DENSE_POLICY/v1`, `DENSE_BASIS/v1` and
+`DENSE_QUALIFICATION/v1` kinds use the campaign prefix. Existing SPEC/v1 adds
+`dense_policy`, `execution_phase`, `recovery_basis` and `recovery_root` for this
+execution profile. Recipes, input/cache/target schemas and old envelope meanings
+are unchanged. A SPEC without that profile keeps its original scheduler commands.
+
+`recover` is an execution phase with the old miniature scientific recipe, one
+new L40S replay task and no training population of its own. Its basis binds the
+original1c5b3dd5 miniature and the eight-worker CPU report with content/file hashes,
+exact source/runtime, producer equivalence and authenticated scheduler receipts.
+Source/class window selection, coverage, payloads and timing estimate are
+recomputed/verified before reuse. Both four-worker evidence and an unrepresentative
+or over-budget measurement are inadmissible for this release.
+
+The new GPU qualification stores exact RAW/EMA replay bindings for all five
+native models, independent epoch1 optimizer/trimmer/EMA restore and replay,
+zero optimizer updates, the new job ID/attempt and measured resource projection.
+Only a successfully completed, accepted `requalify` job can qualify full execution;
+the old failed miniature job is never relabeled. Scientific source equivalence
+covers full loader/builders, model, sampling, training, EMA and metrics plus the
+GPU precision function. Benchmark source and its production payloads remain bound.
+
+Full SPEC parents include membership, basis and new qualification. Full CPU
+preparation uses eight workers,12CPUs,64000MiB,24hours. Native GPU chunk commands
+and scientific teacher graph are unchanged. CPU projection comes from the
+authenticated dense report; per-view storage/host estimates use the larger of
+miniature and dense estimates. Original resource margins remain enforced.
+Qualification does not supply initial weights to any full fit. Operator PLAN
+review, exact pushed clean source, immutable attempts and fail-closed retries
+apply to both phases. No final-test access is authorized.
