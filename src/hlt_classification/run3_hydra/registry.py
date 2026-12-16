@@ -12,6 +12,8 @@ from ..run3_pilot import sampling, contracts as pilot
 
 PIN = '7dc77f8f90fe380dfe35e9ec6f0920ebc0ed223e1317d000571952da20482208'
 PLACEMENT_CONTRACT = 'SCOUTING_RUN3_HYDRA_PLACEMENT/v2'
+REPLAY_FIELDS = ('ece15', 'brier', 'cross_entropy')
+REPLAY_EPS = 8 * 2.0**-52
 CORE = ('OFFLINE', 'CONCAT', 'DE050')
 LADDER = (*CORE, 'M0HLT')
 CORRECTIONS = ('JOINT', 'FROZEN', 'MULTI', 'CONTEXT')
@@ -101,5 +103,7 @@ def recipe(mini=False):
                initialization='r3h-v1', probes=list(PROBES), devices_per_node=4,
                targets='measured-v2-signed-sv-chi2', algorithm='scouting-hydra/v2',
                gpu=PLACEMENT_CONTRACT, activation_offload=['CONCAT'],
+               metric_replay=dict(contract='SCOUTING_RUN3_HYDRA_METRIC_REPLAY/v1',
+                                  sealed_fields=list(REPLAY_FIELDS), max_scaled_error=REPLAY_EPS),
                strict_determinism=True, bootstrap=2000, increment_ramp_epochs=3)
     return cfg

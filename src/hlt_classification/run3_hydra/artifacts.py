@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 import gc
+import math
 import subprocess
 
 import numpy as np
@@ -9,7 +10,45 @@ import torch
 
 from ..run3_pilot import reporting
 from . import banks, contracts as c, native, placement, population, restart, students, training
-from .registry import FITS, FROZEN
+from .registry import FITS, FROZEN, REPLAY_EPS, REPLAY_FIELDS
+
+
+def check_predictions(key, val, arrays):
+    """Verify the authenticated payload against the registered validation population."""
+    c.require(set(arrays)=={'identities','labels','logits'},
+              f'{key}: unexpected validation arrays {sorted(arrays)}')
+    z = arrays['logits']
+    c.require(z.dtype==np.float32 and z.shape==(len(val.ids),6) and np.isfinite(z).all(),
+              f'{key}: invalid validation logits, shape={z.shape}, dtype={z.dtype}')
+    expected = val.proof()
+    try:
+        actual = population.Index('validation',arrays['identities'],arrays['labels']).proof()
+    except ValueError as exc:
+        raise ValueError(f'{key}: invalid validation population: {exc}') from exc
+    for field in expected:
+        c.require(actual[field]==expected[field],f'{key}: validation population differs at {field}')
+    return reporting.metrics(val.labels,z)
+
+
+def check_metrics(key, saved, replayed, *, sealed):
+    """Only a reader of a verified FIT may admit CPU softmax roundoff."""
+    c.require(type(saved) is dict and saved.keys()==replayed.keys(),
+              f'{key}: validation metric fields differ')
+    for name, value in replayed.items():
+        recorded = saved[name]
+        if name in REPLAY_FIELDS:
+            c.require(all(type(v) is float and math.isfinite(v) and v>=0
+                          for v in (recorded,value)),f'{key}: invalid validation {name}')
+            if recorded==value:
+                continue
+            if sealed and abs(recorded-value)<=REPLAY_EPS*max(1.,abs(recorded)):
+                print(f'{key}: CPU metric roundoff {name} saved={recorded!r} replayed={value!r}',
+                      flush=True)
+                continue
+        elif c.encode(recorded)==c.encode(value):
+            continue
+        raise ValueError(f'{key}: validation metric {name} differs, '
+                         f'saved={recorded!r}, replayed={value!r}, sealed={sealed}')
 
 
 @dataclass
@@ -43,7 +82,7 @@ class Run:
     def lineage(self,key,checked):
         return dict(spec=self.lock,**{p:self.verify(p,checked)['fit']['content_hash'] for p in FITS[key].parents})
 
-    def selection(self,key,checked,*,deploy=False):
+    def _selection_payload(self,key,checked,*,deploy=False):
         if deploy:
             # Parent payload closure runs in the owner process on either side
             # of this replay. The fresh deploy process needs only receipt hashes.
@@ -69,20 +108,23 @@ class Run:
         selected = self.read(key,'selected','SELECTED',dict(tip=chain[-1]['content_hash'],
                             epoch=chain[best-1]['content_hash']),('id','epoch','state','predictions','validation'))
         d = selected['data']
-        c.require(d['epoch']==best and d['id']==key and d['validation']==chain[best-1]['data']['validation'],
-                  'Winner mismatch')
+        c.require(d['epoch']==best and d['id']==key and
+                  c.encode(d['validation'])==c.encode(chain[best-1]['data']['validation']),
+                  f'{key}: selected epoch or metrics differ from the journal')
         folder = self.folder(key)
         c.verify(folder,d['state'],'selected.pt')
         arrays = c.load(folder,d['predictions'],'validation.npz')
         val = self.pop.indices['validation']
-        c.require(set(arrays)=={'identities','labels','logits'} and arrays['logits'].dtype==np.float32 and
-                  population.Index('validation',arrays['identities'],arrays['labels']).proof()==val.proof()
-                  and reporting.metrics(val.labels,arrays['logits'])==d['validation'],'Prediction replay differs')
+        return selected,arrays,check_predictions(key,val,arrays)
+
+    def selection(self,key,checked,*,deploy=False):
+        selected,arrays,replayed = self._selection_payload(key,checked,deploy=deploy)
+        check_metrics(key,selected['data']['validation'],replayed,sealed=False)
         return selected,arrays
 
     def verify(self,key,checked):
         if key not in checked:
-            selected,pred = self.selection(key,checked)
+            selected,pred,replayed = self._selection_payload(key,checked)
             parents = {'selected':selected['content_hash']}
             bank = None
             if not FITS[key].student:
@@ -95,7 +137,8 @@ class Run:
                 parents = dict(parents,bank=bank['content_hash'])
             fit = self.read(key,'fit','FIT',parents,('id','replay','deployable'))
             c.require(fit['data']==dict(id=key,replay=c.array_hash('logits',pred['logits']),
-                       deployable=FITS[key].student or key=='M0HLT'),'Invalid replay result')
+                       deployable=FITS[key].student or key=='M0HLT'),f'{key}: invalid replay result')
+            check_metrics(key,selected['data']['validation'],replayed,sealed=True)
             if FITS[key].student:
                 students.Deployment(self.state(key,selected))
             checked[key] = dict(fit=fit,bank=bank,selected=selected)

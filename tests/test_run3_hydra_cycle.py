@@ -45,6 +45,90 @@ def index(role,n):
     return population.Index(role,np.array([f'{role}{j}' for j in range(n)],'S64'),y)
 
 
+def test_replayed_prediction_diagnostics():
+    val = index('validation',12)
+    z = np.zeros((12,6),np.float32)
+    payload = dict(logits=z,identities=val.ids,labels=val.labels)
+    assert artifacts.check_predictions('M0HLT',val,payload)==artifacts.reporting.metrics(val.labels,z)
+    for patch,reason in (
+        (dict(aux=z),'unexpected validation arrays'),
+        (dict(logits=z.astype(np.float64)),'invalid validation logits'),
+        (dict(logits=z[:,:5]),'invalid validation logits'),
+        (dict(logits=np.full_like(z,np.nan)),'invalid validation logits'),
+        (dict(identities=val.ids[::-1]),'validation population differs at ids'),
+        (dict(labels=val.labels[::-1]),'validation population differs at labels'),
+    ):
+        with pytest.raises(ValueError,match='M0HLT: '+reason):
+            artifacts.check_predictions('M0HLT',val,dict(payload,**patch))
+
+
+@pytest.mark.parametrize('key,field,saved,recomputed',[
+    ('M0HLT','ece15',0.11242487397529242,0.11242487397529241),
+    ('DE050','brier',0.49648186628807567,0.4964818662880756),
+    ('R00','ece15',0.12271487643600949,0.1227148764360095),
+    ('OFFLINE','cross_entropy',2.,2.0000000000000004),
+])
+def test_cpu_metric_replay_only_after_sealing(key,field,saved,recomputed,capsys):
+    original = {field:saved}
+    replayed = {field:recomputed}
+    with pytest.raises(ValueError,match=key+': validation metric '+field):
+        artifacts.check_metrics(key,original,replayed,sealed=False)
+    artifacts.check_metrics(key,original,replayed,sealed=True)
+    assert key+': CPU metric roundoff '+field in capsys.readouterr().out
+    assert original[field]==saved
+    for bad in (saved+1.e-12,1,True,None,float('inf'),float('nan'),-1.e-20):
+        with pytest.raises(ValueError,match=key):
+            artifacts.check_metrics(key,original,{field:bad},sealed=True)
+
+
+def test_replay_metric_contract():
+    assert registry.recipe()['metric_replay']==dict(
+        contract='SCOUTING_RUN3_HYDRA_METRIC_REPLAY/v1',
+        sealed_fields=['ece15','brier','cross_entropy'],max_scaled_error=8*np.finfo(np.float64).eps)
+    compare = artifacts.check_metrics
+    for name in ('accuracy','macro_ovr_auc','ovr_auc','class_efficiency','R30','R50','future'):
+        with pytest.raises(ValueError,match=name):
+            compare('M0HLT',{name:{'x':0.5}},{name:{'x':0.5000000000000001}},sealed=True)
+    with pytest.raises(ValueError,match='fields'):
+        compare('M0HLT',{'brier':0.5},{},sealed=True)
+    with pytest.raises(ValueError,match='rows'):
+        compare('M0HLT',{'rows':1},{'rows':True},sealed=True)
+    for level in ('R30','R50'):
+        with pytest.raises(ValueError,match=level):
+            compare('DE050',{level:{'X_bb':{'rejection':None}}},{level:{'X_bb':{'rejection':0}}},sealed=True)
+    limit = 8*float(np.finfo(np.float64).eps)
+    for value in (.5,2.):
+        edge = value+limit*max(1.,value)
+        compare('X',{'cross_entropy':value},{'cross_entropy':edge},sealed=True)
+        with pytest.raises(ValueError,match='cross_entropy'):
+            compare('X',{'cross_entropy':value},{'cross_entropy':float(np.nextafter(edge,np.inf))},sealed=True)
+
+
+def test_cross_host_teacher_read_preserves_seals(tmp_path,monkeypatch):
+    pytest.importorskip('weaver.nn.model.ParticleTransformer')
+    torch.set_num_threads(1)
+    run = tiny(tmp_path,monkeypatch)
+    published = run.execute('M0HLT',CPU)
+    folder = run.folder('M0HLT')
+    files = [folder/p for p in ('epochs/01.json','selected.json','fit.json','validation.npz')]
+    before = [c.sha256_file(f) for f in files]
+    original = artifacts.reporting.metrics
+    def shifted(y,z):
+        result = original(y,z)
+        result['ece15'] = float(np.nextafter(result['ece15'],np.inf))
+        return result
+    monkeypatch.setattr(artifacts.reporting,'metrics',shifted)
+    assert run.verify('M0HLT',{})['fit']==published
+    with pytest.raises(ValueError,match='M0HLT: validation metric ece15'):
+        run.replay('M0HLT',CPU)
+    assert before==[c.sha256_file(f) for f in files]
+    payload = bytearray(files[-1].read_bytes())
+    payload[-1] ^= 1
+    files[-1].write_bytes(payload)
+    with pytest.raises(ValueError,match='Payload changed'):
+        run.verify('M0HLT',{})
+
+
 def store(spec,idx,*,moments=None,small=True):
     key = spec.physical if idx.role=='train' else None
     d,t = population.construct(spec.view,fixture(len(idx.ids)),idx.ids.astype(str).tolist(),key)

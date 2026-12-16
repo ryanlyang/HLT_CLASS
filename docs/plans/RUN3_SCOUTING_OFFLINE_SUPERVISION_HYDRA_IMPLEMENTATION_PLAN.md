@@ -1287,6 +1287,19 @@ independent metric replay. Report all producer results in a privileged/reference
 students in a separate Scouting-only table. Distinguish the two roles even if a producer is worse than a
 student.
 
+**Cross-host verification amendment, December 16, 2026.** The writer and independent replay
+must reproduce the original metrics exactly. Keep the selected epoch's metrics identical to its
+journal, including the unrounded selection tuple. A later reader of an authenticated FIT may
+encounter different FP64 softmax rounding on another CPU. Apply
+`SCOUTING_RUN3_HYDRA_METRIC_REPLAY/v1` only to this later recomputation. Accept a finite,
+nonnegative ECE15, Brier or truth CE difference up to
+`8 * 2^-52 * max(1, abs(saved))`. Log every such difference and retain the saved value.
+The allowance covers the one-step differences seen in miniature scores on gpu1901 and the
+same softmax calculation in CE. Keep all AUCs, efficiencies, accuracy, counts, thresholds,
+rejections, identities, payload hashes and replayed logits exact. Neither the selector nor
+the reported recovery uses this allowance. A prior qualification cannot authorize a new
+source or recipe.
+
 * Macro AUC is the unweighted mean of the six probability-based one-vs-rest ROC AUCs, including QCD.
   Also show each AUC, argmax accuracy, per-class efficiency, mean truth CE, Brier as mean summed squared
   probability error, and ECE15 from equal-width top-confidence bins. Validation contains 75% QCD. No

@@ -186,6 +186,19 @@ bitwise-identical results to each other. Report the family for each fit.
 
 ## Publication and restart
 
+The recipe binds `SCOUTING_RUN3_HYDRA_METRIC_REPLAY/v1` in `metric_replay`.
+The producer and independent replay require exact validation metrics. A reader
+may admit FP64 roundoff only after verifying the recorded epoch selection,
+selected checkpoint and validation payload, population and FIT receipt,
+including the exact logit digest. For `ece15`, `brier` and `cross_entropy`,
+both values must be finite nonnegative floats. Require
+`abs(replayed - saved) <= 8 * 2^-52 * max(1, abs(saved))`. Log the fit,
+field and both values on any accepted difference. Compare every other field
+by exact canonical encoding, including all AUCs and entire R30 and R50 records.
+Never replace a published value or compare candidate epochs using a tolerance.
+The nested policy changes the design, specification and approval hashes.
+Artifact envelopes stay at v2. Requalify on the new source.
+
 For a missing accounting comment on a live allocation, match the exact
 Slurm ID, owner and job name in the live queue and check the resulting
 comment against the recorded submission. If the allocation leaves the

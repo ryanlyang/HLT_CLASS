@@ -198,6 +198,16 @@ time requests include a 25% margin plus 15 minutes. A fit exceeding site time ne
 separately engineered and requalified execution profile. Never shrink the scientific batch
 or silently drop a loss.
 
+For a new release verify `recipe.metric_replay.contract` is
+`SCOUTING_RUN3_HYDRA_METRIC_REPLAY/v1`. In a reader log, `CPU metric roundoff`
+records a bounded difference in ECE15, Brier or cross-entropy computed from
+an already verified FIT. See the [exact limits](contracts/RUN3_SCOUTING_HYDRA.md#publication-and-restart).
+The fit named in this message can be an upstream teacher. Inspect a failure
+in that teacher's selected metrics and journal before diagnosing the student.
+An independent logit replay failure, a population or payload mismatch and
+any changed AUC or rejection still block release. Keep the failed worktree
+intact and start a fresh qualification for a source change.
+
 Check the `Hydra host memory source` and `Hydra mechanics host memory` lines.
 The preferred source is the allocation's `job_<id>/memory.peak` or hierarchical v1
 equivalent. On the hybrid controller layout observed in job 364915, expect
