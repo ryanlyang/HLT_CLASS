@@ -11,6 +11,7 @@ from ..run3_pilot import sampling, contracts as pilot
 
 
 PIN = '7dc77f8f90fe380dfe35e9ec6f0920ebc0ed223e1317d000571952da20482208'
+PLACEMENT_CONTRACT = 'SCOUTING_RUN3_HYDRA_PLACEMENT/v2'
 CORE = ('OFFLINE', 'CONCAT', 'DE050')
 LADDER = (*CORE, 'M0HLT')
 CORRECTIONS = ('JOINT', 'FROZEN', 'MULTI', 'CONTEXT')
@@ -99,6 +100,6 @@ def recipe(mini=False):
                teachers={k: list(v.parents) for k, v in FITS.items()},
                initialization='r3h-v1', probes=list(PROBES), devices_per_node=4,
                targets='measured-v2-signed-sv-chi2', algorithm='scouting-hydra/v2',
-               gpu='SCOUTING_RUN3_HYDRA_PLACEMENT/v1', activation_offload=['CONCAT'],
+               gpu=PLACEMENT_CONTRACT, activation_offload=['CONCAT'],
                strict_determinism=True, bootstrap=2000, increment_ramp_epochs=3)
     return cfg

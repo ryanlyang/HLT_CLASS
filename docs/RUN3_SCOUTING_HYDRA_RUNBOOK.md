@@ -138,12 +138,20 @@ and managed environment if both pass validation again.
   respectively. CPU tasks need a verified CPU partition, eight CPUs and 32 GiB.
   The conditional operator checks one CPU and fourteen GPU `sbatch --test-only`
   requests, one for each family at every 16 GiB tier from 96 through 192 GiB.
+  Compare `sinfo -N -h -p gpus -o '%N|%G'` with the
+  [reviewed driver pools](contracts/RUN3_SCOUTING_HYDRA.md#hydra-qualification).
+  Inspect `placement.nodes`, `placement.drivers` and `placement.excluded` in the dry
+  plan. All GPU requests include the typed GRES and the matching exclusions.
+  Requalify on the new source even if the previous mechanics checks passed.
+  Never edit a live worktree or carry an earlier approval to a new source.
   Review any errors before continuing. Start estimates do not reserve capacity.
 * Start with one writer if concurrent reads have not been measured. For more writers record
   a representative concurrent cold read of the bundle and targets, including throughput,
   memory and the absence of storage errors. The count limits concurrent **fits**, each using
   four cards. Use six writers only with six-reader evidence. At most three jobs
-  of either family enter a wave. A slower wave can hold up the next wave.
+  of either family enter a wave. The current approved Turing nodes fit one
+  four-card job each. A third request can wait for one of those two slots.
+  A slower wave can hold up the next wave.
 * Choose `operator` for manual waves or `auto` if CPU workers may submit the next wave.
   Automatic release must also work in qualification. Each helper has an `afterany`
   dependency on the exact accepted wave. No GPU waits for a parent to finish.

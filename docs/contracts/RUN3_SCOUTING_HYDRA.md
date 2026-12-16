@@ -88,16 +88,32 @@ Its identity enters the specification through the design hash. The scientific
 registry, training schedule and artifact envelopes keep their v2 semantics.
 For this study the genuine miniature requirement is fulfilled on Hydra.
 
-The nested `SCOUTING_RUN3_HYDRA_PLACEMENT/v1` policy in the design and dry plan
-binds the complete fit-to-family map, typed Slurm resources, mechanics IDs and
-memory tiers. The recipe points to this policy. Existing single-family locks,
-approvals and registrations cannot be reused. The science definitions and
+The nested `SCOUTING_RUN3_HYDRA_PLACEMENT/v2` policy in the design and dry plan
+binds the complete fit-to-family map, typed Slurm resources, mechanics IDs,
+memory tiers, allowed hosts, exclusions and exact per-family drivers. The recipe
+points to this policy. Prior locks, approvals and registrations cannot be
+reused. The science definitions and
 population stay fixed. See [placement.py](../../src/hlt_classification/run3_hydra/placement.py).
 
 | Family | Hydra GRES | CUDA name, with optional NVIDIA prefix | Capability | Fits | Profiles |
 | --- | --- | --- | --- | ---: | ---: |
 | `1080ti` | `gpu:geforce_gtx_1080_ti:4` | GeForce GTX 1080 Ti | 6.1 | 30 | 22 |
 | `2080ti` | `gpu:geforce_gtx_2080_ti:4` | GeForce RTX 2080 Ti | 7.5 | 30 | 26 |
+
+| Family | Required driver | Allowed hosts | Exclude from that GRES request |
+| --- | --- | --- | --- |
+| `1080ti` | `580.178.04` | gpu1703, gpu1706, gpu1707, gpu1708, gpu1801 | gpu1701, gpu1702, gpu1704, gpu1705, gpu1802, gpu1905, gpu1906 |
+| `2080ti` | `615.71.09` | gpu1901, gpu2003 | gpu1902, gpu1903, gpu1904, gpu2002 |
+
+The December 16 Hydra inventory exposes GPU types without driver features.
+Before approving, compare the typed node inventory with the union of the
+allowed and excluded hosts for each family. Use the same
+[`--exclude`](https://slurm.schedmd.com/sbatch.html#OPT_exclude) arguments for
+the fourteen GPU admission probes and the corresponding production requests.
+CPU jobs have neither GPU nor exclusion flags. The worker must check that
+Slurm assigned a single allowed node, then verify the actual device profile
+against the required driver before the family can qualify. Excluded hosts
+include both observed mismatches and nodes with no reviewed driver evidence.
 
 Each job needs one node with four visible cards of its family. Validate the
 controller request, CUDA device names and capabilities, runtime 11.8, one

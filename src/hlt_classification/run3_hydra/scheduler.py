@@ -404,7 +404,13 @@ def allocation(spec,key,n):
               and fields['StdOut']==(folder/f'slurm-{job}.out').as_posix()
               and os.environ['SLURM_CPUS_PER_TASK']=='8','Unqualified allocation')
     if key not in r.CPU_TASKS:
-        expected = placement.GRES[placement.family(key)]
+        family = placement.family(key)
+        expected = placement.GRES[family]
+        node = fields.get('NodeList')
+        c.require(node in placement.NODES[family] and fields.get('BatchHost',node)==node,
+                  f'Outside reviewed {family} driver pool: {node}')
+        c.require([x for x in argv if x.startswith(('--gres=','--exclude='))]==placement.gpu_args(family),
+                  'GPU placement differs from reviewed driver pool')
         gpu = [k.removeprefix('gres/') for k in fields.get('TresPerNode','').split(',')
                if k.removeprefix('gres/').startswith('gpu:')]
         c.require(gpu==[expected] and '--gres='+expected in argv,'Wrong typed GPU request')

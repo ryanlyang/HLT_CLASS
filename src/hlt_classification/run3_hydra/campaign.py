@@ -82,7 +82,7 @@ def command(spec,key,attempt,dependencies=()):
             '--kill-on-invalid-dep=yes','--job-name='+name,'--comment='+token,'--chdir='+d['project'],
             '--output='+(folder/'slurm-%j.out').as_posix()]
     if not cpu:
-        argv.append('--gres='+placement.GRES[placement.family(key)])
+        argv.extend(placement.gpu_args(placement.family(key)))
     if dependencies:
         c.require(key=='release','Workers require already completed predecessor jobs')
         argv.append('--dependency=afterany:'+':'.join(dependencies))

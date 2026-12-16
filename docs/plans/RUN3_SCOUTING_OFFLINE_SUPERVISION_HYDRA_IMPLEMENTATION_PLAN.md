@@ -1190,6 +1190,18 @@ assignment in [placement.py](../../src/hlt_classification/run3_hydra/placement.p
   entire weight scan for each of R06, R07 and R08 on its respective family. Profile and
   replay each fit on its assigned family. Never assign an individual fit based on queue
   speed. Turing's Slurm label contains `gtx` while its CUDA device name contains `RTX`.
+* **Hydra placement amendment, 2026-12-16.** A single GPU family spans multiple driver
+  versions. The first Pascal mechanics job on `gpu1905` in `tech_b3aada149819_r1` qualified
+  driver `580.196.07`. Three later jobs on `gpu1703` saw `580.178.04` and stopped.
+  The new placement contract uses the larger observed group for Pascal (`gpu1703`,
+  `gpu1706`, `gpu1707`, `gpu1708`, `gpu1801` with `580.178.04`) and the two observed
+  Turing hosts (`gpu1901`, `gpu2003` with `615.71.09`). Bind the same node exclusions to
+  Slurm probes, mechanics, miniatures, profiles, science and all retries. Validate actual
+  host membership and driver even on the first mechanics job. Keep the full per-family
+  mechanics comparison. A driver update or an expanded pool needs a newly reviewed release.
+  Plan for at most two simultaneous Turing fits on this inventory. Only `gpu2003` in that
+  pool has enough RAM for a request above 112 GiB. The three-job per-family submission
+  ceiling is unchanged. Start a fresh qualification before any science launch.
 * Only persistent ladder banks may cross families. Load recorded TRAIN arrays with the
   original population, raw export and normalization bindings. An uncached teacher must
   regenerate on the family's qualified hardware and reproduce its hashes. Reading COMMON

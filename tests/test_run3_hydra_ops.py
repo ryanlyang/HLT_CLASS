@@ -20,7 +20,7 @@ def hardware(key):
     family = placement.family(key)
     model,cap = placement.DEVICES[family]
     return dict(family=family,names=['NVIDIA '+model]*4,capability=list(cap),
-                driver=['580.178.04'],runtime='11.8',transport=dict(
+                driver=[placement.DRIVERS[family]],runtime='11.8',transport=dict(
                     devices=[f'cuda:{i}' for i in range(4)],reduction='0+1+2+3',peer_copy=False))
 
 
@@ -62,6 +62,8 @@ def test_design_lock():
 
 def test_hardware_blocks_and_tiers(tmp_path):
     p = placement.policy()
+    assert p['contract']=='SCOUTING_RUN3_HYDRA_PLACEMENT/v2'
+    assert p['drivers']=={'1080ti':'580.178.04','2080ti':'615.71.09'}
     assert list(p['family'].values()).count('1080ti')==list(p['family'].values()).count('2080ti')==30
     assert all(p['family'][k]=='1080ti' for k in (*reg.LADDER,'R00','C03','R08'))
     assert all(placement.family(k)==placement.family(cp.TASK+r.profile(k)) for k in reg.FITS)
@@ -79,13 +81,15 @@ def test_hardware_blocks_and_tiers(tmp_path):
     for k in cp.tasks(cp.TECH):
         cmd = cp.command(spec,k,1)
         if k=='accept':
-            assert not any(x.startswith('--gres') for x in cmd)
+            assert not any(x.startswith(('--gres','--exclude')) for x in cmd)
             continue
         assert '--gres='+p['gres'][placement.family(k)] in cmd
         assert ('--mem=114688M' if k.startswith(cp.TASK) else '--mem=98304M') in cmd
     for k,f in placement.MECHANICS.items():
         a = hardware(k)
         placement.verify_hardware(a,f)
+        with pytest.raises(ValueError,match='driver mismatch'):
+            placement.verify_hardware(dict(a,driver=['580.196.07']),f)
         for mutation in [dict(names=a['names'][:3]),dict(capability=[9,0]),dict(runtime='11.2'),
                          dict(driver=['x','y']),dict(transport={}),dict(family='other')]:
             with pytest.raises(ValueError):
@@ -108,9 +112,43 @@ def test_cross_family_bank_loss_cannot_fall_back_to_inference(tmp_path,monkeypat
         run.materialize('M03',checked,CPU)
 
 
+def test_reviewed_driver_pools(tmp_path):
+    # sinfo inventory, including drained, busy and unmeasured hosts.
+    pascal = (1701,1702,1703,1704,1705,1706,1707,1708,1801,1802,1905,1906)
+    turing = (1901,1902,1903,1904,2002,2003)
+    inventory = ['gpu1601|gpu:geforce_gtx_1080:4','other|(null)']
+    inventory += [f'gpu{i}|gpu:geforce_gtx_1080_ti:4' for i in pascal]
+    inventory += [f'gpu{i}|gpu:geforce_gtx_2080_ti:8(S:0-1)' for i in turing]
+    placement.verify_inventory('\n'.join(inventory))
+    for bad in (inventory[:-1],inventory+['gpu9999|gpu:geforce_gtx_1080_ti:4'],['malformed']):
+        with pytest.raises(ValueError,match='inventory'):
+            placement.verify_inventory('\n'.join(bad))
+    policy = placement.policy()
+    assert policy['nodes']=={'1080ti':['gpu1703','gpu1706','gpu1707','gpu1708','gpu1801'],
+                             '2080ti':['gpu1901','gpu2003']}
+    for tech in (False,True):
+        spec = local(tmp_path,tech=tech)
+        plan = cp.plan(spec)['data']
+        assert plan['placement']==policy and plan['recipe']['gpu']==policy['contract']
+        for k in [*cp.tasks(spec['scope']),'release']:
+            for n in (1,2):
+                args = cp.command(spec,k,n)
+                exclusions = [arg for arg in args if arg.startswith('--exclude=')]
+                if k in r.CPU_TASKS:
+                    assert exclusions==[]
+                    continue
+                family = placement.family(k)
+                assert exclusions==['--exclude='+','.join(policy['excluded'][family])]
+                eligible = {f'gpu{i}' for i in (pascal if family=='1080ti' else turing)}
+                assert eligible-set(exclusions[0].split('=')[1].split(','))==set(policy['nodes'][family])
+
+
 def test_all_operator_probes():
     cmds = placement.probe_commands()
     assert len(cmds)==15 and all(cmd[:2]==['sbatch','--test-only'] for cmd in cmds)
+    assert not any(x.startswith('--exclude') for x in cmds[0])
+    for family in placement.GRES:
+        assert sum(all(arg in cmd for arg in placement.gpu_args(family)) for cmd in cmds)==7
     for label in ('geforce_gtx_1080_ti','geforce_gtx_2080_ti'):
         assert {arg for cmd in cmds if '--gres=gpu:'+label+':4' in cmd
                 for arg in cmd if arg.startswith('--mem=')}=={f'--mem={k*1024}M' for k in range(96,193,16)}
@@ -707,6 +745,7 @@ def test_live_and_historical_reconciliation_and_gpu_contract(tmp_path,monkeypatc
     fields = dict(JobId=job,Comment=tag,Command='/tmp/code/sbatch/run3_hydra_worker.sh',JobName=title,
                   WorkDir='/tmp/code',StdOut=(folder/'slurm-315.out').as_posix(),NumTasks='1',Partition='gpus',
                   NumNodes='1',Account='default',QOS='normal',JobState='RUNNING',
+                  NodeList=placement.NODES[placement.family(key)][0],
                   TresPerNode='gres/'+placement.GRES[placement.family(key)])
     def invoke(args,**kw):
         if args[0]=='scontrol':
@@ -723,6 +762,14 @@ def test_live_and_historical_reconciliation_and_gpu_contract(tmp_path,monkeypatc
     c.publish(tmp_path/'approval.json',s.record(spec,'APPROVAL',token=s.token(spec)))
     s.seal(spec,intent,folder,job)
     assert s.allocation(spec,key,1)==folder
+    with monkeypatch.context() as ctx:
+        ctx.setitem(fields,'NodeList','gpu1905')
+        with pytest.raises(ValueError,match='driver pool'):
+            s.allocation(spec,key,1)
+    with monkeypatch.context() as ctx:
+        ctx.setitem(fields,'BatchHost','gpu1906')
+        with pytest.raises(ValueError,match='driver pool'):
+            s.allocation(spec,key,1)
     fields['TresPerNode']='gres/'+next(v for k,v in placement.GRES.items() if k!=placement.family(key))
     with pytest.raises(ValueError,match='typed GPU'):
         s.allocation(spec,key,1)
