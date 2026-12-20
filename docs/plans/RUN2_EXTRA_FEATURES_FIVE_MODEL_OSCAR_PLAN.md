@@ -188,3 +188,34 @@ Freeze the eight-worker full CPU request in an explicit DENSE_POLICY and retain
 the existing serialized five-epoch GPU requests. Both recovery and subsequent
 full submission require their exact reviewed PLAN hashes. Existing legacy
 SPECs retain their original commands and interpretation. Final test stays sealed.
+
+## Whole-fit continuation after the December 18 GPU ECC failure
+
+The user requests one job per remaining model after CONCAT_e20 job10651108
+failed on gpu3105 with an uncorrectable CUDA ECC error while placing the model
+on CUDA, before any new optimizer step. Keep the completed full population,
+M0HLT/OFFLINE fits and committed CONCAT epochs. Resume CONCAT through epoch20,
+then run DE050 and DE000 through epoch20 in one allocation each. Save the same
+RAW/EMA observations and complete restart state every epoch. No scientific
+recipe, original SPEC identity, selected teacher readout or training code changes.
+
+A separate WHOLE_RECOVERY_SPEC/PLAN/REQUEST/JOB/LEDGER/CONTINUATION v1 journal
+binds the original SPEC, population, qualification, exact old ledger/job failure,
+committed epoch prefix and new clean pushed execution source. Require every
+original job to be terminal and no competing continuation claim. Authenticate
+the old qualification in its original clean checkout and prove scientific-source
+byte equality to the new worker. Only orchestration changes. A new early CUDA
+allocation/synchronization catches device errors before loading the large host
+cache; exclude gpu3105 explicitly. This is not a claim that every ECC failure
+can be repaired in software or a change to the numerical training path.
+
+Use the same L40S,6CPUs,192000MiB, with 48-hour single-model requests, after
+conservative timing review and sbatch --test-only acceptance. Check remaining
+HOME/scratch publication headroom, actual packed host footprint and existing
+checkpoint/prediction/bank checksums. The old records remain immutable; new
+epoch/FIT records keep the original scientific parents and carry job IDs bound
+by the new execution journal. A recovery-wide exclusive claim prevents duplicate
+continuations. Jobs depend afterok in CONCAT -> DE050 -> DE000 order. No job is
+cancelled or submitted until the exact reviewed new PLAN is executed. Final test
+remains sealed. The unchanged trainer's existing chunk-versus-uninterrupted
+equivalence test and focused scheduler failure/retry tests cover this change.

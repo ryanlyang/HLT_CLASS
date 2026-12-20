@@ -139,6 +139,29 @@ contains accuracy, AUC, CE, R50/R30 and recovery for that readout. Epoch reports
 can display both readouts using their matching anchors. Final-test access stays
 sealed. Poor EMA performance never prevents publication or continuation.
 
+## Whole-model ECC continuation execution
+
+The separate WHOLE_RECOVERY_SPEC,WHOLE_RECOVERY_PLAN,WHOLE_RECOVERY_REQUEST,
+WHOLE_RECOVERY_JOB,WHOLE_RECOVERY_LEDGER,WHOLE_RECOVERY_CLAIM and
+WHOLE_RECOVERY_CONTINUATION envelopes are v1 under the existing prefix.
+They bind an existing full scientific SPEC/POPULATION to a new clean execution
+source, authenticated original qualification and terminal scheduler ledger.
+Initial progress is completed M0HLT/OFFLINE,15 committed CONCAT epochs and no
+student epochs. The recorded CONCAT_e20 failure is job10651108 on gpu3105 with
+the uncorrectable ECC exception. The worker excludes that node and checks CUDA
+before costly cache loading; it does not alter training arithmetic.
+
+Each new allocation calls unchanged training.fit on the original scientific
+SPEC with no stop_after_epoch, preserving optimizer/EMA/trimmer/sampler state
+and the existing20-epoch schedule. Original source byte equality and original
+qualification remain required. New EPOCH/FIT records retain their scientific
+parents and record the replacement job; CONTINUATION binds its FIT to the new
+execution SPEC/job. A separate exclusive claim prevents duplicate continuation
+controllers; requests are journalled before sbatch and worker IDs validated
+against those exact commands. Dry review checks48-hour timing,remaining storage,
+actual host memory and Slurm acceptance. No original SPEC or journal is edited,
+no completed fit is retrained and final test remains sealed.
+
 Miniature timing includes the EMA update and second validation pass, both
 selected native replays and joint checkpoint serialization. Peak GPU memory
 includes the EMA native shadow. HOME projection includes20 joint checkpoints
