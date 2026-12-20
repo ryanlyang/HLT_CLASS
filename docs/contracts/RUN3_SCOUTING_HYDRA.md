@@ -206,6 +206,64 @@ within a family and report the family for each fit.
   the two-job mechanics launch, and allows at most one CPU callback per
   technical task. The measured resource plan must match the acceptance.
 
+## Paired recovery v1
+
+`SCOUTING_RUN3_HYDRA_PAIRED_RECOVERY/v1` is a new nested execution contract.
+The scientific registry and v2 envelopes retain their identities. The new source,
+evidence, budget, plan and approval hashes distinguish this path. The rules here
+supersede the general repeat-on-source-change and unrestricted family placement
+rules only for this amendment. The previous conditional launcher is ineligible.
+
+* Only `tech_0a8b1b0a5fb6_r1` from `bb97dc556a5637290e6986b6a66ea8f2f1b522ba`
+  may supply evidence. Reconstruct its exact spec, plan, approved commands, Slurm
+  outcomes and 110 successful first attempts. Require the failed comparison in
+  job 368670 and no archived acceptance. Check the old and new detached worktrees,
+  unchanged environment, split, design, original installed-Weaver parity and
+  six-reader probe 366642. Reject changes outside the limited file list in
+  [recovery.py](../../src/hlt_classification/run3_hydra/recovery.py).
+  Review every allowed diff. The list includes one independent Run 2 file
+  already present in the parent of this change. Run fresh installed-Weaver
+  checks, typed inventory and Slurm admission tests. No archive writes or
+  profile retirement are permitted through this path.
+* Require new mechanics on both families. Run `paired` in one four-card Pascal
+  allocation with six loader pools. Use the three verified original miniature
+  TRAIN banks. Match common inputs, student initialization, shared weights,
+  gradients, AdamW, RNG and negative sampling at initialization and after
+  seven 128-row steps and one 64-row step. Independently train each control
+  for its original 96 updates and compare the full shared student, optimizer
+  slots, winning state including logits, RNG and draws exactly. Check zero
+  gradient from the detached decoder into the encoder, particle and class
+  blocks and require a decoder optimizer update. Never apply GPU probe tolerances
+  to training trajectories.
+* In the same allocation run CONCAT continuously and with a fresh model,
+  optimizer and journal reader after epoch 8. Use 15 miniature epochs of 192
+  balanced draws each, including the 64-row tail. Compare the entire final
+  checkpoint, including the winner and random states, excluding only journal
+  parent hashes containing timing evidence. These timings cannot size science.
+* CPU acceptance rechecks the old 60 fits, ancestry, epochs, state retirement,
+  validation predictions, cached banks, full-layout benchmark payload hashes,
+  host readings and numerical evidence against both sets of mechanics. It
+  records the historical mismatch explicitly. The paired result supplies the
+  new exact control check. A fresh qualification signature binds the previous
+  receipts, the new jobs and the recomputed resources. Full validation training
+  requires a separate dry run and approval in a new root.
+* Use 8 and 7 epochs in the existing worst-of-three forecasts. Charge each
+  allocation all fixed overheads and probes, including replay and export.
+  Charge the second a further build and four checkpoint transactions for
+  restore. Apply the 25% plus 900 s margin to **each** leg and require both
+  requests within 2,880 minutes. The aggregate minutes are for accounting.
+  The first job publishes only a `CONCAT_BOUNDARY/v2` result in its attempt
+  with the parent binding, epoch-8 tip, update 37,504 and the two live state
+  references. Reconstruct and verify this boundary on resume, including retries
+  after later epochs. Restore from the latest authenticated pair of live states.
+  Missing committed state is fatal. Only `CONCAT` completes the 70,320-update
+  fit and publishes the selected teacher after the usual independent replay.
+* Pin `CONCAT_first`, `CONCAT`, `R00` and `C03` to the paired host. Test the
+  four resource requests at registration. Preserve the driver records, typed
+  allocations and numerical checks. Require R00 before C03, then compare
+  selected native tensors exactly at C03 completion and final closure.
+  A scheduling delay or driver change never permits a silent fallback.
+
 ## Publication and restart
 
 The recipe binds `SCOUTING_RUN3_HYDRA_METRIC_REPLAY/v1` in `metric_replay`.

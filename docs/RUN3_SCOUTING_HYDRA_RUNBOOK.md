@@ -4,8 +4,121 @@ The [design](plans/RUN3_SCOUTING_OFFLINE_SUPERVISION_HYDRA_IMPLEMENTATION_PLAN.m
 [implementation contract](contracts/RUN3_SCOUTING_HYDRA.md) describe the 60-fit study.
 The entry point is [scripts/run3_hydra.py](../scripts/run3_hydra.py). Only the first section
 is a local exercise. All later sections describe future operations requiring separate authorization.
-Never use a preview, example quota, synthetic test, historical receipt or technical fit as a
-science allocation or a measurement.
+Never use a preview, example quota or synthetic test to size science. For the specific
+failure at job 368670 use [the recovery procedure](#recovery-after-job-368670).
+All other releases require their own complete measurements. Technical fits cannot initialize science.
+
+## Recovery after job 368670
+
+This procedure implements [paired recovery v1](contracts/RUN3_SCOUTING_HYDRA.md#paired-recovery-v1).
+Use it only after reviewing and publishing the bounded source amendment. Keep
+`code_run3_hydra_bb97dc556a56`, the original checks and `tech_0a8b1b0a5fb6_r1`
+intact. Do not restart the old handoff, retry the old accept task or retire its profiles.
+Use a fresh root for each registration. The earlier approval tokens have no effect here.
+
+In a fresh Bash session on Hydra, supply the **reviewed pushed** 40-character commit.
+The commands below fetch and detach that revision, derive both new roots, and inspect space.
+
+```bash
+set -euo pipefail
+read -rp 'Reviewed recovery commit > ' COMMIT
+[[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+TOP=/cs/home/rlyang/hlt_u100_pairs
+BASE="$TOP/run3_hydra"
+REPO="$TOP/code_65952ed3"
+BUNDLE="$BASE/datasets/0b46575fe616b8e4"
+export PROJECT_DIR="$TOP/code_run3_hydra_${COMMIT:0:12}"
+git -C "$REPO" fetch origin main
+git -C "$REPO" merge-base --is-ancestor "$COMMIT" origin/main
+if [[ ! -e "$PROJECT_DIR" ]]; then
+    git -C "$REPO" worktree add --detach "$PROJECT_DIR" "$COMMIT"
+fi
+[[ "$(git -C "$PROJECT_DIR" rev-parse HEAD)" == "$COMMIT" ]]
+[[ "$(git -C "$PROJECT_DIR" rev-parse --abbrev-ref HEAD)" == HEAD ]]
+[[ -z "$(git -C "$PROJECT_DIR" status --porcelain --untracked-files=all)" ]]
+source "$PROJECT_DIR/sbatch/run3_hydra_environment.sh"
+cmd=("$PY" -I -B -u "$PROJECT_DIR/scripts/run3_hydra.py")
+launch="$PROJECT_DIR/scripts/launch_run3_hydra.sh"
+prefixes="$("${cmd[@]}" design --commit "$COMMIT" | "$PY" -I -B -c '
+import json,sys
+d=json.load(sys.stdin)
+print(d["technical_prefix"],d["development_validation_prefix"])')"
+read -r tid sid <<< "$prefixes"
+TECH="$BASE/campaigns/tech_${tid}_r1"
+ROOT="$BASE/campaigns/science_${sid}_r1"
+limits=(--writers 6 --site-minutes 2880 --host-mib 196608 --cpu-partition compute --mode auto)
+df -h "$BASE"
+df -i "$BASE"
+printf '%s\n' "$TECH" "$ROOT"
+```
+
+For a new registration only, confirm unreserved whole GiB **after** other commitments,
+at least 100,000 available inodes and permission for automatic waves. Use this same
+setup block after a disconnect, followed by the status command for the existing root.
+Use an unused suffix if a prior registration already exists. The plan runs installed
+parity, inventories the archive, verifies prior scheduling and tests current admission
+using `sbatch --test-only`. No job is queued by these commands.
+
+```bash
+read -rp 'Unreserved whole GiB for qualification > ' gib
+[[ "$gib" =~ ^[1-9][0-9]*$ ]]
+"${cmd[@]}" repair-plan --technical-root "$TECH" --bundle "$BUNDLE" --commit "$COMMIT" \
+  --free-bytes "$((gib*1073741824))" --free-inodes 100000 "${limits[@]}"
+"${cmd[@]}" dry-run --root "$TECH"
+```
+
+Review `evidence.json` for the archive digest inputs, allowed file changes and projected
+seconds and minutes per segment. Review `plan.json` for two mechanics jobs, one
+`paired` GPU job and one CPU `accept` plus release helpers. Only after approval,
+paste the new `QUALIFY_…` token. This release stops after technical acceptance.
+
+```bash
+read -rp 'Qualification approval > ' approval
+bash "$launch" "$PROJECT_DIR" "$TECH.launch1" qualify --plan "$TECH/plan.json" --approval "$approval"
+```
+
+Check progress from the same environment. After all four tasks and the final helper
+finish successfully, run the complete audit and recheck free space.
+
+```bash
+"${cmd[@]}" status --root "$TECH"
+# Only after completion
+"${cmd[@]}" verify --complete --root "$TECH"
+df -h "$BASE"
+df -i "$BASE"
+```
+
+If the control diverges, inspect `attempts/paired/1/slurm-*.out` for the first
+different update and component. If acceptance fails, read `attempts/accept/1/slurm-*.out`.
+Preserve all records. Never edit an approval or drop a comparison. A changed environment,
+missing original worktree, changed measurement or unreviewed source change blocks reuse.
+
+After verified acceptance and a fresh storage review, register science separately.
+This also tests the four requests pinned to the successful Pascal host. Review
+**61 GPU allocations for 60 fits**, then one CPU report, plus release helpers.
+Check both CONCAT segment times, host memory, anchor hostname and resources.
+The first leg has no selected model. Dependents wait for the completed second leg.
+
+```bash
+read -rp 'Unreserved whole GiB for science > ' gib
+[[ "$gib" =~ ^[1-9][0-9]*$ ]]
+"${cmd[@]}" register --root "$ROOT" --bundle "$BUNDLE" --commit "$COMMIT" \
+  --qualification "$TECH/accepted.json" --free-bytes "$((gib*1073741824))" \
+  --free-inodes 100000 "${limits[@]}"
+"${cmd[@]}" dry-run --root "$ROOT"
+```
+
+Only after separate authorization for this exact plan, use the new `SCIENCE_…` token.
+
+```bash
+read -rp 'Science approval > ' approval
+bash "$launch" "$PROJECT_DIR" "$ROOT.launch1" submit --root "$ROOT" --approval "$approval"
+```
+
+Follow section 6 for monitoring and recovery. For a failed CONCAT job retry
+the precise allocation key (`CONCAT_first` or `CONCAT`) after reviewing the failure.
+Both use `fits/CONCAT/epochs` and the same rolling state directory. Never submit either
+directly to Slurm. The original, unamended runbook continues below.
 
 ## 1. Local review
 

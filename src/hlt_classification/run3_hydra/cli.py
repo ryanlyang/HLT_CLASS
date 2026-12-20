@@ -35,13 +35,14 @@ def parser():
     q.add_argument('--project',type=Path,default=site.ROOT)
     q.add_argument('--commit')
     sub.add_parser('preview')
-    for name in ('qualify-plan','register'):
+    for name in ('qualify-plan','repair-plan','register'):
         q = sub.add_parser(name)
-        tech = name=='qualify-plan'
+        tech = name!='register'
         q.add_argument('--technical-root' if tech else '--root',dest='root',type=Path,required=True)
         q.add_argument('--bundle',type=Path,required=True)
         q.add_argument('--commit',required=True)
-        q.add_argument('--evidence' if tech else '--qualification',dest='evidence',type=Path,required=True)
+        if name!='repair-plan':
+            q.add_argument('--evidence' if tech else '--qualification',dest='evidence',type=Path,required=True)
         q.add_argument('--mode',choices=('operator','auto'),default='operator')
         for k in ('free-bytes','free-inodes','writers','site-minutes','host-mib','cpu-partition'):
             q.add_argument('--'+k,required=True,type=str if k=='cpu-partition' else int)
@@ -89,10 +90,10 @@ def dispatch(a,started):
                     destination=stage.DEST)
     if k=='stage':
         return stage.upload(a.bundle,a.host,a.free_bytes,identity=a.identity)
-    if k in ('qualify-plan','register'):
+    if k in ('qualify-plan','repair-plan','register'):
         limits = r.quota(a.free_bytes,a.free_inodes,a.writers,a.site_minutes,a.host_mib,a.cpu_partition)
-        spec = cp.register(a.root,cp.TECH if k=='qualify-plan' else cp.SCIENCE,a.bundle,a.commit,
-                           limits,a.mode,a.evidence)
+        spec = cp.register(a.root,cp.SCIENCE if k=='register' else cp.TECH,a.bundle,a.commit,
+                           limits,a.mode,getattr(a,'evidence',None),repair=k=='repair-plan')
         return dict(registered=str(a.root),spec=spec['content_hash'],plan=str(a.root/'plan.json'))
     if k in ('qualify','recover'):
         obj = c.parse(a.plan)

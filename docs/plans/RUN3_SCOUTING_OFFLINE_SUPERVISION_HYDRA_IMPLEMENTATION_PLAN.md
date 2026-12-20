@@ -1276,6 +1276,27 @@ assignment in [placement.py](../../src/hlt_classification/run3_hydra/placement.p
 * Disk or runtime failures are technical issues. A low-AUC teacher, negative recovery, weak gradient
   alignment, finite constant representation or censored rejection **never** fails admission.
 
+### 11.4 Scoped recovery of the 18 December qualification
+
+The optional `SCOUTING_RUN3_HYDRA_PAIRED_RECOVERY/v1` execution profile applies only to
+`tech_0a8b1b0a5fb6_r1` at `bb97dc556a5637290e6986b6a66ea8f2f1b522ba`.
+CPU acceptance 368670 failed the historical cross-node R00 versus C03 comparison.
+This root stays failed. A new registration may use the original measurement receipts
+only through the [recovery contract](../contracts/RUN3_SCOUTING_HYDRA.md#paired-recovery-v1).
+This is the sole exception to repeating all technical work on a changed release.
+The new acceptance must authenticate the original evidence, run both families' mechanics,
+compare both controls in one four-card allocation with the original miniature teachers,
+and demonstrate an exact CONCAT continuation. A mismatch still stops admission.
+
+For this profile, train CONCAT through epoch 8, then restore the same run for epochs 9–15.
+Keep the full scientific clock, one selection over all 15 epochs and one final teacher bank.
+Use measured per-segment limits. Keep both CONCAT allocations and both control fits on the
+Pascal host that passed the paired diagnostic. This limits scheduling flexibility for four
+allocations. It avoids deliberately comparing different hosts when requiring exact
+weights. The other fits retain family placement v4. Require the original exact
+R00/C03 native equality again on science outputs. No teacher, score, selection or
+optimizer state moves from qualification into science. Separate approval is required.
+
 ## 12. Evaluation and selection
 
 ### 12.1 One checkpoint per fit

@@ -186,7 +186,7 @@ def matching_jobs(folder,intent):
 
 def reconcile(spec,key,job):
     """Recover an accepted job after e.g. a lost submission response. Never resubmits."""
-    c.require(key in {*cp.tasks(spec['scope']),'release'} and re.fullmatch('[1-9][0-9]*',job),
+    c.require(key in {*cp.graph(spec),'release'} and re.fullmatch('[1-9][0-9]*',job),
               'Expected one exact task and numeric Slurm ID')
     with restart.exclusive(root(spec)/'submission'):
         approved(spec)
@@ -202,7 +202,7 @@ def reconcile(spec,key,job):
 
 def reject(spec,key,proof,approval):
     """A site/operator can resolve proven non-acceptance after an interrupted exchange."""
-    c.require(key in {*cp.tasks(spec['scope']),'release'},'Unknown attempt')
+    c.require(key in {*cp.graph(spec),'release'},'Unknown attempt')
     with restart.exclusive(root(spec)/'submission'):
         approved(spec)
         folder = history(spec,key)[-1]
@@ -233,7 +233,7 @@ def result(spec,key,folder):
 
 def state(spec,*,persist=False):
     rows,pending,events = {},{},{}
-    for key in [*cp.tasks(spec['scope']),'release']:
+    for key in [*cp.graph(spec),'release']:
         attempts = history(spec,key)
         row = rows[key] = dict(state='new',attempt=len(attempts))
         if not attempts:
@@ -281,7 +281,7 @@ def path_for(spec,rows,key):
 
 def recovery(spec,key):
     rows = state(spec)
-    c.require(key in cp.tasks(spec['scope']) and rows[key]['state']=='failed',
+    c.require(key in cp.graph(spec) and rows[key]['state']=='failed',
               'Only a confirmed failed attempt may be retried')
     i = rows[key]['attempt']+1
     return record(spec,'RECOVERY',root=str(root(spec)),key=key,previous=rows[key],
@@ -290,6 +290,8 @@ def recovery(spec,key):
 
 def reservation(spec,rows,active):
     budget = spec['data']['resources']
+    if 'CONCAT_first' in active:
+        active = [*active,'CONCAT']
     done = {k for k,v in rows.items() if v['state']=='done'}
     # Account occupied portions of each budget exactly once, including failed allocations.
     def occupied(folder):
@@ -325,7 +327,7 @@ def reservation(spec,rows,active):
 
 
 def ready(spec,rows,retry=None):
-    graph = cp.tasks(spec['scope'])
+    graph = cp.graph(spec)
     waiting = [k for k in graph if rows[k]['state']=='new' or k==retry]
     return sorted((k for k in waiting if all(rows[p]['state']=='done' for p in graph[k])),key=cp.priority)
 
@@ -410,8 +412,11 @@ def allocation(spec,key,n):
         c.require(isinstance(node,str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*',node)
                   and fields.get('BatchHost',node)==node and os.getenv('SLURMD_NODENAME',node)==node,
                   'Unexpected GPU allocation host')
+        requested = cp.gpu_request(spec,key)
         c.require([x for x in argv if x.startswith(('--gres=','--exclude=','--nodelist='))]
-                  ==placement.gpu_args(family),'GPU placement differs from typed request')
+                  ==requested,'GPU placement differs from typed request')
+        c.require(all(x=='--nodelist='+node for x in requested if x.startswith('--nodelist=')),
+                  'Allocation differs from the paired qualification host')
         gpu = [k.removeprefix('gres/') for k in fields.get('TresPerNode','').split(',')
                if k.removeprefix('gres/').startswith('gpu:')]
         c.require(gpu==[expected] and '--gres='+expected in argv,'Wrong typed GPU request')
@@ -420,10 +425,10 @@ def allocation(spec,key,n):
 
 def status(spec):
     rows = state(spec)
-    graph = cp.tasks(spec['scope'])
+    graph = cp.graph(spec)
     h,o = None,None
     for k in ('M0HLT','OFFLINE'):
-        if rows[k]['state']=='done':
+        if k in rows and rows[k]['state']=='done':
             path = root(spec)/'fits'/k/'selected.json'
             auc = c.read(path,'SELECTED',spec['scope'],spec['source'])['data']['validation']['macro_ovr_auc']
             if k=='M0HLT':

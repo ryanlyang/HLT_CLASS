@@ -27,7 +27,7 @@ def outputs(spec,rows,keys):
 
 
 def verify_parents(spec,rows,children):
-    graph = cp.tasks(spec['scope'])
+    graph = cp.graph(spec)
     pending = {p for k in children for p in graph[k]}
     # Check the publication seals here. Full tensor and ancestor checks run on compute nodes.
     for k,data in outputs(spec,rows,pending).items():
@@ -36,7 +36,7 @@ def verify_parents(spec,rows,children):
             c.require(fit['content_hash']==data['output'] and fit['data']['id']==k,'Parent changed')
 
 
-def verify(spec,rows,run):
+def audit_fits(spec,rows,run):
     results = outputs(spec,rows,registry.FITS)
     checked = {}
     if spec['scope']==cp.SCIENCE:
@@ -56,39 +56,63 @@ def verify(spec,rows,run):
             audit = c.read(journal.path/'retired'/(state['name']+'.json'),'RETIRE',
                            run.scope,run.source,dict(epoch=epoch['content_hash']))
             c.require(audit['data']['state']==state,'Retirement differs')
+    return checked
+
+
+def verify(spec,rows,run):
     from .qualification import equal
+    checked = audit_fits(spec,rows,run)
+    if 'CONCAT_first' in rows:
+        from . import segments
+        first = outputs(spec,rows,[segments.FIRST])[segments.FIRST]
+        reference = c.parse(s.root(spec)/'evidence.json')['data']['hardware'][placement.PASCAL]
+        placement.check_compatibility(first['hardware'],reference,placement.PASCAL,segments.FIRST)
+        segments.verify(run,first['output'])
     equal(*(run.state(k,checked[k]['selected']) for k in ('R00','C03')))
-    return {k:r['output'] for k,r in results.items()}
+    return {k:v['fit']['content_hash'] for k,v in checked.items()}
 
 
 def acceptance(spec,run=None):
     c.require(spec['scope']==cp.TECH,'Need technical evidence')
+    if 'recovery' in spec['data']['resources']:
+        from . import recovery
+        return recovery.acceptance(spec,run)
     rows = state(spec)
     graph = cp.tasks(cp.TECH)
     records = outputs(spec,rows,graph['accept'])
-    hardware = {family:records[k]['hardware'] for k,family in placement.MECHANICS.items()}
-    drivers = {f:set() for f in hardware}
-    for key,item in records.items():
-        family = placement.family(key)
-        placement.check_compatibility(item['hardware'],hardware[family],family,key)
-        drivers[family].update(item['hardware']['driver'])
+    hardware,drivers = check_hardware(records)
     if run:
         verify(spec,rows,run)
-    for k in registry.FITS:
-        c.require((s.root(spec)/'fits'/k/'fit.json').is_file(),'Missing technical publication')
-    samples = {k:records[cp.TASK+k]['output'] for k in resources.PROFILES}
+    samples = measurements(spec,rows,records,spec['data']['limits'])
     limits = spec['data']['limits']
-    for task in placement.MECHANICS:
-        resources.check_host_budget(records[task]['output'].get('host_counter'),rows[task]['job'],limits)
-    for key,sample in samples.items():
-        peak = resources.check_host_budget(sample.get('host_counter'),rows[cp.TASK+key]['job'],limits)
-        c.require(sample['host_peak']==peak,'Profile memory differs from the measured peak for '+key)
     admission = resources.admit(samples,limits,limits['writers'])
     parents = {k:c.parse(s.path_for(spec,rows,k)/'result.json')['content_hash'] for k in graph['accept']}
     return c.record('QUALIFICATION',cp.TECH,spec['source'],dict(spec=spec['content_hash'],**parents),
                     hardware=hardware,admission=admission,scope_of_check='technical',
                     observed_drivers={f:sorted(v) for f,v in drivers.items()},
                     mechanics={f:records[k]['output'] for k,f in placement.MECHANICS.items()})
+
+
+def check_hardware(records):
+    hardware = {family:records[k]['hardware'] for k,family in placement.MECHANICS.items()}
+    drivers = {f:set() for f in hardware}
+    for key,item in records.items():
+        family = placement.family(key)
+        placement.check_compatibility(item['hardware'],hardware[family],family,key)
+        drivers[family].update(item['hardware']['driver'])
+    return hardware,drivers
+
+
+def measurements(spec,rows,records,limits):
+    for k in registry.FITS:
+        c.require((s.root(spec)/'fits'/k/'fit.json').is_file(),'Missing technical publication')
+    samples = {k:records[cp.TASK+k]['output'] for k in resources.PROFILES}
+    for task in placement.MECHANICS:
+        resources.check_host_budget(records[task]['output'].get('host_counter'),rows[task]['job'],limits)
+    for key,sample in samples.items():
+        peak = resources.check_host_budget(sample.get('host_counter'),rows[cp.TASK+key]['job'],limits)
+        c.require(sample['host_peak']==peak,'Profile memory differs from the measured peak for '+key)
+    return samples
 
 
 def child_command(spec,key,n):
@@ -100,6 +124,7 @@ def retire_profiles(spec,approval=None):
     """Optional, explicit reclamation of disposable cost fixtures after closed qualification."""
     from .restart import exclusive
     c.require(spec['scope']==cp.TECH,'Science files cannot be retired by this command')
+    c.require('recovery' not in spec['data']['resources'],'No disposable profiles in a recovery root')
     root = s.root(spec)
     with exclusive(root/'submission'):
         s.approved(spec)
@@ -145,7 +170,7 @@ def retire_profiles(spec,approval=None):
 @host_memory.capture_loaders()
 def worker(spec,key,n,started,replay=False):
     from . import parallel,qualification,reporting
-    c.require(key in cp.tasks(spec['scope']) or key=='release','Unknown task')
+    c.require(key in cp.graph(spec) or key=='release','Unknown task')
     folder = s.allocation(spec,key,n)
     hardware = None
     if key not in resources.CPU_TASKS:
@@ -184,6 +209,11 @@ def worker(spec,key,n,started,replay=False):
         run = runtime(spec)
         if key in placement.MECHANICS:
             output = qualification.mechanics(run)
+        elif key=='paired':
+            from . import recovery,paired
+            old = recovery.reopen(spec)[0]
+            archive = type(run)(s.root(old),old,run.pop,workers=run.workers)
+            output = paired.execute(run,archive,folder)
         elif key.startswith(cp.TASK):
             ident = key[len(cp.TASK):]
             parents = {}
@@ -205,8 +235,18 @@ def worker(spec,key,n,started,replay=False):
             path = reporting.publish(run)
             output = {f.name:c.ref(f) for f in sorted(path.iterdir())}
             print('Report',path,flush=True)
+        elif key=='CONCAT_first':
+            output = run.execute('CONCAT',parallel.DEVICES,segment=key,guard=guard)
         else:
-            fit = run.execute(key,parallel.DEVICES,replay_command=child_command(spec,key,n),guard=guard)
+            options = {}
+            if key=='CONCAT' and 'CONCAT_first' in rows:
+                first = outputs(spec,rows,['CONCAT_first'])['CONCAT_first']
+                placement.check_compatibility(first['hardware'],expected,family,'CONCAT_first')
+                options['segment'] = first['output']
+            fit = run.execute(key,parallel.DEVICES,replay_command=child_command(spec,key,n),guard=guard,**options)
+            if key=='C03' and 'CONCAT_first' in rows:
+                checked = {}
+                qualification.equal(*(run.state(k,run.verify(k,checked)['selected']) for k in ('R00','C03')))
             output = fit['content_hash']
         guard()
     c.require(cp.load(s.root(spec),spec['content_hash'])==spec,'Release changed during the job')
@@ -219,7 +259,11 @@ def worker(spec,key,n,started,replay=False):
 def finish(spec):
     rows = state(spec)
     run = runtime(spec)
-    verified = verify(spec,rows,run)
+    if spec['scope']==cp.TECH and 'recovery' in spec['data']['resources']:
+        c.require(acceptance(spec,run)==c.parse(run.root/'accepted.json'),'Recovery acceptance changed')
+        verified = registry.FITS
+    else:
+        verified = verify(spec,rows,run)
     if spec['scope']==cp.TECH:
         cp.check_qualification(run.root/'accepted.json',c.parse(run.root/'source.json'),
                                c.parse(run.root/'environment.json'),spec['data']['limits'],spec['data']['mode'])

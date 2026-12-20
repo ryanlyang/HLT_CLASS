@@ -1,5 +1,38 @@
 # Current Handoff
 
+## 2026-12-20 Run 3 Hydra qualification recovery
+
+CPU job 368670 failed after all 60 miniature and 48 profile receipts were
+written. The archived R00 and C03 fits ran on different Pascal hosts with
+different drivers. Their input hashes and draw order agreed. Their selected
+weights differed in 213 of 252 tensors, with a maximum logit difference of
+0.001565 and no changed predicted class. The reported detached encoder
+gradient was zero. The cause remains open. The earlier handoff stopped.
+Separately the CONCAT forecast of 4,180 minutes exceeds the 2,880-minute cap.
+
+The [recovery procedure](RUN3_SCOUTING_HYDRA_RUNBOOK.md#recovery-after-job-368670)
+uses [paired recovery v1](contracts/RUN3_SCOUTING_HYDRA.md#paired-recovery-v1).
+`run3_hydra/{recovery,paired,segments}.py`, the campaign, CLI, site,
+placement, resources, scheduler, artifacts and workflow changes preserve
+the original technical root and require new approvals. Only one historical
+qualification may supply authenticated evidence. The new jobs check both
+GPU families, rerun the controls in one allocation and test an 8+7 CONCAT
+restart. Science still requires exact R00/C03 equality. No donor migration.
+
+The eight local Hydra test modules passed 104 tests with one Linux procfs
+skip on Windows, including the eight new recovery tests, real bundle and
+60-fit CPU cycle. A separate one-GPU serial exercise on real miniature
+inputs and synthetic teacher banks matched shared R00/C03 state after
+96 updates and the full/tail fixture. Continuous and resumed 15-epoch
+CONCAT trials with 192 draws per epoch matched exactly. Three local Weaver
+parity checks passed. With identical fixture inputs the original release
+and new reader reproduced the same technical plan, approval and intents.
+
+Pending publication, verification against Hydra's original receipts, new
+four-card diagnostics and CPU acceptance. No jobs submitted or final-test
+access during this change. The 60 full fits have not been released by
+this recovery path.
+
 ## 2026-12-15 Run 3 Hydra-only qualification
 
 The [active plan](plans/RUN3_SCOUTING_OFFLINE_SUPERVISION_HYDRA_IMPLEMENTATION_PLAN.md#132-evidence-sequence-before-scientific-release)

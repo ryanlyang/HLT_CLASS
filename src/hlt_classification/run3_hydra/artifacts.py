@@ -210,10 +210,20 @@ class Run:
                              f'logits differ bitwise, max absolute difference {maximum:.9g}')
         return digest
 
-    def execute(self,key,devices,*,replay_command=None,guard=None):
+    def execute(self,key,devices,*,replay_command=None,guard=None,segment=None):
+        from . import segments
+        if key==segments.KEY and 'recovery' in self.spec['data'].get('resources',{}):
+            c.require(self.scope=='development_validation' and segment is not None,
+                      'Reviewed CONCAT segment required')
         folder = self.folder(key)
         with restart.exclusive(folder):
             checked = {}
+            if segment is not None:
+                c.require(key==segments.KEY,'Unexpected segmented fit')
+                if segment!=segments.FIRST:
+                    segments.verify(self,segment)
+                else:
+                    c.require(not (folder/'fit.json').exists(),'CONCAT already published')
             if (folder/'fit.json').exists():
                 self.verify(key,checked)
                 self._retire_complete(key,checked)
@@ -232,7 +242,12 @@ class Run:
             binding = self.write(key,'parents','PARENTS',parents,id=key,train=train.signature(),
                                  validation=val.signature(),seeds=model.seeds)
             journal = self.journal(key,{'binding':binding['content_hash']})
-            winner = training.train(model,train,val,base,journal,devices,before_commit=guard)
+            if segment is None:
+                winner = training.train(model,train,val,base,journal,devices,before_commit=guard)
+            else:
+                winner = segments.train(model,train,val,base,journal,devices,segment,guard)
+                if segment==segments.FIRST:
+                    return winner
             if guard:
                 guard()
             best = winner['epoch']

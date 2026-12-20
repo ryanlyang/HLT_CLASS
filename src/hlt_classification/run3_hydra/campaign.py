@@ -36,7 +36,34 @@ def tasks(scope):
     return graph
 
 
+def graph(spec):
+    """Only the reviewed recovery profile changes the Slurm graph."""
+    scope = spec['scope']
+    result = tasks(scope)
+    if 'recovery' not in spec['data']['resources']:
+        return result
+    if scope==TECH:
+        return {**{k:[] for k in placement.MECHANICS},'paired':list(placement.MECHANICS),
+                'accept':[*placement.MECHANICS,'paired']}
+    result['CONCAT_first'] = []
+    result['CONCAT'] = ['CONCAT_first']
+    result['C03'].append('R00')
+    return result
+
+
+def gpu_request(spec,key):
+    args = placement.gpu_args(placement.family(key))
+    policy = spec['data']['resources'].get('recovery')
+    if policy and spec['scope']==SCIENCE and key in ('CONCAT_first','CONCAT','R00','C03'):
+        node = policy['node']
+        c.require(re.fullmatch('gpu[0-9]+',node),'Invalid control node')
+        args.append('--nodelist='+node)
+    return args
+
+
 def priority(name):
+    if name=='CONCAT_first':
+        return priority('CONCAT')
     if name in PRIORITY:
         return 1,PRIORITY.index(name)
     if name in registry.FITS:
@@ -72,7 +99,7 @@ def provenance(evidence,commit,limits):
 
 def command(spec,key,attempt,dependencies=()):
     d = spec['data']
-    c.require(key in tasks(spec['scope']) or key=='release','Unknown worker')
+    c.require(key in graph(spec) or key=='release','Unknown worker')
     folder = folder_for(spec,key,attempt)
     limits = d['limits']
     cpu = key in r.CPU_TASKS
@@ -80,6 +107,14 @@ def command(spec,key,attempt,dependencies=()):
     req = d['resources']['fits'].get(key,dict(memory_mib=default_ram,minutes=limits['site_minutes']))
     ram = (32768 if cpu else req['memory_mib'])
     minutes = min(1440,limits['site_minutes']) if cpu else req['minutes']
+    if 'recovery' in d['resources']:
+        if key=='paired':
+            ram = d['resources']['recovery']['memory_mib']
+        if key in ('CONCAT_first','CONCAT'):
+            info = d['resources']['fits']['CONCAT']
+            ram = info['memory_mib']
+            minutes = info['segments'][int(key=='CONCAT')]['minutes']
+            c.require(0<minutes<=limits['site_minutes'],'Invalid CONCAT allocation length')
     part = limits['cpu_partition'] if cpu else 'gpus'
     name = 'r3h_'+key
     token = spec['content_hash'][:24]+'-'+key+'-'+str(attempt)
@@ -88,7 +123,7 @@ def command(spec,key,attempt,dependencies=()):
             '--kill-on-invalid-dep=yes','--job-name='+name,'--comment='+token,'--chdir='+d['project'],
             '--output='+(folder/'slurm-%j.out').as_posix()]
     if not cpu:
-        argv.extend(placement.gpu_args(placement.family(key)))
+        argv.extend(gpu_request(spec,key))
     if dependencies:
         c.require(key=='release','Workers require already completed predecessor jobs')
         argv.append('--dependency=afterany:'+':'.join(dependencies))
@@ -105,9 +140,9 @@ def plan(spec):
     return c.record('PLAN',spec['scope'],spec['source'],dict(spec=spec['content_hash']),
                     host_memory=host_memory.policy(),placement=d['placement'],
                     root=d['root'],recipe=d['recipe'],cache=d['cache'],limits=d['limits'],
-                    resources=d['resources'],mode=d['mode'],graph=tasks(spec['scope']),
-                    priority=sorted(tasks(spec['scope']),key=priority),
-                    commands={k:command(spec,k,1) for k in tasks(spec['scope'])},
+                    resources=d['resources'],mode=d['mode'],graph=graph(spec),
+                    priority=sorted(graph(spec),key=priority),
+                    commands={k:command(spec,k,1) for k in graph(spec)},
                     release=command(spec,'release','<wave>',['<accepted-ids>']) if d['mode']=='auto' else None)
 
 
@@ -143,7 +178,7 @@ def check_qualification(path,sources,environment,limits,mode):
     return obj
 
 
-def register(root,scope,bundle,commit,limits,mode,evidence):
+def register(root,scope,bundle,commit,limits,mode,evidence,*,repair=False):
     from .population import register as population
     root = c.plain(root)
     bundle = c.plain(bundle)
@@ -153,7 +188,12 @@ def register(root,scope,bundle,commit,limits,mode,evidence):
     c.require(str(bundle)==stage.DEST and root.parent==Path(stage.HOME)/'campaigns' and
               re.fullmatch(('tech' if scope==TECH else 'science')+'_'+identity+'_r[1-9][0-9]*',root.name),
               'Unexpected dataset or campaign path. Expected prefix '+identity)
-    if scope==TECH:
+    if repair:
+        from . import recovery
+        c.require(scope==TECH and evidence is None,'Recovery is a separate qualification')
+        external = recovery.inventory(sources,environment,limits)
+        budget = recovery.budget(external,limits)
+    elif scope==TECH:
         external = provenance(c.parse(evidence),commit,limits)
         budget = r.technical(limits)
     else:
@@ -161,6 +201,9 @@ def register(root,scope,bundle,commit,limits,mode,evidence):
         budget = external['data']['admission']
     pop = population(bundle,registry.recipe(scope==TECH))
     spec = bind(root,scope,sources,environment,bundle,pop,limits,mode,budget,external)
+    if scope==SCIENCE and 'recovery' in budget:
+        from . import recovery
+        recovery.probe_pinned(spec)
     root.parent.mkdir(parents=True,exist_ok=True)
     r.headroom(root,limits,r.outstanding(budget,set(),[])+(r.BENCHMARKS if scope==TECH else 0))
     root.mkdir(mode=0o700)
@@ -172,19 +215,25 @@ def register(root,scope,bundle,commit,limits,mode,evidence):
 
 
 def load(root,expected=None):
-    from types import SimpleNamespace
     root = c.plain(root)
+    sources = site.source(site.ROOT,c.parse(root/'spec.json')['data']['commit'])
+    return validate(root,sources,site.environment(),expected)
+
+
+def validate(root,sources,env,expected=None):
+    from types import SimpleNamespace
     spec = c.parse(root/'spec.json')
     d = spec['data']
     scope = spec['scope']
-    sources = site.source(site.ROOT,d['commit'])
-    env = site.environment()
     for name,value in [('environment',env),('source',sources),('design',design())]:
         c.require(c.encode(c.parse(root/(name+'.json')))==c.encode(value),'Changed '+name)
     external = c.parse(root/'evidence.json')
     limits = d['limits']
     c.require(r.quota(**{k:v for k,v in limits.items() if k!='reserve'})==limits,'Invalid limits')
-    if scope==TECH:
+    if scope==TECH and 'recovery' in d['resources']:
+        from . import recovery
+        budget = recovery.budget(external,limits)
+    elif scope==TECH:
         provenance(external,d['commit'],limits)
         budget = r.technical(limits)
     else:

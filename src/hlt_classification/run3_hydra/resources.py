@@ -82,14 +82,18 @@ def duration(seconds):
     return math.ceil((1.25*seconds+900)/60)
 
 
-def forecast(sample):
+def forecast(sample,*,epochs=15,resume=False):
     runs = sample['runs']
     require(len(runs)==3 and all(len(r['blocks'])==4 and r['warmup']==16 and
             math.isfinite(r['export']) and r['export']>=0 and
             all(math.isfinite(v) and v>0 for v in (*r['blocks'],r['tail'],r['validation'],r['commit'],r['replay'],r['probe'],
                               r['startup'],r['build'],r['teardown'])) for r in runs),'Invalid timing record')
-    return max(r['startup']+r['build']+15*(4687*max(r['blocks'])+r['tail']+r['validation']+r['commit'])
-               +4*r['probe']+r['replay']+r['export']+r['teardown'] for r in runs)
+    # Charge each allocation for all fixed costs, even export on the first leg.
+    # For restart charge an extra full build and four checkpoint transactions
+    # (two live generations, verification, restore) before applying headroom.
+    return max(r['startup']+r['build']+epochs*(4687*max(r['blocks'])+r['tail']+r['validation']+r['commit'])
+               +4*r['probe']+r['replay']+r['export']+r['teardown']
+               +(r['build']+4*r['commit'] if resume else 0) for r in runs)
 
 
 def consumers(key):
@@ -126,7 +130,7 @@ def choose_cache(candidates,warm_times,budget=2*GIB):
     return best[1],best[2]
 
 
-def admit(samples,limits,burst):
+def admit(samples,limits,burst,*,split_concat=False):
     require(set(samples)==set(PROFILES) and burst>=limits['writers'],'Unqualified read concurrency')
     warm_times,results,cache = {},{},{}
     for key in FITS:
@@ -162,8 +166,23 @@ def admit(samples,limits,burst):
         seconds = warm_times[k]+sum(max(0,cache[p]['cold']-cache[p]['warm'])
                                     for p in consumers(k) if p not in active)
         minutes = duration(seconds)
-        require(minutes<=limits['site_minutes'],f'{k} exceeds walltime limit, qualified segments needed')
-        paths[k] = seconds+max((paths[p] for p in FITS[k].parents),default=0)
+        if split_concat and k=='CONCAT':
+            require(not rebuild,'Unexpected CONCAT rebuild')
+            legs = []
+            for first,last in ((1,8),(9,15)):
+                estimate = forecast(samples[k],epochs=last-first+1,resume=first>1)
+                legs.append(dict(first=first,last=last,seconds=estimate,minutes=duration(estimate)))
+                require(legs[-1]['minutes']<=limits['site_minutes'],
+                        f'CONCAT epochs {first}-{last} exceed walltime limit')
+            info['segments'] = legs
+            seconds = sum(x['seconds'] for x in legs)
+            minutes = sum(x['minutes'] for x in legs)
+        else:
+            require(minutes<=limits['site_minutes'],f'{k} exceeds walltime limit, qualified segments needed')
+        predecessors = FITS[k].parents
+        if split_concat and k=='C03':
+            predecessors = (*predecessors,'R00')
+        paths[k] = seconds+max((paths[p] for p in predecessors),default=0)
         info.update(seconds=seconds,minutes=minutes,extra_fraction=overhead.get(k,0.))
     cache_bytes = sum(cache[k]['peak_bytes'] for k in active)
     return dict(fits=results,cache=list(CORE)+active,cache_bytes=cache_bytes,

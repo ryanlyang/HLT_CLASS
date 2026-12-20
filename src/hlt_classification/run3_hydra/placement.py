@@ -28,6 +28,8 @@ TURING_FITS = frozenset("""
 
 
 def family(key):
+    if key in ('paired','CONCAT_first'):
+        return PASCAL
     if key in MECHANICS:
         return MECHANICS[key]
     fit = key.removeprefix('profile-')

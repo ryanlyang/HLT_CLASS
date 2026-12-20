@@ -22,8 +22,14 @@ def git(project,*args):
 
 
 def source(project,commit):
+    c.require(ROOT==c.plain(project),'Require exact clean detached project')
+    return snapshot(project,commit)
+
+
+def snapshot(project,commit):
+    """Hash a detached worktree without importing anything from it."""
     project = c.plain(project)
-    c.require(ROOT==project and re.fullmatch('[0-9a-f]{40}',commit) and git(project,'rev-parse','HEAD')==commit
+    c.require(re.fullmatch('[0-9a-f]{40}',commit) and git(project,'rev-parse','HEAD')==commit
               and git(project,'rev-parse','--abbrev-ref','HEAD')=='HEAD' and
               not git(project,'status','--porcelain','--untracked-files=all'),'Require exact clean detached project')
     git(project,'merge-base','--is-ancestor',commit,'origin/main')
