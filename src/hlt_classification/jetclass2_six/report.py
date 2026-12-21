@@ -56,7 +56,7 @@ def compare(root,spec,view):
         for row in rows:
             key=row["exposure"]["identity_order_sha256"]
             cfg.require(orders.setdefault(row["epoch"],key)==key,"TRAIN draws differ")
-        path=inputs.folder(root,view,stage)
+        path=inputs.folder(root,view,stage,spec)
         if stage in cfg.EXPORT:
             files.verified(path,fits[stage]["bank"],"train.npz")
     meta={}
@@ -64,7 +64,7 @@ def compare(root,spec,view):
     for mode in cfg.READOUTS:
         scores,epochs={},{}
         for stage,fit in fits.items():
-            path=inputs.folder(root,view,stage)
+            path=inputs.folder(root,view,stage,spec)
             sel=fit["selected"][mode]
             epochs[stage]=sel["epoch"]
             files.verified(path,sel["checkpoint"],mode+".pt")
@@ -79,7 +79,7 @@ def compare(root,spec,view):
             recovery._compare_metrics(histories[stage][epochs[stage]-1][mode],m,"")
         results[mode]=dict(epochs=epochs,regions=by_bin)
     folder=root/view
-    owner=view if spec["layout"]=="mini" else view+"_report"
+    owner=view if cfg.is_mini(spec["layout"]) else view+"_report"
     diagnostic=views.read(root,spec,view,"hlt")["summary"]
     path=folder/"results.txt"
     c.atomic(path,render(view,results).encode())
@@ -89,6 +89,16 @@ def compare(root,spec,view):
                      text=files.ref(path),pairing={k:c.digest(a.tobytes()) for k,a in meta.items()})
 
 
+def summary_views(root,spec):
+    for view in cfg.strategies(spec["layout"]):
+        yield root,spec,view
+    if spec["layout"]=="weaker":
+        from . import revision
+        old=revision.original(spec)
+        for view in cfg.RETAINED:
+            yield revision.ROOT,old,view
+
+
 def summary(root,spec):
     lines=["Public JetClass-II | development validation | one seed | exploratory",
            "Linear R50 recovery (%) for DE000 and DirectKD with matched readouts.",
@@ -96,19 +106,24 @@ def summary(root,spec):
     parent=dict(spec=spec["content_hash"])
     resources={}
     pairing=None
-    for view in cfg.VIEWS:
-        obj=c.read_record(root/view/"results.json","REPORT")
-        owner=view if spec["layout"]=="mini" else view+"_report"
-        cfg.require(obj["view"]==view and obj["job"]==c.job_for(root,spec,owner)
-                    and obj["parents"]["spec"]==spec["content_hash"]
+    if spec["layout"]=="weaker":
+        lines.insert(1,"W marks weaker replacements. Crowd and Combined retain the original settings.")
+    for folder,run,view in summary_views(root,spec):
+        obj=c.read_record(folder/view/"results.json","REPORT")
+        owner=view if cfg.is_mini(run["layout"]) else view+"_report"
+        cfg.require(obj["view"]==view and obj["job"]==c.job_for(folder,run,owner)
+                    and obj["parents"]["spec"]==run["content_hash"]
                     and pairing in (None,obj["pairing"]),"Report lineage mismatch")
         pairing=obj["pairing"]
-        files.verified(root/view,obj["text"],"results.txt")
+        files.verified(folder/view,obj["text"],"results.txt")
         parent[view]=obj["content_hash"]
         for stage in cfg.TEACHERS:
-            fit=inputs.result(root,spec,view,stage)
+            fit=inputs.result(folder,run,view,stage)
             cfg.require(fit["content_hash"]==obj["parents"][stage],"Changed fit")
-            task,rows=inputs.history(root,spec,view,stage)
+            task,rows=inputs.history(folder,run,view,stage)
+            if stage=="OFFLINE":
+                cfg.require(parent.setdefault("OFFLINE",fit["content_hash"])==fit["content_hash"],
+                            "Inconsistent shared baseline")
             resources[cfg.task(view,stage)]=dict(card=task["card"],stage=stage,peak=fit["peak_reserved"],
                     total=fit["card_bytes"],tokens=fit["longest_train"],scratch=task["scratch_bytes"],
                     train=rows[-1]["train_seconds"],validation=rows[-1]["validation_seconds"],
@@ -120,7 +135,7 @@ def summary(root,spec):
                 lines.append(f"{view:<11}{mode:<9}{student:<9}"+"".join(
                     f"{fmt(comparison[k]['recovery_pct'][student]):>10}" for k in metrics))
     lines.extend(["n/a indicates unavailable recovery. See each strategy's results.txt for denominators.",
-                  "Miniature outputs only check execution." if spec["layout"]=="mini" else
+                  "Miniature outputs only check execution." if cfg.is_mini(spec["layout"]) else
                   "Do not select detector realism by recovery. The test set is sealed."])
     path=root/"results.txt"
     c.atomic(path,("\n".join(lines)+"\n").encode())

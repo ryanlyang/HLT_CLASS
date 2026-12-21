@@ -29,6 +29,15 @@ LAYOUTS = {
     "alternate": ("pro6000","a6000","1080","2080","2080","2080"),
     "mini": ("pro6000","a6000","1080","2080","a6000","2080"),
 }
+# Replacement views use new names even when reported beside the original controls.
+WEAK = ("DirectW", "SoftW", "IPW", "CellsW")
+WEAK_LAYOUTS = {"weakmini": ("pro6000","a6000","2080","2080"),
+                "weaker": ("pro6000","a6000","2080","2080")}
+RETAINED = {"Crowd": "370797", "Combined": "370821"}
+WEAK_SOFT = dict(P_KEEP=.45, P_KEEP_HI=.25)
+WEAK_CHANGES = {"DirectW": dict(P_KEEP=.50, P_KEEP_HI=.30),
+                "SoftW": WEAK_SOFT, "IPW": WEAK_SOFT,
+                "CellsW": {**WEAK_SOFT, "CELL_HAD": .1305, "CELL_EM": .02625}}
 READOUTS = ("raw","ema")
 STOP = 3
 BATCH = 512
@@ -42,7 +51,19 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def is_mini(layout):
+    return layout in ("mini", "weakmini")
+
+
+def strategies(layout):
+    require(layout in LAYOUTS or layout in WEAK_LAYOUTS, "Invalid study layout")
+    return WEAK if layout in WEAK_LAYOUTS else VIEWS
+
+
 def rules(view):
+    if view in WEAK:
+        return dict(preset="cms-jetclass-direct", overrides=WEAK_CHANGES[view],
+                    ip_steps_mm=[.02,.05] if view=="IPW" else None)
     return dict(preset="cms-jetclass-direct", overrides=CHANGES[view],
                 ip_steps_mm=IP if view in ("IP","Combined") else None)
 
@@ -57,17 +78,19 @@ def cap(stage, mini):
 
 
 def task(view, stage):
-    require(view in VIEWS and stage in TEACHERS, "Unregistered task")
+    require(view in VIEWS+WEAK and stage in TEACHERS, "Unregistered task")
     return "OFFLINE" if stage == "OFFLINE" else view+"_"+stage
 
 
 def plan(layout):
     """DAG insertion order is topological. Each tuple is (GPU profile, parents)."""
-    mini = layout == "mini"
+    mini = is_mini(layout)
     nodes = {"prepare": (None, ())}
-    nodes["OFFLINE"] = ("a6000", ("prepare",))
-    require(len(VIEWS)==len(LAYOUTS[layout]),"Incomplete layout")
-    for view, card in zip(VIEWS, LAYOUTS[layout]):
+    reuse = layout=="weaker"
+    if not reuse:
+        nodes["OFFLINE"] = ("a6000", ("prepare",))
+    cards = (WEAK_LAYOUTS if layout in WEAK_LAYOUTS else LAYOUTS)[layout]
+    for view, card in zip(strategies(layout), cards, strict=True):
         if mini:
             nodes[view] = (card, ("OFFLINE",))
             continue
@@ -77,18 +100,18 @@ def plan(layout):
         nodes[half] = (None, (trigger,))
         for stage in STAGES:
             deps = [half if stage == "DE050" else trigger]
-            deps.extend(task(view, name) for name in TEACHERS[stage])
+            deps.extend(task(view, name) for name in TEACHERS[stage] if not (reuse and name=="OFFLINE"))
             nodes[task(view, stage)] = (card, tuple(deps))
-        nodes[view+"_report"] = (None, tuple(task(view,n) for n in (*STAGES,"OFFLINE")))
-    nodes["summary"] = (None, tuple(v if mini else v+"_report" for v in VIEWS))
+        nodes[view+"_report"] = (None, tuple(task(view,n) for n in (STAGES if reuse else (*STAGES,"OFFLINE"))))
+    nodes["summary"] = (None, tuple(v if mini else v+"_report" for v in strategies(layout)))
     return nodes
 
 
 def design(layout):
-    mini = layout == "mini"
+    mini = is_mini(layout)
     return dict(layout=layout, graph={k:dict(card=c, parents=list(p)) for k,(c,p) in plan(layout).items()},
                 counts={"train":5760,"validation":576} if mini else SIZE,
-                recipes={v:rules(v) for v in VIEWS}, caps={s:cap(s,mini) for s in TEACHERS},
+                recipes={v:rules(v) for v in strategies(layout)}, caps={s:cap(s,mini) for s in TEACHERS},
                 teachers={k:list(v) for k,v in TEACHERS.items()}, seed=SEED,
                 batch=BATCH, group={s:micro(s) for s in TEACHERS}, ema_decay=EMA,
                 draws=1536 if mini else DRAWS, patience=STOP, selector=SELECTION,

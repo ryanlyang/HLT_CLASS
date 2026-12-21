@@ -44,7 +44,7 @@ def build():
     return path,key
 
 
-def receive(base,key,size,digest,action):
+def receive(base,key,size,digest,action,approval=None):
     import hashlib
     import io
     import os
@@ -77,8 +77,36 @@ def receive(base,key,size,digest,action):
             if (target/name).resolve()!=target/name or (target/name).read_bytes()!=z.read(name):
                 raise ValueError("Unverified source "+name)
     print("Verified six-strategy source",key,flush=True)
-    subprocess.run(["/usr/bin/python3","-I","-B","-u",str(target/"scripts/queue_jetclass2_six.py"),
-                    action,key],cwd=target,check=True)
+    cli=["/usr/bin/python3","-I","-B","-u",str(target/"scripts/queue_jetclass2_six.py")]
+    if approval is None:
+        subprocess.run(cli+[action,key],cwd=target,check=True)
+        return
+    import time
+    commit,token=approval
+    if action!="qualify" or token!="AUTHORIZE_PUBLIC_JC2_WEAKER_FOUR_V2":
+        raise ValueError("Unexpected operation")
+    out=Path(base)/"runs"/("six_"+key[:16]+"_r1")
+    if os.path.lexists(out):
+        raise FileExistsError("Inspect existing campaign "+str(out))
+    log=target.parent/"runs"/(out.name+".launch.log")
+    # Detach the two steps together. Only a successful qualification can trigger submission.
+    runner=("import json,subprocess,sys; a,b=json.loads(sys.argv[1]); "
+            "subprocess.run(a,check=True); subprocess.run(b,check=True)")
+    import json
+    steps=[cli+["qualify",key,"--layout","weaker"],
+           cli+["submit",key,"--layout","weaker","--pushed-commit",commit,"--authorize",token]]
+    with log.open("xb") as f:
+        proc=subprocess.Popen(["/usr/bin/python3","-I","-B","-u","-c",runner,json.dumps(steps)],
+                              cwd=target,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,
+                              start_new_session=True)
+    print("Detached replacement controller",proc.pid,log,flush=True)
+    with log.open() as f:
+        while proc.poll() is None:
+            print(f.read(),end="",flush=True)
+            time.sleep(2)
+        print(f.read(),end="",flush=True)
+    if proc.returncode:
+        raise RuntimeError("Check the saved log and job receipts before retrying")
 
 
 def stage(action):
@@ -87,8 +115,12 @@ def stage(action):
     print("Release",key,"archive",path,flush=True)
     if action=="local":
         return
+    transfer(path,key,action)
+
+
+def transfer(path,key,action,approval=None):
     data=path.read_bytes()
-    args=(cfg.BASE,key,len(data),c.digest(data),action)
+    args=(cfg.BASE,key,len(data),c.digest(data),action,approval)
     script=inspect.getsource(receive)+"\nreceive(*"+repr(args)+")\n"
     blob=base64.b64encode(zlib.compress(script.encode())).decode()
     remote=shlex.join(["/usr/bin/python3","-I","-u","-B","-c",

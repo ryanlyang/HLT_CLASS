@@ -20,7 +20,7 @@ from . import contracts as c, design as cfg, inputs
 
 
 def recipe(spec,stage):
-    r=base.recipe(spec["layout"]=="mini")
+    r=base.recipe(cfg.is_mini(spec["layout"]))
     aux=files.recipe("pilot")
     r.update({k:aux[k] for k in ("embedding","embedding_weight","logit_weight",
                                  "kd_temperature","contrastive")})

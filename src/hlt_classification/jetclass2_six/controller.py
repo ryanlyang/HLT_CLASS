@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import time
 
-from . import contracts as c, design as cfg
+from . import contracts as c, design as cfg, revision
 
 AUTH="AUTHORIZE_PUBLIC_JC2_SIX_FULL_V1"
 BASE=Path(cfg.BASE)
@@ -19,10 +19,11 @@ CARDS=cfg.CARDS
 def options(project,root,spec,task):
     node=spec["design"]["graph"][task]
     card=node["card"]
-    mini=spec["layout"]=="mini"
+    mini=cfg.is_mini(spec["layout"])
     prepare=task=="prepare" or task.endswith(("_views","_half"))
+    prefix="jcW_" if spec["layout"] in cfg.WEAK_LAYOUTS else "jc6_"
     args=["--account=default","--qos=normal","--nodes=1","--ntasks=1",
-          "--export=NONE","--no-requeue","--chdir="+str(project),"--job-name=jc6_"+task,
+          "--export=NONE","--no-requeue","--chdir="+str(project),"--job-name="+prefix+task,
           "--output="+str(root/(task+"-%j.out"))]
     if card:
         gres,width,_=CARDS[card]
@@ -61,7 +62,8 @@ def dry(project,root,spec):
 
 def check_authorization(root,spec):
     auth=c.read_record(root/"authorization.json","AUTH")
-    cfg.require(spec["layout"] in ("preferred","alternate") and auth["token"]==AUTH
+    token=revision.AUTH if spec["layout"]=="weaker" else AUTH
+    cfg.require(spec["layout"] in ("preferred","alternate","weaker") and auth["token"]==token
                 and re.fullmatch("[0-9a-f]{40}",auth["pushed_commit"])
                 and auth["parents"]["spec"]==spec["content_hash"],"Full campaign is locked")
     accepted=c.read_record(root.parent/"qualified.json","QUALIFIED",auth["parents"]["qualified"])
@@ -72,14 +74,17 @@ def check_authorization(root,spec):
 
 
 def submit(project,root,spec):
-    mini=spec["layout"]=="mini"
+    mini=cfg.is_mini(spec["layout"])
     if not mini:
         check_authorization(root,spec)
     tasks=graph(project,root,spec)
     cfg.require(c.read_record(root/"spec.json","SPEC")==spec,"Changed registration")
+    external=revision.external_jobs(spec,"summary")
     jobs={}
     for task,item in tasks.items():
         ids=[jobs[k] for k in item["parents"]]
+        if task=="summary":
+            ids.extend(external)
         args=(["--dependency=afterok:"+":".join(ids),"--kill-on-invalid-dep=yes"] if ids else [])
         # An intent without a receipt is ambiguous. Never blindly repeat sbatch.
         c.publish(root/"intents"/(task+".json"),"INTENT",dict(spec=spec["content_hash"]),
@@ -94,7 +99,7 @@ def submit(project,root,spec):
 
 
 def poll(root,spec):
-    jobs={c.job_for(root,spec,t):t for t in cfg.plan("mini")}
+    jobs={c.job_for(root,spec,t):t for t in cfg.plan(spec["layout"])}
     prev=None
     for _ in range(1440):
         state=command("sacct","-X","-n","-P","-j",",".join(jobs),"--format=JobID,State,ExitCode,Elapsed,NodeList")
@@ -118,10 +123,13 @@ def poll(root,spec):
     raise TimeoutError("Qualification pending. Use watch on this release.")
 
 
-def resources(summary,free):
+def resources(summary,free,layout="mini"):
     stats=summary["resources"]
-    expected={"OFFLINE"}|{cfg.task(v,s) for v in cfg.VIEWS for s in cfg.STAGES}
-    cfg.require(set(stats)==expected and {x["card"] for x in stats.values()}==set(CARDS),
+    expected={"OFFLINE":"a6000"}
+    for view,(card,_) in cfg.plan(layout).items():
+        if view in cfg.strategies(layout):
+            expected.update({cfg.task(view,s):card for s in cfg.STAGES})
+    cfg.require({k:r["card"] for k,r in stats.items()}==expected,
                 "Incomplete GPU evidence")
     # Estimates include both validation passes, a selected-state replay and teacher export.
     estimates={}
@@ -136,41 +144,48 @@ def resources(summary,free):
                              tokens=row["tokens"],card=row["card"])
     # At most 13 compressed collections, 19 TRAIN banks, 62 validation
     # files, checkpoints, logs, metadata and room for other users' workloads.
-    cfg.require(free>=28*2**30,"Need 28 GiB free in the Hydra home filesystem")
+    minimum=20 if layout=="weakmini" else 28
+    cfg.require(free>=minimum*2**30,f"Need {minimum} GiB free in the Hydra home filesystem")
     return estimates
 
 
 def qualify(project,out,source,spec):
-    root=out/"mini"
+    root=out/spec["layout"]
     records=poll(root,spec)
     result=c.read_record(root/"summary.json","SUMMARY")
     cfg.require(result["job"]==c.job_for(root,spec,"summary") and
                 result["parents"]["spec"]==spec["content_hash"],"Foreign miniature")
-    estimates=resources(result,shutil.disk_usage(out).free)
+    estimates=resources(result,shutil.disk_usage(out).free,spec["layout"])
     for task,item in estimates.items():
         print("MEASURED",task,item,flush=True)
     parent=dict(source=source,summary=result["content_hash"])
     checks={}
-    for layout in ("preferred","alternate"):
+    for layout in (("weaker",) if spec["layout"]=="weakmini" else ("preferred","alternate")):
         full=c.specification(project,layout,source,parent["summary"])
+        if layout=="weaker":
+            revision.original(full)
+            print("Retained report dependencies",revision.external_jobs(full,"summary"),flush=True)
         checks[layout]=dry(project,out/layout,full)
     obj=c.publish(out/"qualified.json","QUALIFIED",parent,estimates=estimates,dry=checks,accounting=records)
-    print("QUALIFIED",obj["content_hash"],"31 miniature fits, 51 test-only requests per layout. No full jobs.",flush=True)
+    print("QUALIFIED",obj["content_hash"],len(estimates),"miniature fits, dry layouts",list(checks),flush=True)
 
 
 def progress(root,spec):
     print("Development validation | provisional best per readout | recovery uses current anchors")
     print("Stage                   Mode  Done  Best   Accuracy   Macro AUC  AUCrec    R50 bb/cc/ss/qq/gg     R50 recovery (%)")
     best={}
-    for name in ("OFFLINE",*(cfg.task(v,s) for v in cfg.VIEWS for s in cfg.STAGES)):
-        path=root/"fits"/name
+    for name in ("OFFLINE",*(cfg.task(v,s) for v in cfg.strategies(spec["layout"]) for s in cfg.STAGES)):
+        folder,run=root,spec
+        if spec["layout"]=="weaker" and name=="OFFLINE":
+            folder,run=revision.ROOT,revision.original(spec)
+        path=folder/"fits"/name
         if not (path/"stage.json").is_file():
             continue
         stage=c.read_record(path/"stage.json","STAGE")
         view=stage["view"] or "Direct"
         n=stage["stage"]
-        cfg.require(stage["parents"]["spec"]==spec["content_hash"] and cfg.task(view,n)==name and
-                    stage["job"]==c.stage_job(root,spec,view,n),"Unbound stage")
+        cfg.require(stage["parents"]["spec"]==run["content_hash"] and cfg.task(view,n)==name and
+                    stage["job"]==c.stage_job(folder,run,view,n),"Unbound stage")
         rows=[]
         for epoch in range(1,spec["design"]["caps"][n]+1):
             file=path/f"epoch_{epoch:02d}.json"
@@ -203,7 +218,7 @@ def main(project):
     p=argparse.ArgumentParser()
     p.add_argument("action",choices=("qualify","watch","status","submit"))
     p.add_argument("source")
-    p.add_argument("--layout",choices=cfg.LAYOUTS,default="preferred")
+    p.add_argument("--layout",choices=(*cfg.LAYOUTS,*cfg.WEAK_LAYOUTS),default="preferred")
     p.add_argument("--authorize")
     p.add_argument("--pushed-commit")
     a=p.parse_args()
@@ -219,9 +234,11 @@ def main(project):
     if a.action=="status":
         root=out/a.layout
         return progress(root,c.read_record(root/"spec.json","SPEC"))
-    mini=c.specification(project,"mini",a.source)
+    weak=a.layout in cfg.WEAK_LAYOUTS
+    miniature="weakmini" if weak else "mini"
+    mini=c.specification(project,miniature,a.source)
     if a.action in ("watch","qualify"):
-        root=out/"mini"
+        root=out/miniature
         if a.action=="qualify":
             cfg.require(shutil.disk_usage(BASE).free>=3*2**30,"Insufficient miniature space")
             out.mkdir(exist_ok=False)
@@ -236,13 +253,16 @@ def main(project):
         else:
             print("Already qualified",c.read_record(out/"qualified.json","QUALIFIED")["content_hash"])
         return
-    cfg.require(a.authorize==AUTH and re.fullmatch("[0-9a-f]{40}",a.pushed_commit or "")
-                and a.layout!="mini","Full queue requires explicit authorization and exact pushed source")
+    cfg.require(a.authorize==(revision.AUTH if weak else AUTH) and re.fullmatch("[0-9a-f]{40}",a.pushed_commit or "")
+                and not cfg.is_mini(a.layout),"Full queue requires explicit authorization and exact pushed source")
     accepted=c.read_record(out/"qualified.json","QUALIFIED")
-    result=c.read_record(out/"mini"/"summary.json","SUMMARY",accepted["parents"]["summary"])
-    resources(result,shutil.disk_usage(out).free)
+    result=c.read_record(out/miniature/"summary.json","SUMMARY",accepted["parents"]["summary"])
+    resources(result,shutil.disk_usage(out).free,miniature)
     spec=c.specification(project,a.layout,a.source,result["content_hash"])
     root=out/a.layout
+    if weak:
+        revision.original(spec)
+        revision.external_jobs(spec,"summary")
     cfg.require(accepted["dry"][a.layout]["graph"]==graph(project,root,spec),"Changed full graph")
     check=dry(project,root,spec)
     c.atomic(out/"full_claim",a.layout.encode())
@@ -251,4 +271,6 @@ def main(project):
     c.atomic(root/"dry.json",c.canonical(check))
     c.publish(root/"authorization.json","AUTH",dict(spec=spec["content_hash"],qualified=accepted["content_hash"]),
               token=a.authorize,pushed_commit=a.pushed_commit)
-    submit(project,root,spec)
+    jobs=submit(project,root,spec)
+    if weak:
+        revision.confirm(root,spec,jobs)

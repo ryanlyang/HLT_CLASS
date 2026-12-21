@@ -1,5 +1,46 @@
 # Current Handoff
 
+## 2026-12-21 Four public JetClass-II replacement ladders
+
+The owner retired the original Direct, Soft, IP and Cells settings.
+Hydra confirmed 17 cancellations by exact bound ID. Soft CONCAT, Cells
+CONCAT and Cells DirectKD were running. Slurm also cancelled summary
+370822 when its dependencies became invalid. Crowd and Combined kept
+their original jobs. No completed artifacts were removed. See the
+[replacement plan](plans/JETCLASS2_PUBLIC_WEAKER_HYDRA.md) and local
+`artifacts/jc2_six_v1/stop_1.log`.
+
+The v2 SPEC and launcher reuse OFFLINE 370773 and schedule 20 new fits.
+102 existing and seven new local tests passed. The real development
+miniature retained 137,559 charged particles for DirectW and 139,620
+for SoftW, IPW and CellsW, versus 126,836 for original Direct.
+These counts cover 6,336 jets. No new donor or final-test access.
+Full launch requires a successful Hydra qualification and dry review.
+
+## 2026-12-20 Public JetClass-II six-strategy Hydra submission
+
+The preferred layout was authorized and submitted once. GitHub main
+contained `9781047f0910a9f1413fe8470aa1ced63c6f4035` at submission.
+All 107 packaged code files matched the pushed commit. The 24 campaign
+tests passed again, including both public development input checks.
+The code, release and v1 contracts from qualification were unchanged.
+
+Hydra verified qualification and repeated all 51 dry-run requests. The
+spec hash is `a62845d2a65467aae02b9a8c32d16cc5565fdd0d99d84e654da60c67e672e28e`.
+All 51 job receipts matched Slurm, including the 127 afterok links
+and the GPU requests. At the submission check, preparation 370772 was
+running on echidna and the remaining 50 jobs were dependency-pending.
+Shared OFFLINE is 370773. The six DE000 jobs in Direct, Soft, Crowd, IP,
+Cells and Combined order are 370780, 370788, 370796, 370804, 370812 and
+370820. Summary is 370822. The alternate was left unsubmitted. The final
+test remains sealed.
+
+The Hydra output directory is
+`/cs/home/rlyang/hlt_u100_pairs/jetclass2_trigger/runs/six_6751f1bfbdfea137_r1/preferred`.
+The local transcript is `artifacts/jc2_six_v1/full_launch_1.log`.
+Follow progress with the [plan's status command](plans/JETCLASS2_PUBLIC_SIX_HYDRA.md)
+using `--layout preferred`. Do not launch again.
+
 ## 2026-12-20 Public JetClass-II six-strategy Hydra qualification
 
 The [campaign plan](plans/JETCLASS2_PUBLIC_SIX_HYDRA.md) covers one new

@@ -16,7 +16,7 @@ def build_pair(root,spec,bundle,project,view):
 def run(project,root,task,key,card):
     spec=c.read_record(root/"spec.json","SPEC")
     layout=spec["layout"]
-    mini=layout=="mini"
+    mini=cfg.is_mini(layout)
     cfg.require(spec==c.specification(project,layout,key,spec["parents"]["qualification"])
                 and root==Path(cfg.BASE)/"runs"/("six_"+key[:16]+"_r1")/layout
                 and os.environ["SLURM_JOB_ID"]==c.job_for(root,spec,task)
@@ -28,10 +28,14 @@ def run(project,root,task,key,card):
     if task=="prepare" or task.endswith(("_views","_half")):
         from . import views
         if task=="prepare":
-            views.prepare(root,spec,bundle,project,None,"offline",8)
+            if layout in cfg.WEAK_LAYOUTS:
+                from .revision import validate_offline
+                validate_offline(None if mini else spec)
+            if layout!="weaker":
+                views.prepare(root,spec,bundle,project,None,"offline",8)
             if mini:
                 with ProcessPoolExecutor(max_workers=6) as pool:
-                    jobs=[pool.submit(build_pair,root,spec,bundle,project,v) for v in cfg.VIEWS]
+                    jobs=[pool.submit(build_pair,root,spec,bundle,project,v) for v in cfg.strategies(layout)]
                     for job in jobs:
                         job.result()
         else:
@@ -47,7 +51,7 @@ def run(project,root,task,key,card):
         return
     from . import training
     if task=="OFFLINE":
-        training.fit(root,spec,"Direct",task,card)
+        training.fit(root,spec,cfg.strategies(layout)[0],task,card)
     elif mini:
         from . import report
         for stage in cfg.STAGES:

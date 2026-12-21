@@ -16,11 +16,14 @@ def sources(root,spec,view,stage):
     result={}
     for kind in INPUTS[stage]:
         v=None if kind=="offline" else view
-        result[kind]=(views.folder_for(root,v,kind),views.read(root,spec,v,kind))
+        result[kind]=(views.folder_for(root,v,kind,spec),views.read(root,spec,v,kind))
     return result
 
 
-def folder(root,view,stage):
+def folder(root,view,stage,spec=None):
+    if stage=="OFFLINE" and spec and spec["layout"]=="weaker":
+        from .revision import ROOT
+        return ROOT/"fits"/"OFFLINE"
     return root/"fits"/cfg.task(view,stage)
 
 
@@ -40,6 +43,9 @@ def stopped(rows):
 
 
 def history(root,spec,view,stage):
+    if stage=="OFFLINE" and spec["layout"]=="weaker":
+        from . import revision
+        return history(revision.ROOT,revision.original(spec),"Direct",stage)
     path=folder(root,view,stage)
     task=c.read_record(path/"stage.json","STAGE")
     cfg.require(task["parents"]==parents(root,spec,view,stage) and task["stage"]==stage
@@ -59,6 +65,11 @@ def history(root,spec,view,stage):
 
 
 def result(root,spec,view,stage):
+    if stage=="OFFLINE" and spec["layout"]=="weaker":
+        from . import revision
+        fit=result(revision.ROOT,revision.original(spec),"Direct",stage)
+        cfg.require(fit["content_hash"]==revision.OFFLINE,"Wrong OFFLINE result")
+        return fit
     task,rows=history(root,spec,view,stage)
     fit=c.read_record(folder(root,view,stage)/"fit.json","FIT")
     cfg.require((len(rows)==spec["design"]["caps"][stage] or stopped(rows)) and
@@ -123,7 +134,7 @@ def cache(root,spec,view,stage,scratch):
                     and len(np.unique(sample.ids,axis=0))==len(sample.ids),"Wrong split")
         for teacher in teachers:
             fit=result(root,spec,view,teacher)
-            path=folder(root,view,teacher)
+            path=folder(root,view,teacher,spec)
             raw=fit["selected"]["raw"]
             files.verified(path,raw["checkpoint"],"raw.pt")
             if role=="train":

@@ -82,7 +82,7 @@ def recipe(folder):
 
 
 def make(args):
-    bundle, project, root, kind, view, row, source, offrow, hrow = args
+    bundle, project, root, kind, view, row, source, offrow, hrow, offline_folder = args
     i = row["index"]
     if kind=="offline":
         with np.load(pv.offline_path(bundle,source),allow_pickle=False) as f:
@@ -90,7 +90,7 @@ def make(args):
         ids = d.split_registry.unpack_entries(row["mask"],100000)
         a = pv.slice_rows(original,np.searchsorted(original["entries"],ids))
     else:
-        parent = stored(root/"offline",offrow)
+        parent = stored(offline_folder,offrow)
         if kind=="half":
             hlt = stored(root/view/"hlt",hrow)
             cfg.require(all(np.array_equal(hlt[k],parent[k]) for k in ("entries","labels","pt")),
@@ -107,20 +107,26 @@ def make(args):
                                 maximum=int(np.diff(a["offsets"]).max())),diagnostics=stats(a))
 
 
-def folder_for(root,view,kind):
-    cfg.require((view in cfg.VIEWS and kind in ("hlt","half")) or
+def folder_for(root,view,kind,spec=None):
+    if kind=="offline" and view is None and spec and spec["layout"]=="weaker":
+        from .revision import ROOT
+        return ROOT/"offline"
+    cfg.require((view in cfg.VIEWS+cfg.WEAK and kind in ("hlt","half")) or
                 (view is None and kind=="offline"),"Unexpected view")
     return root/kind if view is None else root/view/kind
 
 
 def owner(spec,view,kind):
-    if spec["layout"]=="mini" or kind=="offline":
+    if cfg.is_mini(spec["layout"]) or kind=="offline":
         return "prepare"
     return view+("_views" if kind=="hlt" else "_half")
 
 
 def read(root,spec,view,kind):
     from .contracts import read_record, job_for
+    if spec["layout"]=="weaker" and kind=="offline":
+        from . import revision
+        return read(revision.ROOT,revision.original(spec),view,kind)
     folder = folder_for(root,view,kind)
     obj = read_record(folder/"manifest.json","VIEW")
     parents = {"spec":spec["content_hash"]}
@@ -142,7 +148,7 @@ def prepare(root,spec,bundle,project,view,kind,workers):
     folder.mkdir(parents=True,exist_ok=False)
     manifest = src.registered(bundle,cfg.BUNDLE)
     selection = d.read(project/"membership.json",cfg.PREFIX+"MEMBERSHIP/v1",cfg.MEMBERSHIP)
-    cfg.require(membership.validate(selection,manifest,spec["layout"]=="mini")==spec["membership"],
+    cfg.require(membership.validate(selection,manifest,cfg.is_mini(spec["layout"]))==spec["membership"],
                 "Changed membership")
     parents = {"spec":spec["content_hash"]}
     rows = spec["membership"]["rows"]
@@ -153,7 +159,8 @@ def prepare(root,spec,bundle,project,view,kind,workers):
     if kind=="half":
         previous = read(root,spec,view,"hlt")
         parents["hlt"],hlt = previous["content_hash"],previous["rows"]
-    args = [(bundle,project,root,kind,view,r,manifest["shards"][r["index"]],o,h)
+    offline_folder = folder_for(root,None,"offline",spec)
+    args = [(bundle,project,root,kind,view,r,manifest["shards"][r["index"]],o,h,offline_folder)
             for r,o,h in zip(rows,off,hlt,strict=True)]
     with (ProcessPoolExecutor(max_workers=workers) if workers>1 else nullcontext()) as executor:
         output = []
