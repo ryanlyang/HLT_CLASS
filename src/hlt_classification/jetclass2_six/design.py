@@ -1,0 +1,96 @@
+"""Frozen scientific choices and task graph. Importable on a login node."""
+from __future__ import annotations
+
+BUNDLE = "8501680ca0bb83e36f8378034b15fd17bef16af1cf22ce30da7f0a38c9790200"
+BASELINE = "d0aeb9e1a79d6fef1a459499d8e1d1c66502788808270bf2e4c9f87d30837d06"
+PREFIX = "JETCLASS2_TRIGGER_SIX_"
+MEMBERSHIP = "9653af03ee34e6ba5c8938eba58e36b35823af16cbd80172270da26672653f72"
+BASE = "/cs/home/rlyang/hlt_u100_pairs/jetclass2_trigger"
+SEED = 12345
+SIZE = {"train": 500_000, "validation": 200_000}
+# Loukas's Direct preset is untouched. Only the following settings differ.
+SOFT = dict(P_KEEP=.55, P_KEEP_HI=.35)
+CROWD = dict(DR_MIN=.005)
+CELLS = dict(CELL_HAD=.174, CELL_EM=.035)
+IP = [.04, .10]
+CHANGES = {"Direct": {}, "Soft": SOFT, "Crowd": {**SOFT, **CROWD},
+           "IP": SOFT, "Cells": {**SOFT, **CELLS}, "Combined": {**SOFT, **CROWD, **CELLS}}
+VIEWS = tuple(CHANGES)
+STAGES = ("M0HLT", "CONCAT", "DirectKD", "DE050", "DE000")
+TEACHERS = {"OFFLINE": (), "M0HLT": (), "CONCAT": (), "DirectKD": ("OFFLINE",),
+            "DE050": ("OFFLINE", "CONCAT", "M0HLT"), "DE000": ("OFFLINE", "CONCAT", "DE050")}
+EXPORT = ("OFFLINE", "M0HLT", "CONCAT", "DE050")
+CARDS = {"pro6000": ("nvidia_rtxpro6k_blkwell", 1, "RTX PRO 6000"),
+         "a6000": ("nvidia_rtx_a6000", 2, "RTX A6000"),
+         "2080": ("geforce_gtx_2080_ti", 4, "2080 Ti"),
+         "1080": ("geforce_gtx_1080_ti", 4, "1080 Ti")}
+LAYOUTS = {
+    "preferred": ("pro6000","a6000","a6000","2080","2080","2080"),
+    "alternate": ("pro6000","a6000","1080","2080","2080","2080"),
+    "mini": ("pro6000","a6000","1080","2080","a6000","2080"),
+}
+READOUTS = ("raw","ema")
+STOP = 3
+BATCH = 512
+DRAWS = 499_200
+EMA = .999
+SELECTION = "macro_ovr_auc_desc_cross_entropy_asc_earliest"
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def rules(view):
+    return dict(preset="cms-jetclass-direct", overrides=CHANGES[view],
+                ip_steps_mm=IP if view in ("IP","Combined") else None)
+
+
+def micro(stage):
+    require(stage in TEACHERS, "Unknown model")
+    return 16 if stage == "CONCAT" else 64
+
+
+def cap(stage, mini):
+    return 2 if mini else 7 if stage in ("CONCAT", "DE050") else 15
+
+
+def task(view, stage):
+    require(view in VIEWS and stage in TEACHERS, "Unregistered task")
+    return "OFFLINE" if stage == "OFFLINE" else view+"_"+stage
+
+
+def plan(layout):
+    """DAG insertion order is topological. Each tuple is (GPU profile, parents)."""
+    mini = layout == "mini"
+    nodes = {"prepare": (None, ())}
+    nodes["OFFLINE"] = ("a6000", ("prepare",))
+    require(len(VIEWS)==len(LAYOUTS[layout]),"Incomplete layout")
+    for view, card in zip(VIEWS, LAYOUTS[layout]):
+        if mini:
+            nodes[view] = (card, ("OFFLINE",))
+            continue
+        trigger = view+"_views"
+        half = view+"_half"
+        nodes[trigger] = (None, ("prepare",))
+        nodes[half] = (None, (trigger,))
+        for stage in STAGES:
+            deps = [half if stage == "DE050" else trigger]
+            deps.extend(task(view, name) for name in TEACHERS[stage])
+            nodes[task(view, stage)] = (card, tuple(deps))
+        nodes[view+"_report"] = (None, tuple(task(view,n) for n in (*STAGES,"OFFLINE")))
+    nodes["summary"] = (None, tuple(v if mini else v+"_report" for v in VIEWS))
+    return nodes
+
+
+def design(layout):
+    mini = layout == "mini"
+    return dict(layout=layout, graph={k:dict(card=c, parents=list(p)) for k,(c,p) in plan(layout).items()},
+                counts={"train":5760,"validation":576} if mini else SIZE,
+                recipes={v:rules(v) for v in VIEWS}, caps={s:cap(s,mini) for s in TEACHERS},
+                teachers={k:list(v) for k,v in TEACHERS.items()}, seed=SEED,
+                batch=BATCH, group={s:micro(s) for s in TEACHERS}, ema_decay=EMA,
+                draws=1536 if mini else DRAWS, patience=STOP, selector=SELECTION,
+                teacher_readout="raw", early_stop_readout="raw", precision="fp32",
+                pt_sampling=None, equal_class_train=True, final_test_sealed=True)

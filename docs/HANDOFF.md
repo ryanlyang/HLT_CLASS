@@ -1,5 +1,45 @@
 # Current Handoff
 
+## 2026-12-20 Public JetClass-II six-strategy Hydra qualification
+
+The [campaign plan](plans/JETCLASS2_PUBLIC_SIX_HYDRA.md) covers one new
+shared OFFLINE and five fits for each of Direct, Soft, Crowd, IP, Cells and
+Combined. The package is `src/hlt_classification/jetclass2_six`. Its
+`JETCLASS2_TRIGGER_SIX_*/v1` records keep these development runs separate
+from the preceding 3M study. No new donor migration or Tigris run.
+
+The frozen public membership has 500,000 TRAIN and 200,000 validation
+jets. The real-data check reproduced Direct exactly and produced six
+distinct deterministic views on 6,336 miniature jets. A local CUDA
+miniature completed all 31 fits and both raw and EMA replays. The local
+harness initially omitted scratch size. Rebuilding and measuring the 31
+caches separately allowed the summary check to run without changing any
+fit records. The Hydra worker records this field during staging.
+
+102 focused tests passed, including the real-input regression tests,
+mock Slurm dependency expansion and BatchNorm update comparisons across
+one, two and four ranks. The repository FP32 installed-Weaver parity
+check passed on CPU and CUDA
+with Weaver 0.5.3. Logits, parameter gradients and feature gradients had
+zero maximum absolute difference. Both paths had the same NaNs for the
+optional Lorentz-input derivatives, which are unused by training.
+
+Hydra release `6751f1bfbdfea13768e8f3fdf82eafbbc06bbdf9fcbeabd38450c15aa4170b2f`
+matches the checkout across all 107 packaged source files. Qualification
+jobs 370583 through 370591 use
+`/cs/home/rlyang/hlt_u100_pairs/jetclass2_trigger/runs/six_6751f1bfbdfea137_r1/mini`.
+All nine jobs completed successfully. The summary verified the 31 miniature
+fits. The peak measured GPU reservation was 53.88% on Crowd CONCAT.
+The Hydra controller passed 51 Slurm test-only checks for the preferred
+layout and 51 for the alternate. The parent directory's `qualified.json`
+has content hash `653c4af84dc1a7a98b575520a4ac5820e8ae4cf9c014c12831f7e162d97c1760`.
+The local transcript is `artifacts/jc2_six_v1/launch_1.log`.
+
+Qualification ended without a full submission or final-test access.
+The user subsequently authorized the preferred layout. Verify the
+pushed source with `scripts/check_jetclass2_six_source.py --commit`.
+The receipts in `preferred/jobs/` identify the actual Slurm jobs.
+
 ## 2026-12-20 Run 3 Hydra qualification recovery
 
 CPU job 368670 failed after all 60 miniature and 48 profile receipts were
