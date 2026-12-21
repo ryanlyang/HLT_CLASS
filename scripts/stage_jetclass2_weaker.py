@@ -14,6 +14,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--commit",required=True)
     parser.add_argument("--authorize",choices=[revision.AUTH])
+    parser.add_argument("--switch-pending",action="store_true")
     args=parser.parse_args()
     path,key=release.build()
     with ZipFile(path) as archive:
@@ -22,7 +23,7 @@ def main():
             cfg.require(archive.read(name)==data.replace(b"\r\n",b"\n"),"Wrong source "+name)
     print("Verified",len(names),"code files",args.commit,"release",key,flush=True)
     if args.authorize:
-        release.transfer(path,key,"qualify",(args.commit,args.authorize))
+        release.transfer(path,key,"switch" if args.switch_pending else "qualify",(args.commit,args.authorize))
 
 
 if __name__=="__main__":

@@ -1,5 +1,35 @@
 # Current Handoff
 
+## 2026-12-21 Hydra GPU allocation change
+
+The 03:26 Eastern Hydra check found job 371079 pending for two A6000s,
+with only one free. Four GTX 1080 Ti nodes showed enough GPUs, CPUs and
+memory for the replacement. The user requested the switch. Miniature
+OFFLINE and SoftW now request four 1080 Tis in the new source. This
+changes the Slurm allocation and miniature walltimes only. All 35 local
+tests passed, including the pending-only retirement and fallback checks.
+The original Crowd and Combined jobs retain their existing assignments.
+The v2 spec remains source-bound. See the updated
+[plan](plans/JETCLASS2_PUBLIC_WEAKER_HYDRA.md).
+
+## 2026-12-21 Weaker Hydra submission status at 03:01 Eastern
+
+The 108 released files matched pushed commit
+`ffa3be022c4006af5a3bf23b1b8c7f9b44381370`. The detached launcher for
+`six_4bfb633b2856be47_r1` registered miniature jobs 371078 through 371084.
+Preparation succeeded. Miniature OFFLINE 371079 was pending on priority.
+The 34 full jobs had no submission claim at the check.
+
+Slurm confirmed CPU continuation 371144 on the compute partition with
+`afterok:371084`. This covers a possible timeout of the original poll.
+It waits two minutes after starting and exits if the full run is claimed.
+Otherwise it uses the same release's watch and submit commands, subject
+to the same qualification, resource and dry-run checks and atomic claim.
+Five local continuation checks and the Slurm test-only request passed.
+See local `artifacts/jc2_six_v1/continue_1.log` and the Hydra run's
+`continue-371144.out` when it runs. Check `weaker/jobs` for full receipts
+before any intervention. No new training recipe, donor or test access.
+
 ## 2026-12-21 Four public JetClass-II replacement ladders
 
 The owner retired the original Direct, Soft, IP and Cells settings.

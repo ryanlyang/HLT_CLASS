@@ -36,7 +36,7 @@ def test_replacement_graph(layout,n,gpu,tmp_path):
         return
     assert "OFFLINE" not in graph
     assert list(s["design"]["recipes"])==sorted(cfg.WEAK)
-    for v,card in zip(cfg.WEAK,("pro6000","a6000","2080","2080"),strict=True):
+    for v,card in zip(cfg.WEAK,("pro6000","1080","2080","2080"),strict=True):
         assert all(plan[v+"_"+k][0]==card for k in cfg.STAGES)
         assert graph[v+"_DirectKD"]["parents"]==[v+"_views"]
         assert graph[v+"_DE050"]["parents"]==[v+"_half",v+"_CONCAT",v+"_M0HLT"]

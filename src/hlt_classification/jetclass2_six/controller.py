@@ -27,8 +27,11 @@ def options(project,root,spec,task):
           "--output="+str(root/(task+"-%j.out"))]
     if card:
         gres,width,_=CARDS[card]
+        limit="02:00:00" if mini else "24:00:00"
+        if spec["layout"]=="weakmini":
+            limit="00:15:00" if task=="OFFLINE" else "00:30:00"
         args+=["--partition=gpus","--cpus-per-task=4","--mem=16G" if mini else "--mem=24G",
-               "--gres=gpu:"+gres+":"+str(width),"--time=02:00:00" if mini else "--time=24:00:00"]
+               "--gres=gpu:"+gres+":"+str(width),"--time="+limit]
     else:
         args+=["--partition=compute","--cpus-per-task=8" if prepare else "--cpus-per-task=2",
                "--mem=32G" if prepare else "--mem=12G",
@@ -125,7 +128,7 @@ def poll(root,spec):
 
 def resources(summary,free,layout="mini"):
     stats=summary["resources"]
-    expected={"OFFLINE":"a6000"}
+    expected={"OFFLINE":cfg.plan(layout)["OFFLINE"][0]}
     for view,(card,_) in cfg.plan(layout).items():
         if view in cfg.strategies(layout):
             expected.update({cfg.task(view,s):card for s in cfg.STAGES})
@@ -216,7 +219,7 @@ def progress(root,spec):
 
 def main(project):
     p=argparse.ArgumentParser()
-    p.add_argument("action",choices=("qualify","watch","status","submit"))
+    p.add_argument("action",choices=("qualify","watch","status","submit","switch"))
     p.add_argument("source")
     p.add_argument("--layout",choices=(*cfg.LAYOUTS,*cfg.WEAK_LAYOUTS),default="preferred")
     p.add_argument("--authorize")
@@ -237,6 +240,12 @@ def main(project):
     weak=a.layout in cfg.WEAK_LAYOUTS
     miniature="weakmini" if weak else "mini"
     mini=c.specification(project,miniature,a.source)
+    if a.action=="switch":
+        from . import gpu_switch
+        cfg.require(a.layout=="weaker" and a.authorize==revision.AUTH
+                    and re.fullmatch("[0-9a-f]{40}",a.pushed_commit or ""),"Switch requires exact release")
+        gpu_switch.replace(project,out,mini,a.pushed_commit)
+        a.action="watch"
     if a.action in ("watch","qualify"):
         root=out/miniature
         if a.action=="qualify":

@@ -41,8 +41,23 @@ Maintain equal-class TRAIN draws, no pT balancing, batch 512, the original
 learning rate and seed, 15 epochs for M0HLT, DirectKD and DE000, seven
 for CONCAT and DE050 and raw AUC patience three. Keep raw and EMA
 selections independent. All five fits per view start from scratch.
-Use one RTX PRO 6000 for DirectW, two A6000s for SoftW and four 2080 Tis
+Use one RTX PRO 6000 for DirectW, four 1080 Tis for SoftW and four 2080 Tis
 each for IPW and CellsW. Only M0HLT, DirectKD and DE000 are HLT-only.
+
+The December 21 allocation revision also requests four GTX 1080 Tis for
+miniature OFFLINE. The earlier allocation requested two A6000s for that
+check and for SoftW. The revised miniature GPU limits are 15 minutes for
+OFFLINE and 30 minutes per strategy. Full fits retain 24 hours. The
+hardware change leaves scientific settings fixed. Floating-point results
+can vary with GPU type and distributed reductions.
+
+The single-use --switch-pending option verifies the old source-bound
+miniature, its Slurm records and continuation. It checks new receipts
+before retiring the previous pending summary and its pending jobs.
+The new CPU continuation requires successful miniature summary completion
+and respects the same atomic full submission claim as the primary process.
+Neither process launches the previous A6000 allocation. No running
+or completed job is selected for cancellation.
 
 A fresh seven-job miniature checks all 21 fits including miniature OFFLINE
 and validates the previous full OFFLINE payloads. The controller checks

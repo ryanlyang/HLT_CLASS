@@ -31,8 +31,8 @@ LAYOUTS = {
 }
 # Replacement views use new names even when reported beside the original controls.
 WEAK = ("DirectW", "SoftW", "IPW", "CellsW")
-WEAK_LAYOUTS = {"weakmini": ("pro6000","a6000","2080","2080"),
-                "weaker": ("pro6000","a6000","2080","2080")}
+WEAK_LAYOUTS = {"weakmini": ("pro6000","1080","2080","2080"),
+                "weaker": ("pro6000","1080","2080","2080")}
 RETAINED = {"Crowd": "370797", "Combined": "370821"}
 WEAK_SOFT = dict(P_KEEP=.45, P_KEEP_HI=.25)
 WEAK_CHANGES = {"DirectW": dict(P_KEEP=.50, P_KEEP_HI=.30),
@@ -88,7 +88,7 @@ def plan(layout):
     nodes = {"prepare": (None, ())}
     reuse = layout=="weaker"
     if not reuse:
-        nodes["OFFLINE"] = ("a6000", ("prepare",))
+        nodes["OFFLINE"] = ("1080" if layout=="weakmini" else "a6000", ("prepare",))
     cards = (WEAK_LAYOUTS if layout in WEAK_LAYOUTS else LAYOUTS)[layout]
     for view, card in zip(strategies(layout), cards, strict=True):
         if mini:

@@ -54,8 +54,8 @@ def receive(base,key,size,digest,action,approval=None):
     import tempfile
     import zipfile
     os.umask(0o077)
-    if action not in ("qualify","watch"):
-        raise ValueError("Only miniature qualification is available")
+    if action not in ("qualify","watch","switch") or (action=="switch" and approval is None):
+        raise ValueError("Unsupported or unauthorized launch")
     print("Hydra connection established. Receiving qualification release.",flush=True)
     payload=sys.stdin.buffer.read(size)
     if hashlib.sha256(payload).hexdigest()!=digest or sys.stdin.buffer.read(1):
@@ -83,7 +83,7 @@ def receive(base,key,size,digest,action,approval=None):
         return
     import time
     commit,token=approval
-    if action!="qualify" or token!="AUTHORIZE_PUBLIC_JC2_WEAKER_FOUR_V2":
+    if action not in ("qualify","switch") or token!="AUTHORIZE_PUBLIC_JC2_WEAKER_FOUR_V2":
         raise ValueError("Unexpected operation")
     out=Path(base)/"runs"/("six_"+key[:16]+"_r1")
     if os.path.lexists(out):
@@ -93,8 +93,8 @@ def receive(base,key,size,digest,action,approval=None):
     runner=("import json,subprocess,sys; a,b=json.loads(sys.argv[1]); "
             "subprocess.run(a,check=True); subprocess.run(b,check=True)")
     import json
-    steps=[cli+["qualify",key,"--layout","weaker"],
-           cli+["submit",key,"--layout","weaker","--pushed-commit",commit,"--authorize",token]]
+    options=["--layout","weaker","--pushed-commit",commit,"--authorize",token]
+    steps=[cli+[action,key]+options,cli+["submit",key]+options]
     with log.open("xb") as f:
         proc=subprocess.Popen(["/usr/bin/python3","-I","-B","-u","-c",runner,json.dumps(steps)],
                               cwd=target,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,
