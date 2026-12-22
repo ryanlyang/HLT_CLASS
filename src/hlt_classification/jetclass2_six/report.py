@@ -48,7 +48,7 @@ def render(view,results):
     return "\n".join(lines)+"\n"
 
 
-def compare(root,spec,view):
+def compare(root,spec,view,local=None):
     fits={k:inputs.result(root,spec,view,k) for k in cfg.TEACHERS}
     histories={k:inputs.history(root,spec,view,k)[1] for k in fits}
     orders={}
@@ -58,7 +58,7 @@ def compare(root,spec,view):
             cfg.require(orders.setdefault(row["epoch"],key)==key,"TRAIN draws differ")
         path=inputs.folder(root,view,stage,spec)
         if stage in cfg.EXPORT:
-            files.verified(path,fits[stage]["bank"],"train.npz")
+            files.verified(inputs.bank_folder(root,spec,view,stage,local),fits[stage]["bank"],"train.npz")
     meta={}
     results={}
     for mode in cfg.READOUTS:
@@ -79,7 +79,7 @@ def compare(root,spec,view):
             recovery._compare_metrics(histories[stage][epochs[stage]-1][mode],m,"")
         results[mode]=dict(epochs=epochs,regions=by_bin)
     folder=root/view
-    owner=view if cfg.is_mini(spec["layout"]) else view+"_report"
+    owner=view if cfg.bundled(spec["layout"]) else view+"_report"
     diagnostic=views.read(root,spec,view,"hlt")["summary"]
     path=folder/"results.txt"
     c.atomic(path,render(view,results).encode())
@@ -110,7 +110,7 @@ def summary(root,spec):
         lines.insert(1,"W marks weaker replacements. Crowd and Combined retain the original settings.")
     for folder,run,view in summary_views(root,spec):
         obj=c.read_record(folder/view/"results.json","REPORT")
-        owner=view if cfg.is_mini(run["layout"]) else view+"_report"
+        owner=view if cfg.bundled(run["layout"]) else view+"_report"
         cfg.require(obj["view"]==view and obj["job"]==c.job_for(folder,run,owner)
                     and obj["parents"]["spec"]==run["content_hash"]
                     and pairing in (None,obj["pairing"]),"Report lineage mismatch")

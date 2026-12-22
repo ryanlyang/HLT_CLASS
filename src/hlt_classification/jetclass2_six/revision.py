@@ -16,17 +16,19 @@ def original(spec=None):
     old=c.read_record(ROOT/"spec.json","SPEC",SPEC)
     check_authorization(ROOT,old)
     if spec is not None:
-        cfg.require(spec["layout"]=="weaker" and spec["parents"]["original"]==SPEC
+        layout=spec["layout"]
+        cfg.require(cfg.reuse_offline(layout) and spec["parents"]["original"]==SPEC
                 and spec["parents"]["offline"]==OFFLINE and spec["membership"]==old["membership"]
-                and spec["parents"]["retained"]==cfg.RETAINED
-                and spec["design"]==cfg.design("weaker"),"Wrong replacement design")
+                and (layout!="weaker" or spec["parents"]["retained"]==cfg.RETAINED)
+                and spec["design"]==cfg.design(layout),"Wrong replacement design")
     cfg.require(old["parents"]["source"]==SOURCE and old["design"]==cfg.design("preferred")
                 and old["parents"]["membership"]==cfg.MEMBERSHIP
                 and c.job_for(ROOT,old,"OFFLINE")=="370773","Changed original campaign")
     fit=c.read_record(ROOT/"fits/OFFLINE/fit.json","FIT",OFFLINE)
     cfg.require(fit["job"]=="370773" and fit["stage"]=="OFFLINE","Unexpected OFFLINE")
-    for v,j in cfg.RETAINED.items():
-        cfg.require(c.job_for(ROOT,old,v+"_report")==j,"Changed retained job")
+    if spec is None or spec["layout"]=="weaker":
+        for v,j in cfg.RETAINED.items():
+            cfg.require(c.job_for(ROOT,old,v+"_report")==j,"Changed retained job")
     return old
 
 
@@ -95,7 +97,7 @@ def confirm(root,spec,jobs):
     print(result,flush=True)
     for task,job in jobs.items():
         name,state,user=rows[job]
-        prefix="jcS3_" if spec["layout"]=="soft3" else "jcW_"
+        prefix={"soft3":"jcS3_", "ipsafe":"jcIP_"}.get(spec["layout"],"jcW_")
         cfg.require(name==prefix+task and user=="rlyang" and
                     state in ("PENDING","RUNNING","CONFIGURING","COMPLETING","COMPLETED"),
                     "Check job "+job)

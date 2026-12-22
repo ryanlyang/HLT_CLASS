@@ -17,6 +17,8 @@ CARDS=cfg.CARDS
 
 
 def token_for(layout):
+    if layout in cfg.IP_LAYOUTS:
+        return cfg.IP_AUTH
     if layout in cfg.SCALE:
         return cfg.SCALE_AUTH
     return revision.AUTH if layout in cfg.WEAK_LAYOUTS else AUTH
@@ -30,6 +32,8 @@ def options(project,root,spec,task):
     prefix="jcW_" if spec["layout"] in cfg.WEAK_LAYOUTS else "jc6_"
     if spec["layout"] in cfg.SCALE:
         prefix="jcS3_"
+    if spec["layout"] in cfg.IP_LAYOUTS:
+        prefix="jcIP_"
     args=["--account=default","--qos=normal","--nodes=1","--ntasks=1",
           "--export=NONE","--no-requeue","--chdir="+str(project),"--job-name="+prefix+task,
           "--output="+str(root/(task+"-%j.out"))]
@@ -42,6 +46,9 @@ def options(project,root,spec,task):
         if spec["layout"] in cfg.SCALE:
             memory="16G" if mini else "60G"
             limit="00:40:00" if mini else "2-00:00:00"
+        if spec["layout"] in cfg.IP_LAYOUTS:
+            memory="24G" if mini else "44G"
+            limit="00:45:00" if mini else "2-00:00:00"
         args+=["--partition=gpus","--cpus-per-task=4","--mem="+memory,
                "--gres=gpu:"+gres+":"+str(width),"--time="+limit]
     else:
@@ -81,7 +88,7 @@ def dry(project,root,spec):
 def check_authorization(root,spec):
     auth=c.read_record(root/"authorization.json","AUTH")
     token=token_for(spec["layout"])
-    cfg.require(spec["layout"] in ("preferred","alternate","weaker","soft3") and auth["token"]==token
+    cfg.require(spec["layout"] in ("preferred","alternate","weaker","soft3","ipsafe") and auth["token"]==token
                 and re.fullmatch("[0-9a-f]{40}",auth["pushed_commit"])
                 and auth["parents"]["spec"]==spec["content_hash"],"Full campaign is locked")
     accepted=c.read_record(root.parent/"qualified.json","QUALIFIED",auth["parents"]["qualified"])
@@ -166,6 +173,12 @@ def resources(summary,free,layout="mini"):
     # At most 13 compressed collections, 19 TRAIN banks, 62 validation
     # files, checkpoints, logs, metadata and room for other users' workloads.
     minimum=20 if layout=="weakmini" else 28
+    if layout=="ipsafemini":
+        # Only checkpoints, metrics and validation predictions persist for 15 fits.
+        minimum=4
+        for view in cfg.IP_CUTS:
+            hours=sum(estimates[cfg.task(view,s)]["hours"] for s in cfg.IP_ORDER)
+            cfg.require(hours*1.3+4<48,"Review IPSafe ladder wall time")
     if layout=="soft3mini":
         # The source dataset is already staged. Two new compressed views,
         # four FP32 banks, predictions, checkpoints and a storage margin.
@@ -188,10 +201,12 @@ def qualify(project,out,source,spec):
     parent=dict(source=source,summary=result["content_hash"])
     checks={}
     layouts={"weakmini":("weaker",),"soft3mini":("soft3",),"mini":("preferred","alternate")}
+    layouts["ipsafemini"]=("ipsafe",)
     for layout in layouts[spec["layout"]]:
         full=c.specification(project,layout,source,parent["summary"])
-        if layout=="weaker":
+        if cfg.reuse_offline(layout):
             revision.original(full)
+        if layout=="weaker":
             print("Retained report dependencies",revision.external_jobs(full,"summary"),flush=True)
         checks[layout]=dry(project,out/layout,full)
     obj=c.publish(out/"qualified.json","QUALIFIED",parent,estimates=estimates,dry=checks,accounting=records)
@@ -204,7 +219,7 @@ def progress(root,spec):
     best={}
     for name in ("OFFLINE",*(cfg.task(v,s) for v in cfg.strategies(spec["layout"]) for s in cfg.STAGES)):
         folder,run=root,spec
-        if spec["layout"]=="weaker" and name=="OFFLINE":
+        if cfg.reuse_offline(spec["layout"]) and name=="OFFLINE":
             folder,run=revision.ROOT,revision.original(spec)
         path=folder/"fits"/name
         if not (path/"stage.json").is_file():
@@ -240,13 +255,17 @@ def progress(root,spec):
             r50="/".join(f"{value(m,k):.1f}" if value(m,k) is not None else "n/a" for k in keys)
             print(f"{name:24} {mode} {len(rows):4} {row['epoch']:5} {m['accuracy']:10.6f} "
                   f"{m['macro_ovr_auc']:11.8f} {recovery(None):>7}   {r50}   "+"/".join(map(recovery,keys)))
+            if spec["layout"]=="ipsafe" and n=="M0HLT":
+                from .ipsafe import ratio
+                print("  HLT/Offline R50",*(k+"="+ratio(value(m,k),value(best["OFFLINE",mode],k))
+                                           for k in keys[:2]))
 
 
 def main(project):
     p=argparse.ArgumentParser()
     p.add_argument("action",choices=("qualify","watch","status","submit","switch"))
     p.add_argument("source")
-    p.add_argument("--layout",choices=(*cfg.LAYOUTS,*cfg.WEAK_LAYOUTS,*cfg.SCALE),default="preferred")
+    p.add_argument("--layout",choices=(*cfg.LAYOUTS,*cfg.WEAK_LAYOUTS,*cfg.SCALE,*cfg.IP_LAYOUTS),default="preferred")
     p.add_argument("--authorize")
     p.add_argument("--pushed-commit")
     a=p.parse_args()
@@ -264,6 +283,8 @@ def main(project):
         return progress(root,c.read_record(root/"spec.json","SPEC"))
     weak=a.layout in cfg.WEAK_LAYOUTS
     miniature="soft3mini" if a.layout in cfg.SCALE else ("weakmini" if weak else "mini")
+    if a.layout in cfg.IP_LAYOUTS:
+        miniature="ipsafemini"
     mini=c.specification(project,miniature,a.source)
     if a.action=="switch":
         from . import gpu_switch
@@ -294,7 +315,7 @@ def main(project):
     resources(result,shutil.disk_usage(out).free,miniature)
     spec=c.specification(project,a.layout,a.source,result["content_hash"])
     root=out/a.layout
-    if weak:
+    if cfg.reuse_offline(a.layout):
         revision.original(spec)
         revision.external_jobs(spec,"summary")
     cfg.require(accepted["dry"][a.layout]["graph"]==graph(project,root,spec),"Changed full graph")
@@ -306,5 +327,5 @@ def main(project):
     c.publish(root/"authorization.json","AUTH",dict(spec=spec["content_hash"],qualified=accepted["content_hash"]),
               token=a.authorize,pushed_commit=a.pushed_commit)
     jobs=submit(project,root,spec)
-    if weak or a.layout=="soft3":
+    if weak or a.layout in ("soft3","ipsafe"):
         revision.confirm(root,spec,jobs)

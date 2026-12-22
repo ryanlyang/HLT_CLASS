@@ -24,7 +24,7 @@ def ip_grid(values, steps):
     return d.reader.Particles(raw).values
 
 
-def trigger(a, recipe, flip, name):
+def trigger(a, recipe, flip, name, diagnostics=None):
     """Restrict the input record to particles and offline axes for construction."""
     rules = cfg.rules(name)
     script, model = recipe
@@ -39,7 +39,10 @@ def trigger(a, recipe, flip, name):
             src.FIELDS,a["values"][:,off[0]:off[-1]],strict=True)}
         fields.update({"jet_"+k:a[k][first:end] for k in ("eta","phi","pt")})
         fields["jet_nparticles"] = n
-        new,_ = script["transform"](ak.Array(fields),p,script["GROUPS"],1.,None,flip,model)
+        new,info = script["transform"](ak.Array(fields),p,script["GROUPS"],1.,None,flip,model)
+        if diagnostics is not None:
+            from .ipsafe import measure
+            measure(diagnostics,fields,new,info)
         cfg.require(np.all(new["hlt_matched"]), f"Empty {name} jet")
         lengths, raw = d.pack(new["hlt_part"],"",new["hlt_jet_nparticles"])
         if rules["ip_steps_mm"] is not None:
@@ -78,13 +81,17 @@ def verify(a,row):
 
 
 @lru_cache(maxsize=1)
-def recipe(folder):
+def recipe(folder, ipsafe=False):
+    if ipsafe:
+        from .ipsafe import load
+        return load(folder)
     return d.load_recipe(folder)
 
 
 def make(args):
     bundle, project, root, kind, view, row, source, offrow, hrow, offline_folder = args
     i = row["index"]
+    diagnostics={}
     if kind=="offline" and offline_folder==bundle:
         # Full SoftW uses the exact development payload. The new manifest
         # lives in this run, while its arrays stay in the read-only bundle.
@@ -107,31 +114,38 @@ def make(args):
             result = pv.halfway(parent,hlt,cfg.BUNDLE,i)
             cfg.require(np.array_equal(result["offsets"],hlt["offsets"]),"Changed HLT cardinality")
         else:
-            result = trigger(parent,recipe(project/"recipe"),source["flip"],view)
+            ip=view in cfg.IP_CUTS
+            result = trigger(parent,recipe(project/"recipe",ip),source["flip"],view,
+                             diagnostics if ip else None)
         a = dict(result,**{k:parent[k] for k in ("entries","labels","pt")})
     verify(a,row)
     folder = root/kind if kind=="offline" else root/view/kind
     ref = d._save(folder/f"{kind}_{i:03d}.npz",**a)
     return dict(row,payload=dict(ref,particles=int(a["offsets"][-1]),
-                                maximum=int(np.diff(a["offsets"]).max())),diagnostics=stats(a))
+                                maximum=int(np.diff(a["offsets"]).max())),diagnostics={**stats(a),**diagnostics})
 
 
 def folder_for(root,view,kind,spec=None):
-    if kind=="offline" and view is None and spec and spec["layout"]=="weaker":
+    if kind=="offline" and view is None and spec and cfg.reuse_offline(spec["layout"]):
         from .revision import ROOT
         return ROOT/"offline"
-    cfg.require((view in cfg.VIEWS+cfg.WEAK and kind in ("hlt","half")) or
+    cfg.require((view in cfg.VIEWS+cfg.WEAK+tuple(cfg.IP_CUTS) and kind in ("hlt","half")) or
                 (view is None and kind=="offline"),"Unexpected view")
     return root/kind if view is None else root/view/kind
 
 
-def payload_folder(root,view,kind,spec):
+def payload_folder(root,view,kind,spec,local=None):
+    if local is not None and kind!="offline":
+        cfg.require(spec["layout"] in cfg.IP_LAYOUTS and view in cfg.IP_CUTS,"Unexpected local view")
+        return folder_for(local,view,kind)
     if spec["layout"]=="soft3" and kind=="offline":
         return Path(cfg.BASE)/"datasets"/("public_"+cfg.BUNDLE[:16])
     return folder_for(root,view,kind,spec)
 
 
 def owner(spec,view,kind):
+    if spec["layout"] in cfg.IP_LAYOUTS and kind!="offline":
+        return view
     if cfg.is_mini(spec["layout"]) or kind=="offline":
         return "prepare"
     return view+("_views" if kind=="hlt" else "_half")
@@ -139,7 +153,7 @@ def owner(spec,view,kind):
 
 def read(root,spec,view,kind):
     from .contracts import read_record, job_for
-    if spec["layout"]=="weaker" and kind=="offline":
+    if cfg.reuse_offline(spec["layout"]) and kind=="offline":
         from . import revision
         return read(revision.ROOT,revision.original(spec),view,kind)
     folder = folder_for(root,view,kind)
@@ -156,7 +170,7 @@ def read(root,spec,view,kind):
     return obj
 
 
-def prepare(root,spec,bundle,project,view,kind,workers):
+def prepare(root,spec,bundle,project,view,kind,workers,local=None):
     from .contracts import publish, job_for
     started = perf_counter()
     folder = folder_for(root,view,kind)
@@ -179,7 +193,9 @@ def prepare(root,spec,bundle,project,view,kind,workers):
     offline_folder = payload_folder(root,None,"offline",spec)
     if spec["layout"]=="soft3":
         cfg.require(offline_folder==bundle,"Unexpected public source")
-    args = [(bundle,project,root,kind,view,r,manifest["shards"][r["index"]],o,h,offline_folder)
+    cfg.require((local is not None)==(spec["layout"] in cfg.IP_LAYOUTS and kind!="offline"),
+                "Unexpected view storage")
+    args = [(bundle,project,local or root,kind,view,r,manifest["shards"][r["index"]],o,h,offline_folder)
             for r,o,h in zip(rows,off,hlt,strict=True)]
     with (ProcessPoolExecutor(max_workers=workers) if workers>1 else nullcontext()) as executor:
         output = []

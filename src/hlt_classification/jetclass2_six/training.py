@@ -152,7 +152,7 @@ def save_bank(path,train,values):
     return files.save_arrays(path/"train.npz",a)
 
 
-def execute(rank,width,device,stage,path,task,scratch,refs):
+def execute(rank,width,device,stage,path,task,scratch,refs,bank_path=None):
     r=task["recipe"]
     train,val,banks=four.mapped(scratch,refs,stage,device,public=True)
     matching=(objectives.OfflineMatching(train,banks["OFFLINE"][0],r["contrastive"])
@@ -236,7 +236,7 @@ def execute(rank,width,device,stage,path,task,scratch,refs):
         student.native.load_state_dict(states["raw"])
         values=infer(student.native,train,rank,width,device,batch,export=True)
         if rank==0:
-            bank=save_bank(path,train,values)
+            bank=save_bank(bank_path or path,train,values)
     elapsed=sync(device,width)-start
     reserved=total=0
     if device.type=="cuda":
@@ -255,7 +255,7 @@ def execute(rank,width,device,stage,path,task,scratch,refs):
                   peak_reserved=reserved,card_bytes=total,stopped=inputs.stopped(rows))
 
 
-def worker(rank,card,stage,path,task,scratch,refs):
+def worker(rank,card,stage,path,task,scratch,refs,bank_path=None):
     _,width,model=cfg.CARDS[card]
     torch.set_num_threads(1)
     torch.cuda.set_device(rank)
@@ -268,7 +268,7 @@ def worker(rank,card,stage,path,task,scratch,refs):
         dist.init_process_group("nccl",init_method=(scratch/"comm").as_uri(),rank=rank,
                                 world_size=width,timeout=timedelta(minutes=20))
     try:
-        execute(rank,width,device,stage,path,task,scratch,refs)
+        execute(rank,width,device,stage,path,task,scratch,refs,bank_path)
     finally:
         if width>1:
             dist.destroy_process_group()
@@ -286,15 +286,15 @@ def scratch_parent(layout,stage):
     raise OSError(f"Need {need//2**30} GiB available on a node-local filesystem")
 
 
-def fit(root,spec,view,stage,card):
+def fit(root,spec,view,stage,card,local=None):
     path=inputs.folder(root,view,stage)
     path.mkdir(parents=True,exist_ok=False)
     cfg.require(card in cfg.CARDS,"Invalid card")
     print("Staging",view,stage,card,flush=True)
     start=perf_counter()
-    with tempfile.TemporaryDirectory(prefix="six_",dir=scratch_parent(spec["layout"],stage)) as directory:
+    with tempfile.TemporaryDirectory(prefix="six_",dir=local or scratch_parent(spec["layout"],stage)) as directory:
         scratch=Path(directory)
-        refs=inputs.cache(root,spec,view,stage,scratch)
+        refs=inputs.cache(root,spec,view,stage,scratch,local)
         training_recipe=recipe(spec,stage)
         if spec["layout"]=="soft3mini" and stage=="DE000":
             training_recipe["soft3_probe"]=True
@@ -303,7 +303,7 @@ def fit(root,spec,view,stage,card):
                        job=c.stage_job(root,spec,view,stage),recipe=training_recipe,card=card,
                        environment=base._runtime(),cache_seconds=perf_counter()-start,
                        scratch_bytes=sum(ref["bytes"] for ref in refs.values()))
-        args=(card,stage,path,task,scratch,refs)
+        args=(card,stage,path,task,scratch,refs,inputs.bank_folder(root,spec,view,stage,local))
         if cfg.CARDS[card][1]==1:
             worker(0,*args)
         else:

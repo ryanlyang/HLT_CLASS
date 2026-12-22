@@ -12,16 +12,16 @@ INPUTS = {"OFFLINE": ("offline",), "M0HLT": ("hlt",), "DirectKD": ("hlt",),
           "CONCAT": ("offline","hlt"), "DE050": ("half",), "DE000": ("hlt",)}
 
 
-def sources(root,spec,view,stage):
+def sources(root,spec,view,stage,local=None):
     result={}
     for kind in INPUTS[stage]:
         v=None if kind=="offline" else view
-        result[kind]=(views.payload_folder(root,v,kind,spec),views.read(root,spec,v,kind))
+        result[kind]=(views.payload_folder(root,v,kind,spec,local),views.read(root,spec,v,kind))
     return result
 
 
 def folder(root,view,stage,spec=None):
-    if stage=="OFFLINE" and spec and spec["layout"]=="weaker":
+    if stage=="OFFLINE" and spec and cfg.reuse_offline(spec["layout"]):
         from .revision import ROOT
         return ROOT/"fits"/"OFFLINE"
     return root/"fits"/cfg.task(view,stage)
@@ -43,7 +43,7 @@ def stopped(rows):
 
 
 def history(root,spec,view,stage):
-    if stage=="OFFLINE" and spec["layout"]=="weaker":
+    if stage=="OFFLINE" and cfg.reuse_offline(spec["layout"]):
         from . import revision
         return history(revision.ROOT,revision.original(spec),"Direct",stage)
     path=folder(root,view,stage)
@@ -65,7 +65,7 @@ def history(root,spec,view,stage):
 
 
 def result(root,spec,view,stage):
-    if stage=="OFFLINE" and spec["layout"]=="weaker":
+    if stage=="OFFLINE" and cfg.reuse_offline(spec["layout"]):
         from . import revision
         fit=result(revision.ROOT,revision.original(spec),"Direct",stage)
         cfg.require(fit["content_hash"]==revision.OFFLINE,"Wrong OFFLINE result")
@@ -85,9 +85,16 @@ def read_npz(directory,ref,name):
         return dict(f)
 
 
-def cache(root,spec,view,stage,scratch):
+def bank_folder(root,spec,view,stage,local):
+    if local is not None and stage!="OFFLINE":
+        cfg.require(spec["layout"] in cfg.IP_LAYOUTS,"Unexpected transient bank")
+        return folder(local,view,stage)
+    return folder(root,view,stage,spec)
+
+
+def cache(root,spec,view,stage,scratch,local=None):
     """Expand one shard at a time to a private shared mmap on the GPU node."""
-    data=sources(root,spec,view,stage)
+    data=sources(root,spec,view,stage,local)
     teachers=cfg.TEACHERS[stage]
     required=sum(r["payload"]["particles"]*84 for _,m in data.values() for r in m["rows"])
     required+=spec["design"]["counts"]["train"]*536*len(teachers)
@@ -138,7 +145,7 @@ def cache(root,spec,view,stage,scratch):
             raw=fit["selected"]["raw"]
             files.verified(path,raw["checkpoint"],"raw.pt")
             if role=="train":
-                bank=read_npz(path,fit["bank"],"train.npz")
+                bank=read_npz(bank_folder(root,spec,view,teacher,local),fit["bank"],"train.npz")
                 h,z=objectives.teacher_bank(sample,bank,"cpu")
                 save(teacher+"_h",h.numpy())
                 save(teacher+"_z",z.numpy())

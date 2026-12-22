@@ -25,15 +25,19 @@ def run(project,root,task,key,card):
         from .controller import check_authorization
         check_authorization(root,spec)
     bundle=Path(cfg.BASE)/"datasets"/("public_"+cfg.BUNDLE[:16])
+    if layout in cfg.IP_LAYOUTS and task in cfg.IP_CUTS:
+        from .ipsafe import ladder
+        ladder(project,root,bundle,spec,task,card)
+        return
     if task=="prepare" or task.endswith(("_views","_half")):
         from . import views
         if task=="prepare":
-            if layout in cfg.WEAK_LAYOUTS:
+            if layout in cfg.WEAK_LAYOUTS or layout in cfg.IP_LAYOUTS:
                 from .revision import validate_offline
                 validate_offline(None if mini else spec)
-            if layout!="weaker":
+            if not cfg.reuse_offline(layout):
                 views.prepare(root,spec,bundle,project,None,"offline",8)
-            if mini:
+            if mini and layout not in cfg.IP_LAYOUTS:
                 with ProcessPoolExecutor(max_workers=6) as pool:
                     jobs=[pool.submit(build_pair,root,spec,bundle,project,v) for v in cfg.strategies(layout)]
                     for job in jobs:

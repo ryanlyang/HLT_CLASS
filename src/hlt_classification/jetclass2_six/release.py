@@ -15,7 +15,8 @@ ROOT=Path(__file__).resolve().parents[3]
 ART=ROOT/"artifacts/jc2_six_v1"
 
 
-def build(*, scaled=False):
+def build(*, scaled=False, ipsafe=False):
+    cfg.require(not (scaled and ipsafe),"Conflicting study layouts")
     folder=ROOT/"artifacts/jc2_soft3" if scaled else ART
     parent=ROOT/"artifacts/jc2_gpu_comparison"/f"source_{cfg.BASELINE[:16]}.zip"
     files={}
@@ -27,6 +28,10 @@ def build(*, scaled=False):
             if name.startswith(("src/","recipe/")) or name=="sbatch/run3_hydra_environment.sh":
                 files[name]=archive.read(name)
                 cfg.require(c.digest(files[name])==key,"Dependency differs "+name)
+    if ipsafe:
+        recipe=(ROOT/"new_loukas_files/make_trigger_view(1).py").read_bytes()
+        cfg.require(c.digest(recipe)==cfg.IP_SCRIPT,"Wrong IPSafe revision")
+        files["recipe/make_trigger_view.py"]=recipe
     scripts=("scripts/jetclass2_six_worker.py","scripts/queue_jetclass2_six.py","sbatch/jetclass2_six.sh")
     for p in [*(ROOT/n for n in scripts),*sorted(Path(__file__).parent.glob("*.py"))]:
         files[p.relative_to(ROOT).as_posix()]=p.read_bytes().replace(b"\r\n",b"\n")
@@ -38,6 +43,8 @@ def build(*, scaled=False):
     with zipfile.ZipFile(data,"w") as archive:
         for name,payload in sorted(dict(files,SHA256SUMS=sums).items()):
             archive.writestr(zipfile.ZipInfo(name),payload,compress_type=zipfile.ZIP_DEFLATED)
+    if ipsafe:
+        folder=ROOT/"artifacts/jc2_ipsafe"
     path=folder/f"source_{key[:16]}.zip"
     if not path.exists():
         c.atomic(path,data.getvalue())
@@ -45,7 +52,7 @@ def build(*, scaled=False):
     return path,key
 
 
-def receive(base,key,size,digest,action,approval=None,scaled=False):
+def receive(base,key,size,digest,action,approval=None,scaled=False,ipsafe=False):
     import hashlib
     import io
     import os
@@ -55,7 +62,9 @@ def receive(base,key,size,digest,action,approval=None,scaled=False):
     import tempfile
     import zipfile
     os.umask(0o077)
-    allowed=("qualify","watch","submit") if scaled else ("qualify","watch","switch")
+    if scaled and ipsafe:
+        raise ValueError("Ambiguous release")
+    allowed=("qualify","watch","submit") if scaled or ipsafe else ("qualify","watch","switch")
     if action not in allowed or (action in ("switch","submit") and approval is None):
         raise ValueError("Unsupported or unauthorized launch")
     print("Hydra connection established. Receiving qualification release.",flush=True)
@@ -81,17 +90,21 @@ def receive(base,key,size,digest,action,approval=None,scaled=False):
     print("Verified six-strategy source",key,flush=True)
     cli=["/usr/bin/python3","-I","-B","-u",str(target/"scripts/queue_jetclass2_six.py")]
     if approval is None:
-        subprocess.run(cli+[action,key]+(["--layout","soft3"] if scaled else []),cwd=target,check=True)
+        layout="ipsafe" if ipsafe else "soft3" if scaled else None
+        subprocess.run(cli+[action,key]+(["--layout",layout] if layout else []),cwd=target,check=True)
         return
     import time
     commit,token=approval
-    if scaled:
+    if ipsafe:
+        if action not in ("submit","qualify") or token!="AUTHORIZE_PUBLIC_JC2_IPSAFE_LADDERS_V4":
+            raise ValueError("Unexpected IPSafe launch")
+    elif scaled:
         if action not in ("submit","qualify") or token!="AUTHORIZE_PUBLIC_JC2_SOFTW_3M_V3":
             raise ValueError("Unexpected SoftW launch")
     elif action not in ("qualify","switch") or token!="AUTHORIZE_PUBLIC_JC2_WEAKER_FOUR_V2":
         raise ValueError("Unexpected operation")
     out=Path(base)/"runs"/("six_"+key[:16]+"_r1")
-    options=["--layout","soft3" if scaled else "weaker","--pushed-commit",commit,"--authorize",token]
+    options=["--layout","ipsafe" if ipsafe else "soft3" if scaled else "weaker","--pushed-commit",commit,"--authorize",token]
     if action=="submit":
         subprocess.run(cli+[action,key]+options,cwd=target,check=True)
         return
@@ -107,7 +120,7 @@ def receive(base,key,size,digest,action,approval=None,scaled=False):
         proc=subprocess.Popen(["/usr/bin/python3","-I","-B","-u","-c",runner,json.dumps(steps)],
                               cwd=target,stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT,
                               start_new_session=True)
-    print("Detached replacement controller",proc.pid,log,flush=True)
+    print("Detached campaign controller",proc.pid,log,flush=True)
     with log.open() as f:
         while proc.poll() is None:
             print(f.read(),end="",flush=True)
@@ -126,9 +139,9 @@ def stage(action):
     transfer(path,key,action)
 
 
-def transfer(path,key,action,approval=None,*,scaled=False):
+def transfer(path,key,action,approval=None,*,scaled=False,ipsafe=False):
     data=path.read_bytes()
-    args=(cfg.BASE,key,len(data),c.digest(data),action,approval,scaled)
+    args=(cfg.BASE,key,len(data),c.digest(data),action,approval,scaled,ipsafe)
     script=inspect.getsource(receive)+"\nreceive(*"+repr(args)+")\n"
     blob=base64.b64encode(zlib.compress(script.encode())).decode()
     remote=shlex.join(["/usr/bin/python3","-I","-u","-B","-c",

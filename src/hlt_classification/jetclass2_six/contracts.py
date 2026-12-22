@@ -19,6 +19,8 @@ def canonical(obj):
 
 
 def version_for(kind, layout):
+    if kind=="SPEC" and layout in cfg.IP_LAYOUTS:
+        return 4
     if kind=="SPEC" and layout in cfg.SCALE:
         return 3
     return 2 if kind=="SPEC" and layout in cfg.WEAK_LAYOUTS else 1
@@ -69,6 +71,9 @@ def specification(project,layout,source,qualification=None):
     m=read_record(project/"membership.json","MEMBERSHIP",key)
     parents=dict(source=source,membership=key,bundle=cfg.BUNDLE,
                  dependencies=cfg.BASELINE,qualification=qualification)
+    if layout=="ipsafe":
+        from . import revision
+        parents.update(original=revision.SPEC,offline=revision.OFFLINE)
     if layout=="weaker":
         from . import revision
         parents.update(original=revision.SPEC,offline=revision.OFFLINE,retained=cfg.RETAINED)
@@ -88,6 +93,6 @@ def job_for(root,spec,task):
 
 def stage_job(root,spec,view,stage):
     task=cfg.task(view,stage)
-    if cfg.is_mini(spec["layout"]) and stage!="OFFLINE":
+    if cfg.bundled(spec["layout"]) and stage!="OFFLINE":
         task=view
     return job_for(root,spec,task)

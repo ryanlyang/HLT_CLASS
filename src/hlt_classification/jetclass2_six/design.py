@@ -7,6 +7,20 @@ PREFIX = "JETCLASS2_TRIGGER_SIX_"
 MEMBERSHIP = "9653af03ee34e6ba5c8938eba58e36b35823af16cbd80172270da26672653f72"
 BASE = "/cs/home/rlyang/hlt_u100_pairs/jetclass2_trigger"
 SEED = 12345
+IP_LAYOUTS = ("ipsafemini", "ipsafe")
+IP_AUTH = "AUTHORIZE_PUBLIC_JC2_IPSAFE_LADDERS_V4"
+IP_SCRIPT = "f1f11eece32c4da321899de0ac153a676ec9deb9501ed246fb0d19902ae1311f"
+IP_CUTS = {"IPSafe945": .945, "IPSafe955": .955, "IPSafe969": .969}
+IP_ORDER = ("M0HLT", "DirectKD", "CONCAT", "DE050", "DE000")
+
+
+def reuse_offline(layout):
+    return layout in ("weaker", "ipsafe")
+
+
+def bundled(layout):
+    return is_mini(layout) or layout == "ipsafe"
+
 SIZE = {"train": 500_000, "validation": 200_000}
 SCALE = ("soft3mini", "soft3")
 SCALE_SIZE = {"train": 3_000_000, "validation": 1_000_000}
@@ -57,10 +71,12 @@ def require(ok, message):
 
 
 def is_mini(layout):
-    return layout in ("mini", "weakmini", "soft3mini")
+    return layout in ("mini", "weakmini", "soft3mini", "ipsafemini")
 
 
 def strategies(layout):
+    if layout in IP_LAYOUTS:
+        return tuple(IP_CUTS)
     if layout in SCALE:
         return ("SoftW",)
     require(layout in LAYOUTS or layout in WEAK_LAYOUTS, "Invalid study layout")
@@ -68,6 +84,9 @@ def strategies(layout):
 
 
 def rules(view):
+    if view in IP_CUTS:
+        return dict(preset="cms-jetclass-ipsafe", overrides={"P_EXTRA": IP_CUTS[view]},
+                    ip_steps_mm=None)
     if view in WEAK:
         return dict(preset="cms-jetclass-direct", overrides=WEAK_CHANGES[view],
                     ip_steps_mm=[.02,.05] if view=="IPW" else None)
@@ -85,7 +104,7 @@ def cap(stage, mini):
 
 
 def task(view, stage):
-    require(view in VIEWS+WEAK and stage in TEACHERS, "Unregistered task")
+    require(view in VIEWS+WEAK+tuple(IP_CUTS) and stage in TEACHERS, "Unregistered task")
     return "OFFLINE" if stage == "OFFLINE" else view+"_"+stage
 
 
@@ -93,7 +112,14 @@ def plan(layout):
     """DAG insertion order is topological. Each tuple is (GPU profile, parents)."""
     mini = is_mini(layout)
     nodes = {"prepare": (None, ())}
-    reuse = layout=="weaker"
+    if layout in IP_LAYOUTS:
+        if mini:
+            nodes["OFFLINE"] = ("1080", ("prepare",))
+        for view in IP_CUTS:
+            nodes[view] = ("1080", ("OFFLINE" if mini else "prepare",))
+        nodes["summary"] = (None, tuple(IP_CUTS))
+        return nodes
+    reuse = reuse_offline(layout)
     if not reuse:
         nodes["OFFLINE"] = ("1080" if layout=="weakmini" or layout in SCALE else "a6000", ("prepare",))
     cards = ("1080",) if layout in SCALE else (WEAK_LAYOUTS if layout in WEAK_LAYOUTS else LAYOUTS)[layout]
@@ -123,4 +149,7 @@ def design(layout):
                 batch=BATCH, group={s:micro(s) for s in TEACHERS}, ema_decay=EMA,
                 draws=1536 if mini else (SCALE_DRAWS if layout in SCALE else DRAWS), patience=STOP, selector=SELECTION,
                 teacher_readout="raw", early_stop_readout="raw", precision="fp32",
-                pt_sampling=None, equal_class_train=True, final_test_sealed=True)
+                pt_sampling=None, equal_class_train=True, final_test_sealed=True,
+                **(dict(trigger_script=IP_SCRIPT, fit_order=list(IP_ORDER),
+                        node_local=["hlt", "half", "student_train_banks"])
+                   if layout in IP_LAYOUTS else {}))
