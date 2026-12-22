@@ -8,6 +8,11 @@ MEMBERSHIP = "9653af03ee34e6ba5c8938eba58e36b35823af16cbd80172270da26672653f72"
 BASE = "/cs/home/rlyang/hlt_u100_pairs/jetclass2_trigger"
 SEED = 12345
 SIZE = {"train": 500_000, "validation": 200_000}
+SCALE = ("soft3mini", "soft3")
+SCALE_SIZE = {"train": 3_000_000, "validation": 1_000_000}
+SCALE_DRAWS = 2_999_808  # 5,859 complete updates, 499,968 draws per class
+SCALE_MEMBERSHIP = "1f2bc81bd6e9c7884fabab16a4cd89f13a5ad85a4e89af447762f70e69c6fe5c"
+SCALE_AUTH = "AUTHORIZE_PUBLIC_JC2_SOFTW_3M_V3"
 # Loukas's Direct preset is untouched. Only the following settings differ.
 SOFT = dict(P_KEEP=.55, P_KEEP_HI=.35)
 CROWD = dict(DR_MIN=.005)
@@ -52,10 +57,12 @@ def require(ok, message):
 
 
 def is_mini(layout):
-    return layout in ("mini", "weakmini")
+    return layout in ("mini", "weakmini", "soft3mini")
 
 
 def strategies(layout):
+    if layout in SCALE:
+        return ("SoftW",)
     require(layout in LAYOUTS or layout in WEAK_LAYOUTS, "Invalid study layout")
     return WEAK if layout in WEAK_LAYOUTS else VIEWS
 
@@ -88,8 +95,8 @@ def plan(layout):
     nodes = {"prepare": (None, ())}
     reuse = layout=="weaker"
     if not reuse:
-        nodes["OFFLINE"] = ("1080" if layout=="weakmini" else "a6000", ("prepare",))
-    cards = (WEAK_LAYOUTS if layout in WEAK_LAYOUTS else LAYOUTS)[layout]
+        nodes["OFFLINE"] = ("1080" if layout=="weakmini" or layout in SCALE else "a6000", ("prepare",))
+    cards = ("1080",) if layout in SCALE else (WEAK_LAYOUTS if layout in WEAK_LAYOUTS else LAYOUTS)[layout]
     for view, card in zip(strategies(layout), cards, strict=True):
         if mini:
             nodes[view] = (card, ("OFFLINE",))
@@ -110,10 +117,10 @@ def plan(layout):
 def design(layout):
     mini = is_mini(layout)
     return dict(layout=layout, graph={k:dict(card=c, parents=list(p)) for k,(c,p) in plan(layout).items()},
-                counts={"train":5760,"validation":576} if mini else SIZE,
+                counts={"train":5760,"validation":576} if mini else (SCALE_SIZE if layout in SCALE else SIZE),
                 recipes={v:rules(v) for v in strategies(layout)}, caps={s:cap(s,mini) for s in TEACHERS},
                 teachers={k:list(v) for k,v in TEACHERS.items()}, seed=SEED,
                 batch=BATCH, group={s:micro(s) for s in TEACHERS}, ema_decay=EMA,
-                draws=1536 if mini else DRAWS, patience=STOP, selector=SELECTION,
+                draws=1536 if mini else (SCALE_DRAWS if layout in SCALE else DRAWS), patience=STOP, selector=SELECTION,
                 teacher_readout="raw", early_stop_readout="raw", precision="fp32",
                 pt_sampling=None, equal_class_train=True, final_test_sealed=True)

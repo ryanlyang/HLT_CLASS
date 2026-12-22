@@ -5,11 +5,15 @@ from ..jetclass2_trigger import public_data as src, public_views as pv, data as 
 from . import design as cfg
 
 
-def choose(manifest):
+def choose(manifest, scaled=False):
     choices = {}
-    for j, (role, goal) in enumerate(cfg.SIZE.items()):
+    for j, (role, goal) in enumerate((cfg.SCALE_SIZE if scaled else cfg.SIZE).items()):
         shards = [(i,sum(r["counts"])) for i,r in enumerate(manifest["files"])
                   if r["source"]["role"] == role]
+        if scaled:
+            cfg.require(sum(n for _,n in shards)==goal, "Incomplete development population")
+            choices.update({i:np.arange(n) for i,n in shards})
+            continue
         rng = np.random.default_rng([cfg.SEED, j, 620])
         selected = np.sort(rng.choice(sum(n for _,n in shards), goal, replace=False))
         start = 0
@@ -30,9 +34,9 @@ def summary(rows):
     return dict(rows=rows,quotas=quotas)
 
 
-def freeze(bundle):
+def freeze(bundle, scaled=False):
     manifest = src.registered(bundle,cfg.BUNDLE)
-    ix = choose(manifest)
+    ix = choose(manifest, scaled)
     full, parts = [], {}
     for i,s in enumerate(manifest["shards"]):
         row = manifest["files"][i]
@@ -78,15 +82,16 @@ def freeze(bundle):
                     mini=summary(sorted(mini,key=lambda r:r["index"])),seed=cfg.SEED)
 
 
-def validate(m, original, mini):
+def validate(m, original, mini, scaled=False):
     cfg.require(m["parents"]=={"bundle":cfg.BUNDLE} and not m["final_test_accessed"]
                 and m["seed"]==cfg.SEED,"Unknown membership")
-    picks = choose(original)
+    picks = choose(original, scaled)
     full = m["full"]["rows"]
     cfg.require([r["index"] for r in full]==list(range(len(original["files"]))),"Missing sources")
     for i,row in enumerate(full):
         f=original["files"][i]
         cfg.require(row["role"]==f["source"]["role"] and
+                    (not scaled or (row["counts"]==f["counts"] and row["mask"]==f["mask"])) and
                     np.array_equal(src.unpack(f)[picks[i]],d.split_registry.unpack_entries(row["mask"],100000)),
                     "Wrong public rows")
     item = m["mini" if mini else "full"]
@@ -101,6 +106,7 @@ def validate(m, original, mini):
                     np.isin(entries,d.split_registry.unpack_entries(full[i]["mask"],100000)).all(),
                     "Foreign development identities")
     cfg.require(summary(item["rows"])==item and
-                {k:sum(v) for k,v in item["quotas"].items()}==cfg.design("mini" if mini else "preferred")["counts"],
+                {k:sum(v) for k,v in item["quotas"].items()}==cfg.design("mini" if mini else
+                    ("soft3" if scaled else "preferred"))["counts"],
                 "Membership counts differ")
     return item

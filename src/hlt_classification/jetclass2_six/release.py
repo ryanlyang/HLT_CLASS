@@ -15,7 +15,8 @@ ROOT=Path(__file__).resolve().parents[3]
 ART=ROOT/"artifacts/jc2_six_v1"
 
 
-def build():
+def build(*, scaled=False):
+    folder=ROOT/"artifacts/jc2_soft3" if scaled else ART
     parent=ROOT/"artifacts/jc2_gpu_comparison"/f"source_{cfg.BASELINE[:16]}.zip"
     files={}
     with zipfile.ZipFile(parent) as archive:
@@ -29,22 +30,22 @@ def build():
     scripts=("scripts/jetclass2_six_worker.py","scripts/queue_jetclass2_six.py","sbatch/jetclass2_six.sh")
     for p in [*(ROOT/n for n in scripts),*sorted(Path(__file__).parent.glob("*.py"))]:
         files[p.relative_to(ROOT).as_posix()]=p.read_bytes().replace(b"\r\n",b"\n")
-    c.read_record(ART/"membership.json","MEMBERSHIP",cfg.MEMBERSHIP)
-    files["membership.json"]=(ART/"membership.json").read_bytes()
+    c.read_record(folder/"membership.json","MEMBERSHIP",cfg.SCALE_MEMBERSHIP if scaled else cfg.MEMBERSHIP)
+    files["membership.json"]=(folder/"membership.json").read_bytes()
     sums="".join(c.digest(files[n])+"  "+n+"\n" for n in sorted(files)).encode()
     key=c.digest(sums)
     data=io.BytesIO()
     with zipfile.ZipFile(data,"w") as archive:
         for name,payload in sorted(dict(files,SHA256SUMS=sums).items()):
             archive.writestr(zipfile.ZipInfo(name),payload,compress_type=zipfile.ZIP_DEFLATED)
-    path=ART/f"source_{key[:16]}.zip"
+    path=folder/f"source_{key[:16]}.zip"
     if not path.exists():
         c.atomic(path,data.getvalue())
     cfg.require(path.read_bytes()==data.getvalue(),"Conflicting archive")
     return path,key
 
 
-def receive(base,key,size,digest,action,approval=None):
+def receive(base,key,size,digest,action,approval=None,scaled=False):
     import hashlib
     import io
     import os
@@ -54,7 +55,8 @@ def receive(base,key,size,digest,action,approval=None):
     import tempfile
     import zipfile
     os.umask(0o077)
-    if action not in ("qualify","watch","switch") or (action=="switch" and approval is None):
+    allowed=("qualify","watch","submit") if scaled else ("qualify","watch","switch")
+    if action not in allowed or (action in ("switch","submit") and approval is None):
         raise ValueError("Unsupported or unauthorized launch")
     print("Hydra connection established. Receiving qualification release.",flush=True)
     payload=sys.stdin.buffer.read(size)
@@ -79,13 +81,20 @@ def receive(base,key,size,digest,action,approval=None):
     print("Verified six-strategy source",key,flush=True)
     cli=["/usr/bin/python3","-I","-B","-u",str(target/"scripts/queue_jetclass2_six.py")]
     if approval is None:
-        subprocess.run(cli+[action,key],cwd=target,check=True)
+        subprocess.run(cli+[action,key]+(["--layout","soft3"] if scaled else []),cwd=target,check=True)
         return
     import time
     commit,token=approval
-    if action not in ("qualify","switch") or token!="AUTHORIZE_PUBLIC_JC2_WEAKER_FOUR_V2":
+    if scaled:
+        if action not in ("submit","qualify") or token!="AUTHORIZE_PUBLIC_JC2_SOFTW_3M_V3":
+            raise ValueError("Unexpected SoftW launch")
+    elif action not in ("qualify","switch") or token!="AUTHORIZE_PUBLIC_JC2_WEAKER_FOUR_V2":
         raise ValueError("Unexpected operation")
     out=Path(base)/"runs"/("six_"+key[:16]+"_r1")
+    options=["--layout","soft3" if scaled else "weaker","--pushed-commit",commit,"--authorize",token]
+    if action=="submit":
+        subprocess.run(cli+[action,key]+options,cwd=target,check=True)
+        return
     if os.path.lexists(out):
         raise FileExistsError("Inspect existing campaign "+str(out))
     log=target.parent/"runs"/(out.name+".launch.log")
@@ -93,7 +102,6 @@ def receive(base,key,size,digest,action,approval=None):
     runner=("import json,subprocess,sys; a,b=json.loads(sys.argv[1]); "
             "subprocess.run(a,check=True); subprocess.run(b,check=True)")
     import json
-    options=["--layout","weaker","--pushed-commit",commit,"--authorize",token]
     steps=[cli+[action,key]+options,cli+["submit",key]+options]
     with log.open("xb") as f:
         proc=subprocess.Popen(["/usr/bin/python3","-I","-B","-u","-c",runner,json.dumps(steps)],
@@ -118,9 +126,9 @@ def stage(action):
     transfer(path,key,action)
 
 
-def transfer(path,key,action,approval=None):
+def transfer(path,key,action,approval=None,*,scaled=False):
     data=path.read_bytes()
-    args=(cfg.BASE,key,len(data),c.digest(data),action,approval)
+    args=(cfg.BASE,key,len(data),c.digest(data),action,approval,scaled)
     script=inspect.getsource(receive)+"\nreceive(*"+repr(args)+")\n"
     blob=base64.b64encode(zlib.compress(script.encode())).decode()
     remote=shlex.join(["/usr/bin/python3","-I","-u","-B","-c",

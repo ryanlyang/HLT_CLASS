@@ -4,6 +4,7 @@ from __future__ import annotations
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import nullcontext
 from functools import lru_cache
+from pathlib import Path
 from time import perf_counter
 import awkward as ak
 import numpy as np
@@ -56,9 +57,9 @@ def stats(a):
                 energy=float(raw[3].sum(dtype=np.float64)))
 
 
-def stored(folder, row):
+def stored(folder, row, kind=None):
     ref = row["payload"]
-    file = files.verified(folder,pv.payload(ref),f"{folder.name}_{row['index']:03d}.npz")
+    file = files.verified(folder,pv.payload(ref),f"{kind or folder.name}_{row['index']:03d}.npz")
     with np.load(file,allow_pickle=False) as f:
         a = dict(f)
     verify(a,row)
@@ -84,13 +85,21 @@ def recipe(folder):
 def make(args):
     bundle, project, root, kind, view, row, source, offrow, hrow, offline_folder = args
     i = row["index"]
+    if kind=="offline" and offline_folder==bundle:
+        # Full SoftW uses the exact development payload. The new manifest
+        # lives in this run, while its arrays stay in the read-only bundle.
+        ref=dict(source["payload"],particles=source["particles"],maximum=source["maximum"])
+        a=stored(bundle,dict(row,payload=ref),"offline")
+        cfg.require(a["offsets"][-1]==ref["particles"] and np.diff(a["offsets"]).max()==ref["maximum"],
+                    "Public particle count mismatch")
+        return dict(row,payload=ref,diagnostics=stats(a))
     if kind=="offline":
         with np.load(pv.offline_path(bundle,source),allow_pickle=False) as f:
             original = dict(f)
         ids = d.split_registry.unpack_entries(row["mask"],100000)
         a = pv.slice_rows(original,np.searchsorted(original["entries"],ids))
     else:
-        parent = stored(offline_folder,offrow)
+        parent = stored(offline_folder,offrow,"offline")
         if kind=="half":
             hlt = stored(root/view/"hlt",hrow)
             cfg.require(all(np.array_equal(hlt[k],parent[k]) for k in ("entries","labels","pt")),
@@ -114,6 +123,12 @@ def folder_for(root,view,kind,spec=None):
     cfg.require((view in cfg.VIEWS+cfg.WEAK and kind in ("hlt","half")) or
                 (view is None and kind=="offline"),"Unexpected view")
     return root/kind if view is None else root/view/kind
+
+
+def payload_folder(root,view,kind,spec):
+    if spec["layout"]=="soft3" and kind=="offline":
+        return Path(cfg.BASE)/"datasets"/("public_"+cfg.BUNDLE[:16])
+    return folder_for(root,view,kind,spec)
 
 
 def owner(spec,view,kind):
@@ -147,8 +162,10 @@ def prepare(root,spec,bundle,project,view,kind,workers):
     folder = folder_for(root,view,kind)
     folder.mkdir(parents=True,exist_ok=False)
     manifest = src.registered(bundle,cfg.BUNDLE)
-    selection = d.read(project/"membership.json",cfg.PREFIX+"MEMBERSHIP/v1",cfg.MEMBERSHIP)
-    cfg.require(membership.validate(selection,manifest,cfg.is_mini(spec["layout"]))==spec["membership"],
+    scaled=spec["layout"] in cfg.SCALE
+    selection = d.read(project/"membership.json",cfg.PREFIX+"MEMBERSHIP/v1",
+                       cfg.SCALE_MEMBERSHIP if scaled else cfg.MEMBERSHIP)
+    cfg.require(membership.validate(selection,manifest,cfg.is_mini(spec["layout"]),scaled)==spec["membership"],
                 "Changed membership")
     parents = {"spec":spec["content_hash"]}
     rows = spec["membership"]["rows"]
@@ -159,7 +176,9 @@ def prepare(root,spec,bundle,project,view,kind,workers):
     if kind=="half":
         previous = read(root,spec,view,"hlt")
         parents["hlt"],hlt = previous["content_hash"],previous["rows"]
-    offline_folder = folder_for(root,None,"offline",spec)
+    offline_folder = payload_folder(root,None,"offline",spec)
+    if spec["layout"]=="soft3":
+        cfg.require(offline_folder==bundle,"Unexpected public source")
     args = [(bundle,project,root,kind,view,r,manifest["shards"][r["index"]],o,h,offline_folder)
             for r,o,h in zip(rows,off,hlt,strict=True)]
     with (ProcessPoolExecutor(max_workers=workers) if workers>1 else nullcontext()) as executor:

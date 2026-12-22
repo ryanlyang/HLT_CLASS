@@ -16,12 +16,20 @@ BASE=Path(cfg.BASE)
 CARDS=cfg.CARDS
 
 
+def token_for(layout):
+    if layout in cfg.SCALE:
+        return cfg.SCALE_AUTH
+    return revision.AUTH if layout in cfg.WEAK_LAYOUTS else AUTH
+
+
 def options(project,root,spec,task):
     node=spec["design"]["graph"][task]
     card=node["card"]
     mini=cfg.is_mini(spec["layout"])
     prepare=task=="prepare" or task.endswith(("_views","_half"))
     prefix="jcW_" if spec["layout"] in cfg.WEAK_LAYOUTS else "jc6_"
+    if spec["layout"] in cfg.SCALE:
+        prefix="jcS3_"
     args=["--account=default","--qos=normal","--nodes=1","--ntasks=1",
           "--export=NONE","--no-requeue","--chdir="+str(project),"--job-name="+prefix+task,
           "--output="+str(root/(task+"-%j.out"))]
@@ -30,11 +38,18 @@ def options(project,root,spec,task):
         limit="02:00:00" if mini else "24:00:00"
         if spec["layout"]=="weakmini":
             limit="00:15:00" if task=="OFFLINE" else "00:30:00"
-        args+=["--partition=gpus","--cpus-per-task=4","--mem=16G" if mini else "--mem=24G",
+        memory="16G" if mini else "24G"
+        if spec["layout"] in cfg.SCALE:
+            memory="16G" if mini else "60G"
+            limit="00:40:00" if mini else "2-00:00:00"
+        args+=["--partition=gpus","--cpus-per-task=4","--mem="+memory,
                "--gres=gpu:"+gres+":"+str(width),"--time="+limit]
     else:
+        memory="32G" if prepare else "12G"
+        if spec["layout"]=="soft3":
+            memory="48G" if prepare else "24G"
         args+=["--partition=compute","--cpus-per-task=8" if prepare else "--cpus-per-task=2",
-               "--mem=32G" if prepare else "--mem=12G",
+               "--mem="+memory,
                "--time=12:00:00" if prepare and not mini else "--time=02:00:00"]
     return args+[str(project/"sbatch/jetclass2_six.sh"),str(project),str(root),task,
                  spec["parents"]["source"],card or "cpu"]
@@ -65,8 +80,8 @@ def dry(project,root,spec):
 
 def check_authorization(root,spec):
     auth=c.read_record(root/"authorization.json","AUTH")
-    token=revision.AUTH if spec["layout"]=="weaker" else AUTH
-    cfg.require(spec["layout"] in ("preferred","alternate","weaker") and auth["token"]==token
+    token=token_for(spec["layout"])
+    cfg.require(spec["layout"] in ("preferred","alternate","weaker","soft3") and auth["token"]==token
                 and re.fullmatch("[0-9a-f]{40}",auth["pushed_commit"])
                 and auth["parents"]["spec"]==spec["content_hash"],"Full campaign is locked")
     accepted=c.read_record(root.parent/"qualified.json","QUALIFIED",auth["parents"]["qualified"])
@@ -141,13 +156,22 @@ def resources(summary,free,layout="mini"):
                     and row["tokens"]>0 and row["epochs"]==2,"Invalid resource check")
         stage=row["stage"]
         epochs=cfg.cap(stage,False)
-        seconds=(row["train"]*975/3*epochs+row["validation"]*200000/576*(epochs+1)
-                 +row["export"]*500000/5760)
+        scaled=layout=="soft3mini"
+        sizes=cfg.SCALE_SIZE if scaled else cfg.SIZE
+        steps=(cfg.SCALE_DRAWS if scaled else cfg.DRAWS)//cfg.BATCH
+        seconds=(row["train"]*steps/3*epochs+row["validation"]*sizes["validation"]/576*(epochs+1)
+                 +row["export"]*sizes["train"]/5760)
         estimates[name]=dict(hours=round(seconds/3600,3),peak_fraction=round(row["peak"]/row["total"],4),
                              tokens=row["tokens"],card=row["card"])
     # At most 13 compressed collections, 19 TRAIN banks, 62 validation
     # files, checkpoints, logs, metadata and room for other users' workloads.
     minimum=20 if layout=="weakmini" else 28
+    if layout=="soft3mini":
+        # The source dataset is already staged. Two new compressed views,
+        # four FP32 banks, predictions, checkpoints and a storage margin.
+        minimum=17
+        cfg.require(all(r["hours"]<48 and r["peak_fraction"]<1 for r in estimates.values()),
+                    "Review SoftW projected resources")
     cfg.require(free>=minimum*2**30,f"Need {minimum} GiB free in the Hydra home filesystem")
     return estimates
 
@@ -163,7 +187,8 @@ def qualify(project,out,source,spec):
         print("MEASURED",task,item,flush=True)
     parent=dict(source=source,summary=result["content_hash"])
     checks={}
-    for layout in (("weaker",) if spec["layout"]=="weakmini" else ("preferred","alternate")):
+    layouts={"weakmini":("weaker",),"soft3mini":("soft3",),"mini":("preferred","alternate")}
+    for layout in layouts[spec["layout"]]:
         full=c.specification(project,layout,source,parent["summary"])
         if layout=="weaker":
             revision.original(full)
@@ -221,7 +246,7 @@ def main(project):
     p=argparse.ArgumentParser()
     p.add_argument("action",choices=("qualify","watch","status","submit","switch"))
     p.add_argument("source")
-    p.add_argument("--layout",choices=(*cfg.LAYOUTS,*cfg.WEAK_LAYOUTS),default="preferred")
+    p.add_argument("--layout",choices=(*cfg.LAYOUTS,*cfg.WEAK_LAYOUTS,*cfg.SCALE),default="preferred")
     p.add_argument("--authorize")
     p.add_argument("--pushed-commit")
     a=p.parse_args()
@@ -238,7 +263,7 @@ def main(project):
         root=out/a.layout
         return progress(root,c.read_record(root/"spec.json","SPEC"))
     weak=a.layout in cfg.WEAK_LAYOUTS
-    miniature="weakmini" if weak else "mini"
+    miniature="soft3mini" if a.layout in cfg.SCALE else ("weakmini" if weak else "mini")
     mini=c.specification(project,miniature,a.source)
     if a.action=="switch":
         from . import gpu_switch
@@ -262,7 +287,7 @@ def main(project):
         else:
             print("Already qualified",c.read_record(out/"qualified.json","QUALIFIED")["content_hash"])
         return
-    cfg.require(a.authorize==(revision.AUTH if weak else AUTH) and re.fullmatch("[0-9a-f]{40}",a.pushed_commit or "")
+    cfg.require(a.authorize==token_for(a.layout) and re.fullmatch("[0-9a-f]{40}",a.pushed_commit or "")
                 and not cfg.is_mini(a.layout),"Full queue requires explicit authorization and exact pushed source")
     accepted=c.read_record(out/"qualified.json","QUALIFIED")
     result=c.read_record(out/miniature/"summary.json","SUMMARY",accepted["parents"]["summary"])
@@ -281,5 +306,5 @@ def main(project):
     c.publish(root/"authorization.json","AUTH",dict(spec=spec["content_hash"],qualified=accepted["content_hash"]),
               token=a.authorize,pushed_commit=a.pushed_commit)
     jobs=submit(project,root,spec)
-    if weak:
+    if weak or a.layout=="soft3":
         revision.confirm(root,spec,jobs)

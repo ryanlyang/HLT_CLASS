@@ -73,8 +73,8 @@ def confirm(root,spec,jobs):
     """Cross-check receipts and accounting after submission. Never issue another job."""
     import time
     from .controller import command
-    graph=cfg.plan("weaker")
-    cfg.require(list(graph)==list(jobs) and len(set(jobs.values()))==34,"Unexpected job list")
+    graph=cfg.plan(spec["layout"])
+    cfg.require(list(graph)==list(jobs) and len(set(jobs.values()))==len(graph),"Unexpected job list")
     for task,(_,deps) in graph.items():
         job=c.job_for(root,spec,task)
         intent=c.read_record(root/"intents"/(task+".json"),"INTENT")
@@ -82,7 +82,8 @@ def confirm(root,spec,jobs):
         extra=intent["dependencies"][len(parents):]
         cfg.require(job==jobs[task] and intent["parents"]=={"spec":spec["content_hash"]}
                     and intent["task"]==task and intent["dependencies"][:len(parents)]==parents
-                    and (not extra or task=="summary" and set(extra)<=set(cfg.RETAINED.values())),
+                    and (not extra or spec["layout"]=="weaker" and task=="summary"
+                         and set(extra)<=set(cfg.RETAINED.values())),
                     "Unexpected receipt "+task)
     for _ in range(12):
         result=command("sacct","-X","-n","-P","-j",",".join(jobs.values()),
@@ -94,7 +95,8 @@ def confirm(root,spec,jobs):
     print(result,flush=True)
     for task,job in jobs.items():
         name,state,user=rows[job]
-        cfg.require(name=="jcW_"+task and user=="rlyang" and
+        prefix="jcS3_" if spec["layout"]=="soft3" else "jcW_"
+        cfg.require(name==prefix+task and user=="rlyang" and
                     state in ("PENDING","RUNNING","CONFIGURING","COMPLETING","COMPLETED"),
                     "Check job "+job)
-    print("VERIFIED WEAKER SUBMISSION",len(jobs),spec["content_hash"],flush=True)
+    print("VERIFIED",spec["layout"].upper(),"SUBMISSION",len(jobs),spec["content_hash"],flush=True)

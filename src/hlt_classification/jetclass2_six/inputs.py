@@ -16,7 +16,7 @@ def sources(root,spec,view,stage):
     result={}
     for kind in INPUTS[stage]:
         v=None if kind=="offline" else view
-        result[kind]=(views.folder_for(root,v,kind,spec),views.read(root,spec,v,kind))
+        result[kind]=(views.payload_folder(root,v,kind,spec),views.read(root,spec,v,kind))
     return result
 
 

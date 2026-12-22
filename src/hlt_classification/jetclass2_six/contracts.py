@@ -18,8 +18,14 @@ def canonical(obj):
     return json.dumps(obj, sort_keys=True, separators=(",",":"), allow_nan=False).encode()
 
 
+def version_for(kind, layout):
+    if kind=="SPEC" and layout in cfg.SCALE:
+        return 3
+    return 2 if kind=="SPEC" and layout in cfg.WEAK_LAYOUTS else 1
+
+
 def record(kind, parents, **kw):
-    version=2 if kind=="SPEC" and kw.get("layout") in cfg.WEAK_LAYOUTS else 1
+    version=version_for(kind,kw.get("layout"))
     obj = dict(contract=cfg.PREFIX+kind+"/v"+str(version),schema_version=version,parents=parents,
                final_test_accessed=False,**kw)
     obj["content_hash"] = digest(canonical(obj))
@@ -49,7 +55,7 @@ def read_record(path,kind,expected=None):
     cfg.require(not path.is_symlink(),"Unexpected link")
     obj=json.loads(path.read_bytes())
     key=obj.pop("content_hash")
-    version=2 if kind=="SPEC" and obj.get("layout") in cfg.WEAK_LAYOUTS else 1
+    version=version_for(kind,obj.get("layout"))
     cfg.require(obj["contract"]==cfg.PREFIX+kind+"/v"+str(version) and obj["schema_version"]==version
                 and obj["final_test_accessed"] is False and digest(canonical(obj))==key
                 and (expected is None or expected==key), "Invalid record "+str(path))
@@ -59,8 +65,9 @@ def read_record(path,kind,expected=None):
 def specification(project,layout,source,qualification=None):
     mini=cfg.is_mini(layout)
     cfg.require((qualification is None)==mini,"Missing or unexpected qualification")
-    m=read_record(project/"membership.json","MEMBERSHIP",cfg.MEMBERSHIP)
-    parents=dict(source=source,membership=cfg.MEMBERSHIP,bundle=cfg.BUNDLE,
+    key=cfg.SCALE_MEMBERSHIP if layout in cfg.SCALE else cfg.MEMBERSHIP
+    m=read_record(project/"membership.json","MEMBERSHIP",key)
+    parents=dict(source=source,membership=key,bundle=cfg.BUNDLE,
                  dependencies=cfg.BASELINE,qualification=qualification)
     if layout=="weaker":
         from . import revision

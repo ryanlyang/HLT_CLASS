@@ -37,10 +37,11 @@ def blobs(commit,names):
         yield name,raw
 
 
-def check(path,commit=None):
+def check(path,commit=None,release=None):
+    release=release or RELEASE
     with ZipFile(path) as z:
         sums=z.read("SHA256SUMS")
-        cfg.require(c.digest(sums)==RELEASE,"Unexpected qualification snapshot")
+        cfg.require(c.digest(sums)==release,"Unexpected qualification snapshot")
         refs={}
         for line in sums.decode().splitlines():
             sha,name=line.split("  ")
@@ -54,7 +55,7 @@ def check(path,commit=None):
         for name,raw in values:
             cfg.require(c.digest(raw.replace(b"\r\n",b"\n"))==refs[name],"Source differs "+name)
     print("Verified",len(code),"code files against",commit or "working tree")
-    print("Verified archived recipe, track model and membership against release",RELEASE)
+    print("Verified archived recipe, track model and membership against release",release)
     if not commit:
         print("Working tree only. Pushed Git commit remains unverified.")
 
