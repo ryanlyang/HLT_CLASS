@@ -210,6 +210,9 @@ def prepare(root,spec,bundle,project,view,kind,workers,local=None):
         for r in (executor.map(make,args) if executor else map(make,args)):
             output.append(r)
             print(view,kind,len(output),"/",len(rows),round(perf_counter()-started,1),"s",flush=True)
+    if spec["layout"]=="directw":
+        from .directw_retry import check_rebuild
+        check_rebuild(spec,kind,output)
     totals = {}
     for role in d.ROLES:
         items = [r for r in output if r["role"]==role]

@@ -52,7 +52,7 @@ def build(*, scaled=False, ipsafe=False):
     return path,key
 
 
-def receive(base,key,size,digest,action,approval=None,scaled=False,ipsafe=False,retry=False):
+def receive(base,key,size,digest,action,approval=None,scaled=False,ipsafe=False,retry=False,directw=False):
     import hashlib
     import io
     import os
@@ -62,9 +62,9 @@ def receive(base,key,size,digest,action,approval=None,scaled=False,ipsafe=False,
     import tempfile
     import zipfile
     os.umask(0o077)
-    if (scaled and ipsafe) or (retry and not scaled):
+    if sum((scaled,ipsafe,directw))>1 or (retry and not scaled):
         raise ValueError("Ambiguous release")
-    allowed=("qualify","watch","submit") if scaled or ipsafe else ("qualify","watch","switch")
+    allowed=("qualify","watch","submit") if scaled or ipsafe or directw else ("qualify","watch","switch")
     if action not in allowed or (action in ("switch","submit") and approval is None):
         raise ValueError("Unsupported or unauthorized launch")
     print("Hydra connection established. Receiving qualification release.",flush=True)
@@ -90,12 +90,17 @@ def receive(base,key,size,digest,action,approval=None,scaled=False,ipsafe=False,
     print("Verified six-strategy source",key,flush=True)
     cli=["/usr/bin/python3","-I","-B","-u",str(target/"scripts/queue_jetclass2_six.py")]
     layout="soft3retry" if retry else "ipsafe" if ipsafe else "soft3" if scaled else None
+    if directw:
+        layout="directw"
     if approval is None:
         subprocess.run(cli+[action,key]+(["--layout",layout] if layout else []),cwd=target,check=True)
         return
     import time
     commit,token=approval
-    if retry:
+    if directw:
+        if action not in ("submit","qualify") or token!="AUTHORIZE_PUBLIC_JC2_DIRECTW_RETRY_V6":
+            raise ValueError("Unexpected DirectW launch")
+    elif retry:
         if action not in ("submit","qualify") or token!="AUTHORIZE_PUBLIC_JC2_SOFTW_RETRY_V5":
             raise ValueError("Unexpected SoftW repair launch")
     elif ipsafe:
@@ -142,9 +147,9 @@ def stage(action):
     transfer(path,key,action)
 
 
-def transfer(path,key,action,approval=None,*,scaled=False,ipsafe=False,retry=False):
+def transfer(path,key,action,approval=None,*,scaled=False,ipsafe=False,retry=False,directw=False):
     data=path.read_bytes()
-    args=(cfg.BASE,key,len(data),c.digest(data),action,approval,scaled,ipsafe,retry)
+    args=(cfg.BASE,key,len(data),c.digest(data),action,approval,scaled,ipsafe,retry,directw)
     script=inspect.getsource(receive)+"\nreceive(*"+repr(args)+")\n"
     blob=base64.b64encode(zlib.compress(script.encode())).decode()
     remote=shlex.join(["/usr/bin/python3","-I","-u","-B","-c",

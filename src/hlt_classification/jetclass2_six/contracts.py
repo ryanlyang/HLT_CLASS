@@ -19,6 +19,8 @@ def canonical(obj):
 
 
 def version_for(kind, layout):
+    if kind=="SPEC" and layout in cfg.DIRECTW:
+        return 6
     if kind=="SPEC" and layout in cfg.RETRY:
         return 5
     if kind=="SPEC" and layout in cfg.IP_LAYOUTS:
@@ -76,6 +78,9 @@ def specification(project,layout,source,qualification=None):
     if layout in cfg.RETRY:
         from . import soft3_retry
         parents["reused"]=soft3_retry.ANCHORS
+    if layout in cfg.DIRECTW:
+        from . import directw_retry, revision
+        parents.update(original=revision.SPEC,offline=revision.OFFLINE,reused=directw_retry.ANCHORS)
     if layout=="ipsafe":
         from . import revision
         parents.update(original=revision.SPEC,offline=revision.OFFLINE)

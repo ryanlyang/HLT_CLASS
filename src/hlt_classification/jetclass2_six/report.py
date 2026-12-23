@@ -92,6 +92,9 @@ def compare(root,spec,view,local=None):
 def summary_views(root,spec):
     for view in cfg.strategies(spec["layout"]):
         yield root,spec,view
+    if spec["layout"]=="directw":
+        from .directw_retry import retained
+        yield from retained(spec)
     if spec["layout"]=="weaker":
         from . import revision
         old=revision.original(spec)
@@ -106,7 +109,7 @@ def summary(root,spec):
     parent=dict(spec=spec["content_hash"])
     resources={}
     pairing=None
-    if spec["layout"]=="weaker":
+    if spec["layout"] in ("weaker","directw"):
         lines.insert(1,"W marks weaker replacements. Crowd and Combined retain the original settings.")
     for folder,run,view in summary_views(root,spec):
         obj=c.read_record(folder/view/"results.json","REPORT")

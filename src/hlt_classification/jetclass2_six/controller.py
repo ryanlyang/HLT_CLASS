@@ -17,6 +17,8 @@ CARDS=cfg.CARDS
 
 
 def token_for(layout):
+    if layout in cfg.DIRECTW:
+        return cfg.DIRECTW_AUTH
     if layout in cfg.RETRY:
         return cfg.RETRY_AUTH
     if layout in cfg.IP_LAYOUTS:
@@ -36,17 +38,22 @@ def options(project,root,spec,task):
         prefix="jcS3r_" if spec["layout"] in cfg.RETRY else "jcS3_"
     if spec["layout"] in cfg.IP_LAYOUTS:
         prefix="jcIP_"
+    if spec["layout"] in cfg.DIRECTW:
+        prefix="jcDWr_"
     args=["--account=default","--qos=normal","--nodes=1","--ntasks=1",
           "--export=NONE","--no-requeue","--chdir="+str(project),"--job-name="+prefix+task,
           "--output="+str(root/(task+"-%j.out"))]
     if card:
-        if spec["layout"] in cfg.RETRY:
+        if spec["layout"] in cfg.RETRY+cfg.DIRECTW:
             args.append("--exclude=gpu1701")
         gres,width,_=CARDS[card]
         limit="02:00:00" if mini else "24:00:00"
         if spec["layout"]=="weakmini":
             limit="00:15:00" if task=="OFFLINE" else "00:30:00"
         memory="16G" if mini else "24G"
+        if spec["layout"] in cfg.DIRECTW:
+            memory="16G" if mini else "36G"
+            limit="00:40:00" if mini else "24:00:00"
         if spec["layout"] in cfg.SCALE:
             memory="16G" if mini else "60G"
             limit="00:40:00" if mini else "2-00:00:00"
@@ -92,7 +99,7 @@ def dry(project,root,spec):
 def check_authorization(root,spec):
     auth=c.read_record(root/"authorization.json","AUTH")
     token=token_for(spec["layout"])
-    cfg.require(spec["layout"] in ("preferred","alternate","weaker","soft3","soft3retry","ipsafe") and auth["token"]==token
+    cfg.require(spec["layout"] in ("preferred","alternate","weaker","soft3","soft3retry","ipsafe","directw") and auth["token"]==token
                 and re.fullmatch("[0-9a-f]{40}",auth["pushed_commit"])
                 and auth["parents"]["spec"]==spec["content_hash"],"Full campaign is locked")
     accepted=c.read_record(root.parent/"qualified.json","QUALIFIED",auth["parents"]["qualified"])
@@ -177,6 +184,10 @@ def resources(summary,free,layout="mini"):
     # At most 13 compressed collections, 19 TRAIN banks, 62 validation
     # files, checkpoints, logs, metadata and room for other users' workloads.
     minimum=20 if layout=="weakmini" else 28
+    if layout=="directwmini":
+        minimum=6  # Two views, three TRAIN banks, four pairs of readouts and margin.
+        for stage in ("M0HLT","CONCAT","DE050","DE000"):
+            cfg.require(estimates["DirectW_"+stage]["hours"]*1.3+1<24,"Check DirectW wall time")
     if layout=="ipsafemini":
         # Only checkpoints, metrics and validation predictions persist for 15 fits.
         minimum=4
@@ -211,11 +222,15 @@ def qualify(project,out,source,spec):
     layouts={"weakmini":("weaker",),"soft3mini":("soft3",),"mini":("preferred","alternate")}
     layouts["ipsafemini"]=("ipsafe",)
     layouts["soft3retrymini"]=("soft3retry",)
+    layouts["directwmini"]=("directw",)
     for layout in layouts[spec["layout"]]:
         full=c.specification(project,layout,source,parent["summary"])
         if layout=="soft3retry":
             from . import soft3_retry
             soft3_retry.check_history(full)
+        if layout=="directw":
+            from . import directw_retry
+            directw_retry.check_history(full)
         if cfg.reuse_offline(layout):
             revision.original(full)
         if layout=="weaker":
@@ -235,6 +250,10 @@ def progress(root,spec):
             from . import soft3_retry
             if name in soft3_retry.FITS:
                 folder,run=soft3_retry.ROOT,soft3_retry.original(spec)
+        if spec["layout"]=="directw":
+            from . import directw_retry
+            if name in directw_retry.FITS:
+                folder,run=directw_retry.ROOT,directw_retry.original(spec)
         if cfg.reuse_offline(spec["layout"]) and name=="OFFLINE":
             folder,run=revision.ROOT,revision.original(spec)
         path=folder/"fits"/name
@@ -281,7 +300,7 @@ def main(project):
     p=argparse.ArgumentParser()
     p.add_argument("action",choices=("qualify","watch","status","submit","switch"))
     p.add_argument("source")
-    p.add_argument("--layout",choices=(*cfg.LAYOUTS,*cfg.WEAK_LAYOUTS,*cfg.SCALE,*cfg.IP_LAYOUTS),default="preferred")
+    p.add_argument("--layout",choices=(*cfg.LAYOUTS,*cfg.WEAK_LAYOUTS,*cfg.SCALE,*cfg.IP_LAYOUTS,*cfg.DIRECTW),default="preferred")
     p.add_argument("--authorize")
     p.add_argument("--pushed-commit")
     a=p.parse_args()
@@ -303,6 +322,8 @@ def main(project):
         miniature="ipsafemini"
     if a.layout in cfg.RETRY:
         miniature="soft3retrymini"
+    if a.layout in cfg.DIRECTW:
+        miniature="directwmini"
     mini=c.specification(project,miniature,a.source)
     if a.action=="switch":
         from . import gpu_switch
@@ -336,6 +357,9 @@ def main(project):
     if a.layout=="soft3retry":
         from . import soft3_retry
         soft3_retry.check_history(spec)
+    if a.layout=="directw":
+        from . import directw_retry
+        directw_retry.check_history(spec)
     if cfg.reuse_offline(a.layout):
         revision.original(spec)
         revision.external_jobs(spec,"summary")
@@ -348,7 +372,9 @@ def main(project):
     c.publish(root/"authorization.json","AUTH",dict(spec=spec["content_hash"],qualified=accepted["content_hash"]),
               token=a.authorize,pushed_commit=a.pushed_commit)
     jobs=submit(project,root,spec)
-    if weak or a.layout in ("soft3","soft3retry","ipsafe"):
+    if weak or a.layout in ("soft3","soft3retry","ipsafe","directw"):
         revision.confirm(root,spec,jobs)
         if a.layout=="soft3retry":
             soft3_retry.observe_start(root,jobs)
+        if a.layout=="directw":
+            directw_retry.observe_start(root,jobs)

@@ -24,6 +24,15 @@ def run(project,root,task,key,card):
     if not mini:
         from .controller import check_authorization
         check_authorization(root,spec)
+    if layout in cfg.DIRECTW:
+        from . import directw_retry
+        if not mini:
+            if task=="prepare":
+                return directw_retry.validate_payloads(root,spec)
+            directw_retry.check_receipt(root,spec)
+        if card!="cpu":
+            from .soft3_retry import probe
+            probe(card)
     if layout in cfg.RETRY:
         from . import soft3_retry
         if not mini:

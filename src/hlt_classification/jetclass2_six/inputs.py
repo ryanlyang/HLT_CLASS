@@ -6,7 +6,7 @@ import numpy as np
 
 from ..jetclass2_trigger import public_training as public, population, recovery
 from ..run3_pilot import contracts as files, objectives, sampling
-from . import contracts as c, design as cfg, views, soft3_retry
+from . import contracts as c, design as cfg, views, soft3_retry, directw_retry
 
 INPUTS = {"OFFLINE": ("offline",), "M0HLT": ("hlt",), "DirectKD": ("hlt",),
           "CONCAT": ("offline","hlt"), "DE050": ("half",), "DE000": ("hlt",)}
@@ -20,14 +20,18 @@ def sources(root,spec,view,stage,local=None):
     return result
 
 
-def reused(spec,view,stage):
-    return (spec is not None and spec["layout"]=="soft3retry"
-            and cfg.task(view,stage) in soft3_retry.FITS)
+def reuse_owner(spec,view,stage):
+    if spec is not None:
+        owner={"directw":directw_retry,"soft3retry":soft3_retry}.get(spec["layout"])
+        if owner and cfg.task(view,stage) in owner.FITS:
+            return owner
+    return None
 
 
 def folder(root,view,stage,spec=None):
-    if reused(spec,view,stage):
-        return folder(soft3_retry.ROOT,view,stage)
+    owner=reuse_owner(spec,view,stage)
+    if owner:
+        return folder(owner.ROOT,view,stage)
     if stage=="OFFLINE" and spec and cfg.reuse_offline(spec["layout"]):
         from .revision import ROOT
         return ROOT/"fits"/"OFFLINE"
@@ -50,8 +54,9 @@ def stopped(rows):
 
 
 def history(root,spec,view,stage):
-    if reused(spec,view,stage):
-        return history(soft3_retry.ROOT,soft3_retry.original(spec),view,stage)
+    owner=reuse_owner(spec,view,stage)
+    if owner:
+        return history(owner.ROOT,owner.original(spec),view,stage)
     if stage=="OFFLINE" and cfg.reuse_offline(spec["layout"]):
         from . import revision
         return history(revision.ROOT,revision.original(spec),"Direct",stage)
@@ -74,9 +79,10 @@ def history(root,spec,view,stage):
 
 
 def result(root,spec,view,stage):
-    if reused(spec,view,stage):
-        fit=result(soft3_retry.ROOT,soft3_retry.original(spec),view,stage)
-        cfg.require(fit["content_hash"]==soft3_retry.FITS[cfg.task(view,stage)],"Changed SoftW fit")
+    owner=reuse_owner(spec,view,stage)
+    if owner:
+        fit=result(owner.ROOT,owner.original(spec),view,stage)
+        cfg.require(fit["content_hash"]==owner.FITS[cfg.task(view,stage)],"Changed saved fit")
         return fit
     if stage=="OFFLINE" and cfg.reuse_offline(spec["layout"]):
         from . import revision
@@ -105,12 +111,16 @@ def bank_folder(root,spec,view,stage,local):
     return folder(root,view,stage,spec)
 
 
+def cache_bytes(spec,stage,data):
+    particles=sum(r["payload"]["particles"] for _,m in data.values() for r in m["rows"])
+    return particles*84+spec["design"]["counts"]["train"]*536*len(cfg.TEACHERS[stage])
+
+
 def cache(root,spec,view,stage,scratch,local=None):
     """Expand one shard at a time to a private shared mmap on the GPU node."""
     data=sources(root,spec,view,stage,local)
     teachers=cfg.TEACHERS[stage]
-    required=sum(r["payload"]["particles"]*84 for _,m in data.values() for r in m["rows"])
-    required+=spec["design"]["counts"]["train"]*536*len(teachers)
+    required=cache_bytes(spec,stage,data)
     cfg.require(shutil.disk_usage(scratch).free>required+2**30,"Insufficient local scratch")
     refs={}
 

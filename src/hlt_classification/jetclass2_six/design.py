@@ -14,8 +14,12 @@ IP_CUTS = {"IPSafe945": .945, "IPSafe955": .955, "IPSafe969": .969}
 IP_ORDER = ("M0HLT", "DirectKD", "CONCAT", "DE050", "DE000")
 
 
+DIRECTW = ("directwmini", "directw")
+DIRECTW_AUTH = "AUTHORIZE_PUBLIC_JC2_DIRECTW_RETRY_V6"
+
+
 def reuse_offline(layout):
-    return layout in ("weaker", "ipsafe")
+    return layout in ("weaker", "ipsafe", "directw")
 
 
 def bundled(layout):
@@ -73,10 +77,12 @@ def require(ok, message):
 
 
 def is_mini(layout):
-    return layout in ("mini", "weakmini", "soft3mini", "soft3retrymini", "ipsafemini")
+    return layout in ("mini", "weakmini", "soft3mini", "soft3retrymini", "ipsafemini", "directwmini")
 
 
 def strategies(layout):
+    if layout in DIRECTW:
+        return ("DirectW",)
     if layout in IP_LAYOUTS:
         return tuple(IP_CUTS)
     if layout in SCALE:
@@ -114,6 +120,21 @@ def plan(layout):
     """DAG insertion order is topological. Each tuple is (GPU profile, parents)."""
     mini = is_mini(layout)
     nodes = {"prepare": (None, ())}
+    if layout in DIRECTW:
+        if mini:
+            nodes["OFFLINE"] = ("1080", ("prepare",))
+            nodes["DirectW"] = ("1080", ("OFFLINE",))
+            nodes["summary"] = (None, ("DirectW",))
+        else:
+            nodes["DirectW_views"] = (None, ("prepare",))
+            nodes["DirectW_half"] = (None, ("DirectW_views",))
+            nodes["DirectW_M0HLT"] = ("1080", ("DirectW_views",))
+            nodes["DirectW_CONCAT"] = ("1080", ("DirectW_views",))
+            nodes["DirectW_DE050"] = ("1080", ("DirectW_half","DirectW_M0HLT","DirectW_CONCAT"))
+            nodes["DirectW_DE000"] = ("1080", ("DirectW_DE050",))
+            nodes["DirectW_report"] = (None, ("DirectW_DE000",))
+            nodes["summary"] = (None, ("DirectW_report",))
+        return nodes
     if layout == "soft3retry":
         # Only the failed job and its descendants need new outputs.
         nodes["SoftW_DE050"] = ("1080", ("prepare",))

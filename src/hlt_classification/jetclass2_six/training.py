@@ -290,9 +290,13 @@ def fit(root,spec,view,stage,card,local=None):
     path=inputs.folder(root,view,stage)
     path.mkdir(parents=True,exist_ok=False)
     cfg.require(card in cfg.CARDS,"Invalid card")
+    parent=local or scratch_parent(spec["layout"],stage)
+    if spec["layout"] in cfg.DIRECTW:
+        from .directw_retry import scratch_directory
+        parent=scratch_directory(inputs.cache_bytes(spec,stage,inputs.sources(root,spec,view,stage)))
     print("Staging",view,stage,card,flush=True)
     start=perf_counter()
-    with tempfile.TemporaryDirectory(prefix="six_",dir=local or scratch_parent(spec["layout"],stage)) as directory:
+    with tempfile.TemporaryDirectory(prefix="six_",dir=parent) as directory:
         scratch=Path(directory)
         refs=inputs.cache(root,spec,view,stage,scratch,local)
         training_recipe=recipe(spec,stage)
