@@ -6,7 +6,7 @@ import numpy as np
 
 from ..jetclass2_trigger import public_training as public, population, recovery
 from ..run3_pilot import contracts as files, objectives, sampling
-from . import contracts as c, design as cfg, views
+from . import contracts as c, design as cfg, views, soft3_retry
 
 INPUTS = {"OFFLINE": ("offline",), "M0HLT": ("hlt",), "DirectKD": ("hlt",),
           "CONCAT": ("offline","hlt"), "DE050": ("half",), "DE000": ("hlt",)}
@@ -20,7 +20,14 @@ def sources(root,spec,view,stage,local=None):
     return result
 
 
+def reused(spec,view,stage):
+    return (spec is not None and spec["layout"]=="soft3retry"
+            and cfg.task(view,stage) in soft3_retry.FITS)
+
+
 def folder(root,view,stage,spec=None):
+    if reused(spec,view,stage):
+        return folder(soft3_retry.ROOT,view,stage)
     if stage=="OFFLINE" and spec and cfg.reuse_offline(spec["layout"]):
         from .revision import ROOT
         return ROOT/"fits"/"OFFLINE"
@@ -43,6 +50,8 @@ def stopped(rows):
 
 
 def history(root,spec,view,stage):
+    if reused(spec,view,stage):
+        return history(soft3_retry.ROOT,soft3_retry.original(spec),view,stage)
     if stage=="OFFLINE" and cfg.reuse_offline(spec["layout"]):
         from . import revision
         return history(revision.ROOT,revision.original(spec),"Direct",stage)
@@ -65,6 +74,10 @@ def history(root,spec,view,stage):
 
 
 def result(root,spec,view,stage):
+    if reused(spec,view,stage):
+        fit=result(soft3_retry.ROOT,soft3_retry.original(spec),view,stage)
+        cfg.require(fit["content_hash"]==soft3_retry.FITS[cfg.task(view,stage)],"Changed SoftW fit")
+        return fit
     if stage=="OFFLINE" and cfg.reuse_offline(spec["layout"]):
         from . import revision
         fit=result(revision.ROOT,revision.original(spec),"Direct",stage)

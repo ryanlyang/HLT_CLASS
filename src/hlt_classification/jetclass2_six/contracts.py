@@ -19,6 +19,8 @@ def canonical(obj):
 
 
 def version_for(kind, layout):
+    if kind=="SPEC" and layout in cfg.RETRY:
+        return 5
     if kind=="SPEC" and layout in cfg.IP_LAYOUTS:
         return 4
     if kind=="SPEC" and layout in cfg.SCALE:
@@ -71,6 +73,9 @@ def specification(project,layout,source,qualification=None):
     m=read_record(project/"membership.json","MEMBERSHIP",key)
     parents=dict(source=source,membership=key,bundle=cfg.BUNDLE,
                  dependencies=cfg.BASELINE,qualification=qualification)
+    if layout in cfg.RETRY:
+        from . import soft3_retry
+        parents["reused"]=soft3_retry.ANCHORS
     if layout=="ipsafe":
         from . import revision
         parents.update(original=revision.SPEC,offline=revision.OFFLINE)

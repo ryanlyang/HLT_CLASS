@@ -15,9 +15,11 @@ def main():
     p.add_argument("action",choices=("local","qualify","watch","submit","launch"))
     p.add_argument("--commit")
     p.add_argument("--authorize")
+    p.add_argument("--retry",action="store_true",help="Resume only the failed 371613 branch")
     args=p.parse_args()
     full=args.action in ("submit","launch")
-    if full and (not args.commit or args.authorize!=design.SCALE_AUTH):
+    token=design.RETRY_AUTH if args.retry else design.SCALE_AUTH
+    if full and (not args.commit or args.authorize!=token):
         p.error("Full SoftW requires --commit and --authorize")
     folder=root/"artifacts/jc2_soft3"
     if args.action=="local":
@@ -31,7 +33,7 @@ def main():
     if args.action!="local":
         action="qualify" if args.action=="launch" else args.action
         approval=(args.commit,args.authorize) if full else None
-        release.transfer(path,key,action,approval,scaled=True)
+        release.transfer(path,key,action,approval,scaled=True,retry=args.retry)
 
 
 if __name__=="__main__":

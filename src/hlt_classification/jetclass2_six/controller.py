@@ -17,6 +17,8 @@ CARDS=cfg.CARDS
 
 
 def token_for(layout):
+    if layout in cfg.RETRY:
+        return cfg.RETRY_AUTH
     if layout in cfg.IP_LAYOUTS:
         return cfg.IP_AUTH
     if layout in cfg.SCALE:
@@ -31,13 +33,15 @@ def options(project,root,spec,task):
     prepare=task=="prepare" or task.endswith(("_views","_half"))
     prefix="jcW_" if spec["layout"] in cfg.WEAK_LAYOUTS else "jc6_"
     if spec["layout"] in cfg.SCALE:
-        prefix="jcS3_"
+        prefix="jcS3r_" if spec["layout"] in cfg.RETRY else "jcS3_"
     if spec["layout"] in cfg.IP_LAYOUTS:
         prefix="jcIP_"
     args=["--account=default","--qos=normal","--nodes=1","--ntasks=1",
           "--export=NONE","--no-requeue","--chdir="+str(project),"--job-name="+prefix+task,
           "--output="+str(root/(task+"-%j.out"))]
     if card:
+        if spec["layout"] in cfg.RETRY:
+            args.append("--exclude=gpu1701")
         gres,width,_=CARDS[card]
         limit="02:00:00" if mini else "24:00:00"
         if spec["layout"]=="weakmini":
@@ -53,7 +57,7 @@ def options(project,root,spec,task):
                "--gres=gpu:"+gres+":"+str(width),"--time="+limit]
     else:
         memory="32G" if prepare else "12G"
-        if spec["layout"]=="soft3":
+        if spec["layout"] in ("soft3","soft3retry"):
             memory="48G" if prepare else "24G"
         args+=["--partition=compute","--cpus-per-task=8" if prepare else "--cpus-per-task=2",
                "--mem="+memory,
@@ -88,7 +92,7 @@ def dry(project,root,spec):
 def check_authorization(root,spec):
     auth=c.read_record(root/"authorization.json","AUTH")
     token=token_for(spec["layout"])
-    cfg.require(spec["layout"] in ("preferred","alternate","weaker","soft3","ipsafe") and auth["token"]==token
+    cfg.require(spec["layout"] in ("preferred","alternate","weaker","soft3","soft3retry","ipsafe") and auth["token"]==token
                 and re.fullmatch("[0-9a-f]{40}",auth["pushed_commit"])
                 and auth["parents"]["spec"]==spec["content_hash"],"Full campaign is locked")
     accepted=c.read_record(root.parent/"qualified.json","QUALIFIED",auth["parents"]["qualified"])
@@ -163,7 +167,7 @@ def resources(summary,free,layout="mini"):
                     and row["tokens"]>0 and row["epochs"]==2,"Invalid resource check")
         stage=row["stage"]
         epochs=cfg.cap(stage,False)
-        scaled=layout=="soft3mini"
+        scaled=layout in ("soft3mini","soft3retrymini")
         sizes=cfg.SCALE_SIZE if scaled else cfg.SIZE
         steps=(cfg.SCALE_DRAWS if scaled else cfg.DRAWS)//cfg.BATCH
         seconds=(row["train"]*steps/3*epochs+row["validation"]*sizes["validation"]/576*(epochs+1)
@@ -179,11 +183,15 @@ def resources(summary,free,layout="mini"):
         for view in cfg.IP_CUTS:
             hours=sum(estimates[cfg.task(view,s)]["hours"] for s in cfg.IP_ORDER)
             cfg.require(hours*1.3+4<48,"Review IPSafe ladder wall time")
-    if layout=="soft3mini":
+    if layout in ("soft3mini","soft3retrymini"):
         # The source dataset is already staged. Two new compressed views,
         # four FP32 banks, predictions, checkpoints and a storage margin.
         minimum=17
-        cfg.require(all(r["hours"]<48 and r["peak_fraction"]<1 for r in estimates.values()),
+        pending=estimates
+        if layout=="soft3retrymini":
+            minimum=6  # Only DE050 exports a new TRAIN bank.
+            pending={k:estimates[k] for k in ("SoftW_DE050","SoftW_DE000")}
+        cfg.require(all(r["hours"]<48 and r["peak_fraction"]<1 for r in pending.values()),
                     "Review SoftW projected resources")
     cfg.require(free>=minimum*2**30,f"Need {minimum} GiB free in the Hydra home filesystem")
     return estimates
@@ -202,8 +210,12 @@ def qualify(project,out,source,spec):
     checks={}
     layouts={"weakmini":("weaker",),"soft3mini":("soft3",),"mini":("preferred","alternate")}
     layouts["ipsafemini"]=("ipsafe",)
+    layouts["soft3retrymini"]=("soft3retry",)
     for layout in layouts[spec["layout"]]:
         full=c.specification(project,layout,source,parent["summary"])
+        if layout=="soft3retry":
+            from . import soft3_retry
+            soft3_retry.check_history(full)
         if cfg.reuse_offline(layout):
             revision.original(full)
         if layout=="weaker":
@@ -219,6 +231,10 @@ def progress(root,spec):
     best={}
     for name in ("OFFLINE",*(cfg.task(v,s) for v in cfg.strategies(spec["layout"]) for s in cfg.STAGES)):
         folder,run=root,spec
+        if spec["layout"]=="soft3retry":
+            from . import soft3_retry
+            if name in soft3_retry.FITS:
+                folder,run=soft3_retry.ROOT,soft3_retry.original(spec)
         if cfg.reuse_offline(spec["layout"]) and name=="OFFLINE":
             folder,run=revision.ROOT,revision.original(spec)
         path=folder/"fits"/name
@@ -285,6 +301,8 @@ def main(project):
     miniature="soft3mini" if a.layout in cfg.SCALE else ("weakmini" if weak else "mini")
     if a.layout in cfg.IP_LAYOUTS:
         miniature="ipsafemini"
+    if a.layout in cfg.RETRY:
+        miniature="soft3retrymini"
     mini=c.specification(project,miniature,a.source)
     if a.action=="switch":
         from . import gpu_switch
@@ -315,6 +333,9 @@ def main(project):
     resources(result,shutil.disk_usage(out).free,miniature)
     spec=c.specification(project,a.layout,a.source,result["content_hash"])
     root=out/a.layout
+    if a.layout=="soft3retry":
+        from . import soft3_retry
+        soft3_retry.check_history(spec)
     if cfg.reuse_offline(a.layout):
         revision.original(spec)
         revision.external_jobs(spec,"summary")
@@ -327,5 +348,7 @@ def main(project):
     c.publish(root/"authorization.json","AUTH",dict(spec=spec["content_hash"],qualified=accepted["content_hash"]),
               token=a.authorize,pushed_commit=a.pushed_commit)
     jobs=submit(project,root,spec)
-    if weak or a.layout in ("soft3","ipsafe"):
+    if weak or a.layout in ("soft3","soft3retry","ipsafe"):
         revision.confirm(root,spec,jobs)
+        if a.layout=="soft3retry":
+            soft3_retry.observe_start(root,jobs)

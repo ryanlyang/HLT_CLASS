@@ -52,7 +52,7 @@ def build(*, scaled=False, ipsafe=False):
     return path,key
 
 
-def receive(base,key,size,digest,action,approval=None,scaled=False,ipsafe=False):
+def receive(base,key,size,digest,action,approval=None,scaled=False,ipsafe=False,retry=False):
     import hashlib
     import io
     import os
@@ -62,7 +62,7 @@ def receive(base,key,size,digest,action,approval=None,scaled=False,ipsafe=False)
     import tempfile
     import zipfile
     os.umask(0o077)
-    if scaled and ipsafe:
+    if (scaled and ipsafe) or (retry and not scaled):
         raise ValueError("Ambiguous release")
     allowed=("qualify","watch","submit") if scaled or ipsafe else ("qualify","watch","switch")
     if action not in allowed or (action in ("switch","submit") and approval is None):
@@ -89,13 +89,16 @@ def receive(base,key,size,digest,action,approval=None,scaled=False,ipsafe=False)
                 raise ValueError("Unverified source "+name)
     print("Verified six-strategy source",key,flush=True)
     cli=["/usr/bin/python3","-I","-B","-u",str(target/"scripts/queue_jetclass2_six.py")]
+    layout="soft3retry" if retry else "ipsafe" if ipsafe else "soft3" if scaled else None
     if approval is None:
-        layout="ipsafe" if ipsafe else "soft3" if scaled else None
         subprocess.run(cli+[action,key]+(["--layout",layout] if layout else []),cwd=target,check=True)
         return
     import time
     commit,token=approval
-    if ipsafe:
+    if retry:
+        if action not in ("submit","qualify") or token!="AUTHORIZE_PUBLIC_JC2_SOFTW_RETRY_V5":
+            raise ValueError("Unexpected SoftW repair launch")
+    elif ipsafe:
         if action not in ("submit","qualify") or token!="AUTHORIZE_PUBLIC_JC2_IPSAFE_LADDERS_V4":
             raise ValueError("Unexpected IPSafe launch")
     elif scaled:
@@ -104,7 +107,7 @@ def receive(base,key,size,digest,action,approval=None,scaled=False,ipsafe=False)
     elif action not in ("qualify","switch") or token!="AUTHORIZE_PUBLIC_JC2_WEAKER_FOUR_V2":
         raise ValueError("Unexpected operation")
     out=Path(base)/"runs"/("six_"+key[:16]+"_r1")
-    options=["--layout","ipsafe" if ipsafe else "soft3" if scaled else "weaker","--pushed-commit",commit,"--authorize",token]
+    options=["--layout",layout or "weaker","--pushed-commit",commit,"--authorize",token]
     if action=="submit":
         subprocess.run(cli+[action,key]+options,cwd=target,check=True)
         return
@@ -139,9 +142,9 @@ def stage(action):
     transfer(path,key,action)
 
 
-def transfer(path,key,action,approval=None,*,scaled=False,ipsafe=False):
+def transfer(path,key,action,approval=None,*,scaled=False,ipsafe=False,retry=False):
     data=path.read_bytes()
-    args=(cfg.BASE,key,len(data),c.digest(data),action,approval,scaled,ipsafe)
+    args=(cfg.BASE,key,len(data),c.digest(data),action,approval,scaled,ipsafe,retry)
     script=inspect.getsource(receive)+"\nreceive(*"+repr(args)+")\n"
     blob=base64.b64encode(zlib.compress(script.encode())).decode()
     remote=shlex.join(["/usr/bin/python3","-I","-u","-B","-c",

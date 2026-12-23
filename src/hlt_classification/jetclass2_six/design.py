@@ -22,7 +22,9 @@ def bundled(layout):
     return is_mini(layout) or layout == "ipsafe"
 
 SIZE = {"train": 500_000, "validation": 200_000}
-SCALE = ("soft3mini", "soft3")
+RETRY = ("soft3retrymini", "soft3retry")
+RETRY_AUTH = "AUTHORIZE_PUBLIC_JC2_SOFTW_RETRY_V5"
+SCALE = ("soft3mini", "soft3", *RETRY)
 SCALE_SIZE = {"train": 3_000_000, "validation": 1_000_000}
 SCALE_DRAWS = 2_999_808  # 5,859 complete updates, 499,968 draws per class
 SCALE_MEMBERSHIP = "1f2bc81bd6e9c7884fabab16a4cd89f13a5ad85a4e89af447762f70e69c6fe5c"
@@ -71,7 +73,7 @@ def require(ok, message):
 
 
 def is_mini(layout):
-    return layout in ("mini", "weakmini", "soft3mini", "ipsafemini")
+    return layout in ("mini", "weakmini", "soft3mini", "soft3retrymini", "ipsafemini")
 
 
 def strategies(layout):
@@ -112,6 +114,13 @@ def plan(layout):
     """DAG insertion order is topological. Each tuple is (GPU profile, parents)."""
     mini = is_mini(layout)
     nodes = {"prepare": (None, ())}
+    if layout == "soft3retry":
+        # Only the failed job and its descendants need new outputs.
+        nodes["SoftW_DE050"] = ("1080", ("prepare",))
+        nodes["SoftW_DE000"] = ("1080", ("SoftW_DE050",))
+        nodes["SoftW_report"] = (None, ("SoftW_DE000",))
+        nodes["summary"] = (None, ("SoftW_report",))
+        return nodes
     if layout in IP_LAYOUTS:
         if mini:
             nodes["OFFLINE"] = ("1080", ("prepare",))

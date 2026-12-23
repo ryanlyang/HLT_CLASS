@@ -24,6 +24,14 @@ def run(project,root,task,key,card):
     if not mini:
         from .controller import check_authorization
         check_authorization(root,spec)
+    if layout in cfg.RETRY:
+        from . import soft3_retry
+        if not mini:
+            if task=="prepare":
+                return soft3_retry.validate_payloads(root,spec)
+            soft3_retry.check_receipt(root,spec)
+        if card!="cpu":
+            soft3_retry.probe(card)
     bundle=Path(cfg.BASE)/"datasets"/("public_"+cfg.BUNDLE[:16])
     if layout in cfg.IP_LAYOUTS and task in cfg.IP_CUTS:
         from .ipsafe import ladder

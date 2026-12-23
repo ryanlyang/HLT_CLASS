@@ -135,6 +135,9 @@ def folder_for(root,view,kind,spec=None):
 
 
 def payload_folder(root,view,kind,spec,local=None):
+    if spec["layout"]=="soft3retry":
+        from . import soft3_retry
+        return payload_folder(soft3_retry.ROOT,view,kind,soft3_retry.original(spec),local)
     if local is not None and kind!="offline":
         cfg.require(spec["layout"] in cfg.IP_LAYOUTS and view in cfg.IP_CUTS,"Unexpected local view")
         return folder_for(local,view,kind)
@@ -153,6 +156,11 @@ def owner(spec,view,kind):
 
 def read(root,spec,view,kind):
     from .contracts import read_record, job_for
+    if spec["layout"]=="soft3retry":
+        from . import soft3_retry
+        obj=read(soft3_retry.ROOT,soft3_retry.original(spec),view,kind)
+        cfg.require(obj["content_hash"]==soft3_retry.VIEWS[kind],"Changed SoftW view")
+        return obj
     if cfg.reuse_offline(spec["layout"]) and kind=="offline":
         from . import revision
         return read(revision.ROOT,revision.original(spec),view,kind)

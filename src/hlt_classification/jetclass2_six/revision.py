@@ -97,7 +97,7 @@ def confirm(root,spec,jobs):
     print(result,flush=True)
     for task,job in jobs.items():
         name,state,user=rows[job]
-        prefix={"soft3":"jcS3_", "ipsafe":"jcIP_"}.get(spec["layout"],"jcW_")
+        prefix={"soft3":"jcS3_", "soft3retry":"jcS3r_", "ipsafe":"jcIP_"}.get(spec["layout"],"jcW_")
         cfg.require(name==prefix+task and user=="rlyang" and
                     state in ("PENDING","RUNNING","CONFIGURING","COMPLETING","COMPLETED"),
                     "Check job "+job)

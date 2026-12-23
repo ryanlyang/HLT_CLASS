@@ -296,7 +296,7 @@ def fit(root,spec,view,stage,card,local=None):
         scratch=Path(directory)
         refs=inputs.cache(root,spec,view,stage,scratch,local)
         training_recipe=recipe(spec,stage)
-        if spec["layout"]=="soft3mini" and stage=="DE000":
+        if spec["layout"] in ("soft3mini","soft3retrymini") and stage=="DE000":
             training_recipe["soft3_probe"]=True
         task=c.publish(path/"stage.json","STAGE",inputs.parents(root,spec,view,stage),
                        stage=stage,view=None if stage=="OFFLINE" else view,
