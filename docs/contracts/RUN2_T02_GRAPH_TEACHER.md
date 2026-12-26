@@ -21,6 +21,12 @@ payload immediately before use. They do not repeatedly hash unused old
 optimizer snapshots. A metadata receipt alone never authenticates a consumed
 payload.
 
+The reused Run2 FIT/EPOCH and WHOLE_RECOVERY_CONTINUATION artifacts store
+`job` as the original `SLURM_JOB_ID` string. Validate it against the exact
+submission journal job; validate the attempt separately from that journal.
+New T02 worker records use `{id, attempt}`. These formats belong to different
+artifact contracts and must not be interchanged or rewritten in old files.
+
 TREE_SHARD binds source SHA256, raw interval, role, selected identities and
 labels, FP64 nodes [N,149,5], int16 children [N,149,2] (leaf/padding=-1),
 int64 counts [N]. Rows are canonical source SHA then raw entry. TREE_CACHE

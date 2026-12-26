@@ -19,7 +19,7 @@ AUTHORIZE='AUTHORIZE_RUN2_T02_FULL_SCIENCE_V1'
 TECHNICAL='AUTHORIZE_RUN2_T02_TECHNICAL_V1'
 REQUIRED=(WORKER,'scripts/run2_t02.py','scripts/queue_run2_t02.sh',
     'docs/plans/RUN2_T02_GRAPH_TEACHER_OSCAR_PLAN.md','docs/contracts/RUN2_T02_GRAPH_TEACHER.md',
-    'docs/RUN2_T02_OSCAR_RUNBOOK.md','tests/test_run2_t02.py')
+    'docs/RUN2_T02_OSCAR_RUNBOOK.md','tests/test_run2_t02.py','tests/test_run2_t02_parents.py')
 
 
 def source(commit):

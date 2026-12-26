@@ -28,7 +28,7 @@ Review these paths and stage them explicitly. Preserve unrelated work in
 the repository; use `git add -p` for the added source-map/handoff sections.
 
 ```powershell
-git add -- src/hlt_classification/run2_t02 scripts/run2_t02.py scripts/queue_run2_t02.sh sbatch/run_run2_t02.sh tests/test_run2_t02.py docs/plans/RUN2_T02_GRAPH_TEACHER_OSCAR_PLAN.md docs/contracts/RUN2_T02_GRAPH_TEACHER.md docs/RUN2_T02_OSCAR_RUNBOOK.md
+git add -- src/hlt_classification/run2_t02 scripts/run2_t02.py scripts/queue_run2_t02.sh sbatch/run_run2_t02.sh tests/test_run2_t02.py tests/test_run2_t02_parents.py docs/plans/RUN2_T02_GRAPH_TEACHER_OSCAR_PLAN.md docs/contracts/RUN2_T02_GRAPH_TEACHER.md docs/RUN2_T02_OSCAR_RUNBOOK.md
 git add -p -- docs/HANDOFF.md docs/LEGACY_SOURCE_MAP.md
 git diff --cached --check
 git diff --cached --stat
@@ -82,6 +82,14 @@ that existing checkout; no raw paths should be invented or symlinked. Raw
 data and the completed HLT cache are located from the authenticated parent.
 Missing or purged parents stop registration; this workflow does not silently
 rebuild them or choose different teachers.
+
+The first registration at `2a42c4812db9356b3bfb5c0044b1e09e67f45c19`
+stopped before SPEC publication or submission because the new reader
+incorrectly expected a dictionary in the historical FIT `job` field. The
+original workers saved a job-ID string. The repaired reader preserves all
+historical artifacts and validates attempts in their submission journals.
+Commit/push the reader repair and use its new commit in a fresh detached
+worktree. Do not edit the old worktree or manually rewrite old reports.
 
 ## Submit the CPU benchmark
 
