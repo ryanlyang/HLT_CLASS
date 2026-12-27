@@ -98,3 +98,17 @@ jets: accuracy, macro/per-class AUC, CE, Brier/ECE, R50/R30 passing counts,
 linear recovery with matching RAW/EMA anchors, and differences from old
 DE000. Use AUC, then lower CE, then earlier epoch for independent RAW/EMA
 selection. Single seed, development validation; no final-test claims.
+
+## Execution-only ECC continuation
+
+The completed full-run W5 health probe reported uncorrectable ECC on
+gpu3003 before training. The continuation contract is
+`docs/contracts/RUN2_T02_ECC_RECOVERY.md`. An added execution wrapper may
+retain the original scientific SPEC and qualification only when every old
+Python/shell payload and the existing scientific-source fingerprints match
+exactly, and the original qualification validator still passes in its own
+clean pushed checkout. A separate source-bound execution journal records
+the new wrapper and exact remaining jobs. Adding a node exclusion is a
+resource restriction. It does not authorize changes to model/data/loss code
+under the old qualification. Preserve all completed scientific outputs;
+do not redo preparation, teacher training, bank export or W1 for this case.
