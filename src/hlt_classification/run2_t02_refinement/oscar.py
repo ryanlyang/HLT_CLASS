@@ -9,15 +9,15 @@ import time
 
 from ..data.cache_contracts import write_immutable_json
 from ..run2_t02 import oscar as oldsite, recovery, contracts as old
-from . import contracts as c, inputs, training
+from . import contracts as c, inputs, training, capacity
 
 PROJECT=Path(__file__).resolve().parents[3]
 WORKER='sbatch/run_run2_t02_refinement.sh'
-AUTH_MINI='AUTHORIZE_RUN2_T02_REFINEMENT_MINI_V1'
-AUTH_FULL='AUTHORIZE_RUN2_T02_REFINEMENT_FULL_V1'
+AUTH_MINI='AUTHORIZE_RUN2_T02_REFINEMENT_MINI_V2'
+AUTH_FULL='AUTHORIZE_RUN2_T02_REFINEMENT_FULL_V2'
 REQUIRED=(WORKER,'scripts/run2_t02_refinement.py','scripts/queue_run2_t02_refinement.sh',
-    'docs/plans/RUN2_T02_WEIGHT_REFINEMENT_OSCAR_PLAN.md','docs/contracts/RUN2_T02_WEIGHT_REFINEMENT.md',
-    'docs/RUN2_T02_WEIGHT_REFINEMENT_OSCAR_RUNBOOK.md','tests/test_run2_t02_refinement.py')
+    'docs/plans/RUN2_T02_HIGH_WEIGHT_OSCAR_PLAN.md','docs/contracts/RUN2_T02_WEIGHT_REFINEMENT_V2.md',
+    'docs/RUN2_T02_HIGH_WEIGHT_OSCAR_RUNBOOK.md','tests/test_run2_t02_refinement.py','tests/test_run2_t02_high_weights.py')
 
 
 def source(commit):
@@ -30,7 +30,7 @@ def source(commit):
 
 def locations(commit,mode,run):
     if mode not in ('mini','full') or not re.fullmatch(r'r[1-9][0-9]*',run):raise ValueError('Expected mini/full and rN')
-    return oldsite.site.BASE/'checkpoints'/('run2_t02_refinement_'+commit[:8]+'_'+run)/mode
+    return oldsite.site.BASE/'checkpoints'/('run2_t02_high_weights_'+commit[:8]+'_'+run)/mode
 
 
 def budget(recipe,reuse):
@@ -64,7 +64,7 @@ def register(commit,mode,run,parent_root,miniature=None,prior_recovery=None):
 
 
 def validate(spec,*,full_check=True):
-    c.validate_content_hash(spec,expected_contract=c.PREFIX+'SPEC/v1')
+    c.validate_content_hash(spec,expected_contract=c.PREFIX+f'SPEC/v{c.VERSION}')
     root=locations(spec['source']['commit'],spec['mode'],spec['run'])
     if (spec['root']!=str(root) or root.resolve()!=root or spec['source']!=source(spec['source']['commit'])
             or spec['environment']!=oldsite.site.environment() or spec['recipe']!=c.recipe(spec['mode'])
@@ -86,7 +86,7 @@ def validate(spec,*,full_check=True):
 
 def dependencies(spec):
     tasks={};previous=None
-    if spec['mode']=='mini':tasks['W15_stop']=[];previous='W15_stop'
+    if spec['mode']=='mini':tasks['capacity']=[];tasks['W30_stop']=['capacity'];previous='W30_stop'
     for task in c.FITS:
         tasks[task]=[] if previous is None else [previous];previous=task
     tasks['report']=[previous]
@@ -101,7 +101,7 @@ def commands(spec):
         cmd=['sbatch','--parsable','--no-requeue','--nodes=1','--ntasks=1','--export=NONE','--account=default',
              '--partition='+('gpu' if gpu else 'batch'),'--cpus-per-task='+('6' if gpu else '4'),
              '--mem='+('192000M' if gpu else '64000M'),'--time='+str(hours)+':00:00',
-             '--job-name=r2t02f_'+task,'--chdir='+spec['source']['project'],
+             '--job-name=r2t02h_'+task,'--chdir='+spec['source']['project'],
              '--output='+str(Path(spec['root'])/(task+'-%j.out'))]
         if gpu:cmd+=['--qos=norm-gpu','--gres=gpu:l40s:1','--exclude=gpu3003,gpu3105']
         out[task]=cmd+[(Path(spec['source']['project'])/WORKER).as_posix(),spec['source']['project'],
@@ -132,7 +132,7 @@ def terminal(spec,task,job,*,success=False):
     out=oldsite.site._run(['sacct','-S','now-60days','-n','-X','-P','-j',job,
                           '-o','JobIDRaw,JobName%80,User,State%40,ExitCode'])
     f=out.split('|');states={'COMPLETED','FAILED','CANCELLED','TIMEOUT','OUT_OF_MEMORY','PREEMPTED','NODE_FAIL'}
-    if (len(out.splitlines())!=1 or len(f)<5 or f[:3]!=[job,'r2t02f_'+task,'rlyang']
+    if (len(out.splitlines())!=1 or len(f)<5 or f[:3]!=[job,'r2t02h_'+task,'rlyang']
             or f[3].split()[0] not in states or success and f[3:5]!=['COMPLETED','0:0']):
         raise ValueError('Refinement job not in required terminal state: '+out)
 
@@ -168,13 +168,18 @@ def review(spec,home_gib,scratch_gib,attempt=1,execute=None,authorization=None):
     return c.publish(folder/'ledger.json','LEDGER',dict(spec=spec['content_hash']),jobs=jobs,review=execute)
 
 
-def successful(spec,task,job):
+def successful(spec,task,job,result=None):
     count=0
     for path in Path(spec['root']).glob('submit_*/ledger.json'):
         ledger=c.read(path,'LEDGER',dict(spec=spec['content_hash']))
         if ledger['jobs'].get(task)==job:
             accepted(spec,task,int(path.parent.name.removeprefix('submit_')),job)
-            terminal(spec,task,job,success=True);count+=1
+            terminal(spec,task,job,success=True)
+            if result is not None:
+                done=c.read(path.parent/(task+'.complete.json'),'COMPLETION',dict(spec=spec['content_hash']))
+                if done['job']['id']!=job or done['task']!=task or done['result']!=result:
+                    raise ValueError('Execution completion result differs')
+            count+=1
     if count!=1:raise ValueError('Missing/ambiguous genuine execution proof')
 
 
@@ -190,36 +195,40 @@ def qualification(root,src,env,reuse):
     maps,_,_=inputs.row_maps(original,tc,mini['recipe'],reuse['content_hash'])
     if maps!=mini['role_maps']:raise ValueError('Miniature role maps differ')
     evidence=c.read(root/'miniature.json','MINIATURE',dict(spec=mini['content_hash']))
+    cap=capacity.completed(mini)
+    if evidence['capacity']!=cap['content_hash']:raise ValueError('Miniature capacity binding differs')
+    successful(mini,'capacity',cap['job']['id'],cap['content_hash'])
     fits={task:training.completed(mini,task) for task in c.FITS}
     if evidence['fits']!={t:v['content_hash'] for t,v in fits.items()}:raise ValueError('Miniature FIT bindings differ')
-    successful(mini,'report',evidence['job']['id'])
+    successful(mini,'report',evidence['job']['id'],evidence['content_hash'])
     for task,fit in fits.items():
-        successful(mini,task,fit['job']['id'])
+        successful(mini,task,fit['job']['id'],fit['content_hash'])
         if fit['device']['type']!='cuda' or 'L40S' not in fit['device']['name'] or not 0<fit['gpu_reserved_bytes']<40*2**30:
             raise ValueError('Miniature lacks safe genuine L40S evidence')
-    first=c.read(root/'W15/epoch_01.json','EPOCH')
-    successful(mini,'W15_stop',first['job']['id'])
-    if fits['W15']['restored_epoch']!=1 or fits['W15']['job']['id']==first['job']['id']:
-        raise ValueError('Independent W15 restart not exercised')
+    first=c.read(root/'W30/epoch_01.json','EPOCH')
+    successful(mini,'W30_stop',first['job']['id'])
+    if fits['W30']['restored_epoch']!=1 or fits['W30']['job']['id']==first['job']['id']:
+        raise ValueError('Independent W30 restart not exercised')
     full=c.recipe('full');small=c.recipe('mini');tr=full['draws_per_epoch']/small['draws_per_epoch']
-    vr=sum(full['quotas']['validation'])/sum(small['quotas']['validation']);hours={};estimates={}
+    vr=sum(full['quotas']['validation'])/sum(small['quotas']['validation']);hours={};estimates={};factor=full['epochs']/small['epochs']
     for task,fit in fits.items():
-        seconds=1.3*((fit['train_seconds']*tr+fit['checkpoint_seconds'])*10+
-                     fit['validation_seconds']*vr*10+fit['replay_seconds']*vr)+1800
+        seconds=1.3*((fit['train_seconds']*tr+fit['checkpoint_seconds'])*factor+
+                     fit['validation_seconds']*vr*factor+fit['replay_seconds']*vr)+1800
         hours[task]=max(26,math.ceil(seconds/3600));estimates[task]=seconds
         if hours[task]>48:raise ValueError('Measured '+task+' projection exceeds 48h; resource review required')
     nt=sum(full['quotas']['train']);nm=sum(small['quotas']['train'])
     gpu=max(f['gpu_reserved_bytes'] for f in fits.values())+(nt-nm)*(3*134+128)*4+2*2**30
+    gpu=max(gpu,cap['gpu_reserved_bytes']+max(0,nt-cap['synthetic_bank_rows'])*(3*134+128)*4+2*2**30)
     host=2.2*reuse['resources']['hlt_bytes']+20*2**30
     if gpu>43*2**30 or host>.9*192000*1024**2:raise ValueError('Full-bank GPU/host memory projection unsafe')
-    return c.record('QUALIFICATION',dict(miniature=evidence['content_hash'],original=reuse['original_qualification']),
+    return c.record('QUALIFICATION',dict(miniature=evidence['content_hash'],capacity=cap['content_hash'],original=reuse['original_qualification']),
         miniature_root=str(root),source=src,reuse=reuse['content_hash'],fit_hours=hours,projected_seconds=estimates,
-        projected_gpu_bytes=gpu,projected_host_bytes=host,quality_gate=False,final_test_accessed=False)
+            projected_gpu_bytes=gpu,projected_host_bytes=host,quality_gate=False,final_test_accessed=False)
 
 
 def worker(root,task,attempt):
     root=Path(root);spec=c.read(root/'campaign_spec.json','SPEC');oldsite._site()
-    if (task not in dependencies(spec) or os.environ.get('SLURM_JOB_NAME')!='r2t02f_'+task
+    if (task not in dependencies(spec) or os.environ.get('SLURM_JOB_NAME')!='r2t02h_'+task
             or any(n in os.environ.get('SLURM_JOB_NODELIST','') for n in ('gpu3003','gpu3105'))):
         raise ValueError('Unexpected refinement task/node/job')
     job=dict(id=os.environ['SLURM_JOB_ID'],attempt=attempt)
@@ -232,7 +241,8 @@ def worker(root,task,attempt):
         device=oldsite.site.gpu_device();torch.ones(1,device=device).add_(1);torch.cuda.synchronize(device)
     validate(spec,full_check=False)
     (root/f'submit_{attempt}'/(task+'.started')).mkdir()
-    if task=='report':
+    if task=='capacity':result=capacity.run(spec,device,job)
+    elif task=='report':
         from . import reporting
         result=reporting.run(spec,job)
     else:result=training.fit(spec,task.removesuffix('_stop'),device,job,stop_after=1 if task.endswith('_stop') else None)

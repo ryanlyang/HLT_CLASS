@@ -1,1 +1,1 @@
-"""Independent validation refinement of five new frozen T02 target weights."""
+"""Version-2 seven-weight refinement using the frozen full T02 targets."""

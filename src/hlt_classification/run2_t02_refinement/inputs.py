@@ -23,7 +23,7 @@ def authenticate(root,*,full_check=True,expected=None):
         original,tc,bank,w1,basis=recovery.basis(root)
     else:
         if expected is None:raise ValueError('Missing sealed reuse evidence')
-        c.validate_content_hash(expected,expected_contract=c.PREFIX+'REUSE/v1')
+        c.validate_content_hash(expected,expected_contract=c.PREFIX+f'REUSE/v{c.VERSION}')
         original=old.read(root/'campaign_spec.json','SPEC')
         if original['content_hash']!=recovery.ORIGINAL or original['source']['commit']!=recovery.COMMIT:
             raise ValueError('Original full T02 campaign changed')

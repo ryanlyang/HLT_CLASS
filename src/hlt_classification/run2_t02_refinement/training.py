@@ -23,7 +23,8 @@ def history(spec,task):
         if not path.exists():break
         row=c.read(path,'EPOCH',previous)
         if (row['epoch']!=number or row['task']!=task or row['peak_weight']!=c.peak(task)
-                or row['ema']['updates']!=number*c.steps(spec['recipe'])):
+                or row['ema']['updates']!=number*c.steps(spec['recipe'])
+                or row['last_graph_coefficient']!=c.coefficient(c.peak(task),number*c.steps(spec['recipe']),c.steps(spec['recipe']))):
             raise ValueError('Refinement epoch/weight/EMA clock differs')
         sampling.validate_evidence(row['sampling'],spec['recipe'],number)
         c.verified(folder,row['checkpoint'],f'epoch_{number:02d}.pt')
@@ -84,8 +85,8 @@ def epoch(net,optimizer,task,bundle,recipe,number,device,average,*,peak_weight):
 def fit(spec,task,device,job,*,stop_after=None):
     peak=c.peak(task);start=monotonic();folder=Path(spec['root'])/task;r=spec['recipe']
     if (folder/'training_report.json').exists():return completed(spec,task)
-    if stop_after is not None and (spec['mode']!='mini' or task!='W15' or stop_after!=1):
-        raise ValueError('Only the mini W15 epoch-one stop is registered')
+    if stop_after is not None and (spec['mode']!='mini' or task!='W30' or stop_after!=1):
+        raise ValueError('Only the mini W30 epoch-one stop is registered')
     bundle,reference=inputs.load(spec,device);train,val=bundle.train,bundle.validation
     native._seed(r['seed']);net=models.student().to(device);average=ema.Average(net.native)
     optimizer=torch.optim.AdamW(net.parameters(),lr=r['peak_lr'],betas=tuple(r['betas']),eps=r['eps'],weight_decay=r['weight_decay'])
@@ -108,6 +109,7 @@ def fit(spec,task,device,job,*,stop_after=None):
             ema=average.state(),parents=previous,task=task,epoch=number,peak_weight=peak)
         ck=c.save_state(folder/f'epoch_{number:02d}.pt',state);metrics['ema']['updates']=average.updates
         row=c.publish(folder/f'epoch_{number:02d}.json','EPOCH',previous,task=task,epoch=number,peak_weight=peak,job=job,
+            last_graph_coefficient=c.coefficient(peak,number*c.steps(r),c.steps(r)),
             checkpoint=ck,losses=losses,gradient=gradient,sampling=sampling.evidence(train,r,number),
             train_seconds=trained-begin,validation_seconds=validated-trained,checkpoint_seconds=monotonic()-validated,**metrics)
         rows.append(row);previous=dict(bindings(spec),previous=row['content_hash'])

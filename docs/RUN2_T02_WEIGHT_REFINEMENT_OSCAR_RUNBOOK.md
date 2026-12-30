@@ -1,5 +1,10 @@
 # Run2 T02 refinement: W15 / W25 / W30 / W35 / W40
 
+Historical version-1 procedure, pinned at source11b794c. Its miniature
+completed; the pending full scope was replaced by the user. Use the
+[version-2 high-weight runbook](RUN2_T02_HIGH_WEIGHT_OSCAR_RUNBOOK.md) for
+30/40/75/100/125/150/200. Do not submit this superseded full sweep.
+
 This separate campaign reuses the original full teacher, full-TRAIN target
 bank and prepared HLT inputs. It leaves the original W50/recovery chain and
 its source checkout unchanged. Final-test inference remains sealed. Each

@@ -16,7 +16,7 @@ if [[ "$PHASE" == full ]]; then
     ARGS+=(--miniature "$6")
 fi
 "$RUNTIME/bin/python" -I -u -B "$PROJECT_DIR/scripts/run2_t02_refinement.py" "${ARGS[@]}"
-ROOT="$BASE/checkpoints/run2_t02_refinement_${COMMIT:0:8}_${RUN}/$PHASE"
+ROOT="$BASE/checkpoints/run2_t02_high_weights_${COMMIT:0:8}_${RUN}/$PHASE"
 "$RUNTIME/bin/python" -I -u -B "$PROJECT_DIR/scripts/run2_t02_refinement.py" dry-run \
     --root "$ROOT" --home-gib "$HOME_GIB" --scratch-gib "$SCRATCH_GIB"
 printf 'Review saved. ROOT=%s\nUse its REVIEW hash and the phase authorization from the runbook to submit.\n' "$ROOT"

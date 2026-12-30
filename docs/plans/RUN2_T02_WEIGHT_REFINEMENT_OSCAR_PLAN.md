@@ -1,5 +1,9 @@
 # Run2 T02 weight refinement: 15, 25, 30, 35, 40
 
+Historical version-1 scope. Its completed miniature remains pinned at
+source11b794c; the user replaced the pending full sweep with the
+[version-2 high-weight plan](RUN2_T02_HIGH_WEIGHT_OSCAR_PLAN.md).
+
 This is a separate, exploratory validation study requested after reviewing
 the original 1/5/10/20/50 sweep. It does not extend that sweep's immutable
 registry or alter its running workers. Original source/qualification, teacher,

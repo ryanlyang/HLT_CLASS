@@ -1,5 +1,10 @@
 # RUN2_T02_REFINEMENT artifacts, version 1
 
+Historical version-1 artifacts remain valid under their pinned source.
+The new high-weight campaign uses the separate
+[version-2 contract](RUN2_T02_WEIGHT_REFINEMENT_V2.md) and rejects these
+records as new qualification.
+
 Authority: [active plan](../plans/RUN2_T02_WEIGHT_REFINEMENT_OSCAR_PLAN.md).
 All records have schema version 1, canonical SHA256 content hash, explicit
 parent hashes and immutable publication. Payloads use byte count/SHA256.

@@ -7,7 +7,7 @@ from ..data.cache_contracts import atomic_publish_bytes, load_npz_arrays
 from ..run3_pilot import reporting as metrics
 from ..run2_campaign.contracts import NAMES
 from ..run2_t02 import contracts as old, training as donor, recovery, reporting as comparison
-from . import contracts as c, inputs, training
+from . import contracts as c, inputs, training, capacity
 
 
 def completion(spec,task,fit):
@@ -90,10 +90,11 @@ def run(spec,job):
     for task,fit in current.items():completion(spec,task,fit)
     root=Path(spec['root'])
     if spec['mode']=='mini':
+        cap=capacity.completed(spec);completion(spec,'capacity',cap)
         result=c.publish(root/'miniature.json','MINIATURE',dict(spec=spec['content_hash']),job=job,
-            fits={k:v['content_hash'] for k,v in current.items()},final_test_accessed=False,
+            capacity=cap['content_hash'],fits={k:v['content_hash'] for k,v in current.items()},final_test_accessed=False,
             quality_gate=False,scope='technical_frozen_full_bank_subset')
-        text='All five refinement weights completed RAW/EMA export and replay. Technical miniature only.\n'
+        text='W200 full-cap check and all seven refinement weights completed three-epoch RAW/EMA export and replay. Technical miniature only.\n'
         atomic_publish_bytes(root/'results.txt',text.encode());print(text,flush=True);return result
     original,tc,bank,parent,population,base,reuse=inputs.authenticate(spec['parent_root'],full_check=False,expected=spec['reuse'])
     maps,roles,_=inputs.row_maps(original,tc,spec['recipe'],reuse['content_hash'])

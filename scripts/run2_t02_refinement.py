@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Thin CLI for the separate Run2 T02 weight refinement."""
+"""Version-2 Run2 T02 high weights, progress and exact operator stop."""
 import argparse
 import json
 from pathlib import Path
@@ -19,12 +19,22 @@ def main():
         if action=='submit':q.add_argument('--review',required=True);q.add_argument('--authorize',required=True)
     q=sub.add_parser('worker');q.add_argument('root');q.add_argument('task');q.add_argument('attempt',type=int)
     q=sub.add_parser('status');q.add_argument('--root',required=True)
+    q=sub.add_parser('progress');q.add_argument('--root',required=True);q.add_argument('--task')
+    q.add_argument('--metric',choices=('R50','R30'),default='R50')
+    q=sub.add_parser('stop');q.add_argument('--root',required=True);q.add_argument('--from-weight',type=int,required=True)
+    q.add_argument('--attempt',type=int,default=1);q.add_argument('--apply',action='store_true')
     a=p.parse_args()
     if a.action=='register':oscar.register(a.commit,a.phase,a.run,a.parent,a.miniature,a.prior_recovery)
     elif a.action=='worker':oscar.worker(a.root,a.task,a.attempt)
     else:
         root=Path(a.root);spec=c.read(root/'campaign_spec.json','SPEC')
-        if a.action=='status':
+        if a.action=='progress':
+            from hlt_classification.run2_t02_refinement import progress
+            progress.run(spec,a.task,a.metric)
+        elif a.action=='stop':
+            from hlt_classification.run2_t02_refinement import control
+            control.stop(spec,a.from_weight,a.attempt,apply=a.apply)
+        elif a.action=='status':
             for path in sorted(root.glob('submit_*/ledger.json')):
                 ledger=c.read(path,'LEDGER',dict(spec=spec['content_hash']));print(json.dumps(ledger['jobs'],indent=2))
                 print(oscar.oldsite.site._run(['sacct','-S','now-60days','-n','-X','-P','-j',','.join(ledger['jobs'].values()),

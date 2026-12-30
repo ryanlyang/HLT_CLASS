@@ -16,13 +16,14 @@ CPU=torch.device('cpu')
 
 
 def test_closed_registry_original_unchanged_and_exact_clock():
-    assert c.WEIGHTS==(15,25,30,35,40) and old.WEIGHTS==(1,5,10,20,50)
-    assert c.recipe('full')==old.recipe('full') and c.recipe('mini')==old.recipe('mini')
+    assert c.WEIGHTS==(30,40,75,100,125,150,200) and old.WEIGHTS==(1,5,10,20,50)
+    small=old.recipe('mini');small['epochs']=3
+    assert c.recipe('full')==old.recipe('full') and c.recipe('mini')==small
     for task in c.FITS:
         peak=c.peak(task)
         assert c.coefficient(peak,1,20)==pytest.approx(peak/60)
         assert c.coefficient(peak,60,20)==peak==c.coefficient(peak,400,20)
-    for task in ('W1','W20','T02','W50','W-1'):
+    for task in ('W1','W15','W20','W25','W35','T02','W50','W-1'):
         with pytest.raises(ValueError):c.peak(task)
     for args in ((np.nan,1,1),(-1,1,1),(1,0,1),(1,1,0),(True,1,1)):
         with pytest.raises(ValueError):c.coefficient(*args)
@@ -82,12 +83,12 @@ def queue(tmp_path,monkeypatch):
     return spec,calls
 
 
-def test_review_requests_only_five_whole_jobs_plus_report_and_exact_authorization(queue,monkeypatch):
+def test_review_requests_only_seven_whole_jobs_plus_report_and_exact_authorization(queue,monkeypatch):
     spec,calls=queue
     assert tuple(oscar.dependencies(spec))==(*c.FITS,'report')
-    assert oscar.dependencies(spec)['W15']==[]
+    assert oscar.dependencies(spec)['W30']==[]
     plan=oscar.review(spec,10,1)
-    assert len(calls)==6 and all('--test-only' in cmd for cmd in calls)
+    assert len(calls)==8 and all('--test-only' in cmd for cmd in calls)
     assert not any('scancel' in cmd or 'T02' in cmd or 'prepare' in cmd for cmd in calls)
     for task,cmd in plan['commands'].items():
         assert ('--gres=gpu:l40s:1' in cmd)==(task!='report')
@@ -95,19 +96,20 @@ def test_review_requests_only_five_whole_jobs_plus_report_and_exact_authorizatio
     for token,review in ((None,plan['content_hash']),(oscar.AUTH_MINI,plan['content_hash']),(oscar.AUTH_FULL,'0'*64)):
         with pytest.raises(PermissionError):oscar.review(spec,10,1,execute=review,authorization=token)
     ledger=oscar.review(spec,10,1,execute=plan['content_hash'],authorization=oscar.AUTH_FULL)
-    assert len(calls)==12 and set(ledger['jobs'])==set(oscar.dependencies(spec))
+    assert len(calls)==16 and set(ledger['jobs'])==set(oscar.dependencies(spec))
     for task,job in ledger['jobs'].items():oscar.accepted(spec,task,1,job)
-    with pytest.raises(ValueError):oscar.accepted(spec,'W15',1,'wrong-job')
+    with pytest.raises(ValueError):oscar.accepted(spec,'W30',1,'wrong-job')
     with pytest.raises(FileExistsError):oscar.review(spec,10,1)
     def live(*a,**k):raise ValueError('previous refinement job live')
     monkeypatch.setattr(oscar,'terminal',live)
     with pytest.raises(ValueError,match='live'):oscar.review(spec,10,1,attempt=2)
-    assert len(calls)==12
+    assert len(calls)==16
 
 
 def test_mini_is_separate_stop_restart_and_full_requires_new_qualification(tmp_path,monkeypatch):
-    assert tuple(oscar.dependencies(dict(mode='mini')))==('W15_stop',*c.FITS,'report')
-    assert oscar.dependencies(dict(mode='mini'))['W15']==['W15_stop']
+    assert tuple(oscar.dependencies(dict(mode='mini')))==('capacity','W30_stop',*c.FITS,'report')
+    assert oscar.dependencies(dict(mode='mini'))['W30']==['W30_stop']
+    assert oscar.dependencies(dict(mode='mini'))['W30_stop']==['capacity']
     monkeypatch.setattr(oscar,'source',lambda _:dict(commit='a'*40))
     monkeypatch.setattr(oscar.oldsite.site,'environment',lambda :{})
     original=dict(environment={},content_hash='original')
@@ -121,9 +123,9 @@ def test_mini_is_separate_stop_restart_and_full_requires_new_qualification(tmp_p
 def test_excluded_worker_never_reads_large_inputs(tmp_path,monkeypatch,node):
     c.publish(tmp_path/'campaign_spec.json','SPEC',{},mode='mini')
     monkeypatch.setattr(oscar.oldsite,'_site',lambda :None)
-    monkeypatch.setenv('SLURM_JOB_NAME','r2t02f_W15');monkeypatch.setenv('SLURM_JOB_NODELIST',node)
+    monkeypatch.setenv('SLURM_JOB_NAME','r2t02h_W30');monkeypatch.setenv('SLURM_JOB_NODELIST',node)
     monkeypatch.setattr(oscar,'validate',lambda *a,**k:pytest.fail('Read input on failed GPU'))
-    with pytest.raises(ValueError,match='Unexpected'):oscar.worker(tmp_path,'W15',1)
+    with pytest.raises(ValueError,match='Unexpected'):oscar.worker(tmp_path,'W30',1)
 
 
 def test_qualification_requires_genuine_all_weight_restart_evidence(tmp_path,monkeypatch):
@@ -138,20 +140,25 @@ def test_qualification_requires_genuine_all_weight_restart_evidence(tmp_path,mon
         recipe=c.recipe('mini'),policy=c.policy(),final_test_accessed=False)
     c.write_immutable_json(root/'campaign_spec.json',mini)
     fits={t:dict(content_hash=t,job=dict(id=str(i+2),attempt=1),device=dict(type='cuda',name='NVIDIA L40S'),
-        gpu_reserved_bytes=3*2**30,restored_epoch=1 if t=='W15' else 0,train_seconds=1,
+        gpu_reserved_bytes=3*2**30,restored_epoch=1 if t=='W30' else 0,train_seconds=1,
         checkpoint_seconds=1,validation_seconds=1,replay_seconds=1) for i,t in enumerate(c.FITS)}
-    c.publish(root/'miniature.json','MINIATURE',dict(spec=mini['content_hash']),fits={t:t for t in c.FITS},job=dict(id='report',attempt=1))
-    c.publish(root/'W15/epoch_01.json','EPOCH',{},job=dict(id='stop',attempt=1))
+    cap=dict(content_hash='cap',job=dict(id='capacity',attempt=1),gpu_reserved_bytes=5*2**30,synthetic_bank_rows=6144)
+    monkeypatch.setattr(oscar.capacity,'completed',lambda _:cap)
+    c.publish(root/'miniature.json','MINIATURE',dict(spec=mini['content_hash']),capacity='cap',fits={t:t for t in c.FITS},job=dict(id='report',attempt=1))
+    c.publish(root/'W30/epoch_01.json','EPOCH',{},job=dict(id='stop',attempt=1))
     monkeypatch.setattr(inputs,'authenticate',lambda *a,**k:({},None,None,None,None,None,reuse))
     monkeypatch.setattr(inputs,'row_maps',lambda *a:(maps,None,None))
     monkeypatch.setattr(training,'completed',lambda s,t:fits[t])
-    checked=[];monkeypatch.setattr(oscar,'successful',lambda s,t,j:checked.append((t,j)))
+    checked=[];monkeypatch.setattr(oscar,'successful',lambda s,t,j,*args:checked.append((t,j)))
     q=oscar.qualification(root,source,environment,reuse)
-    assert set(t for t,j in checked)=={'report','W15_stop',*c.FITS}
+    assert set(t for t,j in checked)=={'capacity','report','W30_stop',*c.FITS}
     assert set(q['fit_hours'])==set(c.FITS) and set(q['fit_hours'].values())=={26} and q['quality_gate'] is False
-    fits['W15']['restored_epoch']=0
+    full=c.recipe('full');small=c.recipe('mini');factor=20/3
+    tr=full['draws_per_epoch']/small['draws_per_epoch'];vr=sum(full['quotas']['validation'])/sum(small['quotas']['validation'])
+    assert q['projected_seconds']['W30']==pytest.approx(1.3*((tr+1)*factor+vr*factor+vr)+1800)
+    fits['W30']['restored_epoch']=0
     with pytest.raises(ValueError,match='restart'):oscar.qualification(root,source,environment,reuse)
-    fits['W15']['restored_epoch']=1;fits['W40']['device']['type']='cpu'
+    fits['W30']['restored_epoch']=1;fits['W40']['device']['type']='cpu'
     with pytest.raises(ValueError,match='genuine L40S'):oscar.qualification(root,source,environment,reuse)
     fits['W40']['device']['type']='cuda';fits['W40']['train_seconds']=100_000
     with pytest.raises(ValueError,match='exceeds 48h'):oscar.qualification(root,source,environment,reuse)
@@ -202,7 +209,7 @@ def test_installed_weaver_epoch_matches_original_w1_exactly():
     oa=torch.optim.AdamW(a.parameters(),**options);ob=torch.optim.AdamW(b.parameters(),**options)
     before=donor.epoch(a,oa,'W1',bundle.train,bundle.base_banks,bundle.matching,
         dict(targets=bundle.graph['targets'][bundle.graph_index]),r,1,CPU,avg_a)
-    after=training.epoch(b,ob,'W15',bundle,r,1,CPU,avg_b,peak_weight=1)
+    after=training.epoch(b,ob,'W30',bundle,r,1,CPU,avg_b,peak_weight=1)
     assert before==after
     assert all(torch.equal(v,b.state_dict()[k]) for k,v in a.state_dict().items())
     assert all(torch.equal(v,avg_b.model.state_dict()[k]) for k,v in avg_a.model.state_dict().items())
@@ -214,19 +221,20 @@ def test_installed_weaver_all_new_weights_exports_and_restart_exact(tmp_path,mon
     r,bundle=tiny_bundle();monkeypatch.setattr(inputs,'load',lambda *a:(bundle,{}))
     def spec(root):return c.record('SPEC',{},root=str(root),mode='mini',recipe=r,reuse=dict(content_hash='full-bank'),role_maps=dict(content_hash='roles'))
     s=spec(tmp_path/'resumed')
-    assert training.fit(s,'W15',CPU,dict(id='1',attempt=1),stop_after=1) is None
+    assert training.fit(s,'W30',CPU,dict(id='1',attempt=1),stop_after=1) is None
     for task in c.FITS:
         f=training.fit(s,task,CPU,dict(id='2',attempt=1));assert training.completed(s,task)==f
-        assert f['restored_epoch']==(1 if task=='W15' else 0)
+        assert f['restored_epoch']==(1 if task=='W30' else 0)
+        assert training.history(s,task)[0][-1]['last_graph_coefficient']==c.peak(task)
         for mode in ('raw','ema'):
             suffix='_ema' if mode=='ema' else ''
             state=c.load_state(Path(s['root'])/task,f[mode]['checkpoint'],'selected'+suffix+'.pt')
             assert not any('graph_projection' in k or 'heads' in k for k in state['state'])
             assert f[mode]['replay_exact'] and state['peak_weight']==c.peak(task)
-    other=spec(tmp_path/'uninterrupted');training.fit(other,'W15',CPU,dict(id='3',attempt=1))
-    a=c.read(Path(s['root'])/'W15/epoch_02.json','EPOCH');b=c.read(Path(other['root'])/'W15/epoch_02.json','EPOCH')
+    other=spec(tmp_path/'uninterrupted');training.fit(other,'W30',CPU,dict(id='3',attempt=1))
+    a=c.read(Path(s['root'])/'W30/epoch_03.json','EPOCH');b=c.read(Path(other['root'])/'W30/epoch_03.json','EPOCH')
     assert a['losses']==b['losses'] and a['raw']==b['raw'] and a['ema']==b['ema'] and a['sampling']==b['sampling']
-    aa=training.checkpoint(Path(s['root'])/'W15',a);bb=training.checkpoint(Path(other['root'])/'W15',b)
+    aa=training.checkpoint(Path(s['root'])/'W30',a);bb=training.checkpoint(Path(other['root'])/'W30',b)
     assert all(torch.equal(v,bb['net'][k]) for k,v in aa['net'].items())
     assert all(torch.equal(v,bb['ema']['tensors'][k]) for k,v in aa['ema']['tensors'].items())
 
@@ -258,7 +266,7 @@ def test_report_recomputes_paired_raw_ema_and_keeps_poor_new_rows(tmp_path,monke
     for mode in ('raw','ema'):
         rows=report['readouts'][mode]
         assert rows['OFFLINE']['recovery_pct']['macro_ovr_auc']==pytest.approx(100)
-        assert rows['W15']['recovery_pct']['macro_ovr_auc']<0
+        assert rows['W30']['recovery_pct']['macro_ovr_auc']<0
         expected=base['M0HLT']['validation'] if mode=='raw' else base['M0HLT']['ema']['validation']
         assert rows['M0HLT']['metrics']==expected
     text=(root/'results.txt').read_text();assert 'Historical results not published' in text and 'W40' in text
