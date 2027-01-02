@@ -1,5 +1,339 @@
 # Current Handoff
 
+## 2027-01-02 Run 2 CMS 3M Hydra qualifications passed
+
+The project adopted the two real Hydra runs together as the production
+miniature for this study. This supersedes the January 1 Tigris requirement
+for this study only. See the [plan](plans/RUN2_CMS_OFFLINE_SUPERVISION_3M_HYDRA_PLAN.md#short-qualification-and-launch-boundary),
+[testing ladder](TESTING.md), [release contract](contracts/RUN2_CMS_HYDRA_3M_RELEASE.md)
+and [runbook with all five hashes](RUN2_CMS_HYDRA_3M_RUNBOOK.md).
+
+The workstation log `artifacts/run2_hydra_3m_v1/training-status-1798915815713061200.log`
+records five successful Slurm exits. Both qualification receipts have 13
+paths under worker `9ed0c081e5d5e8c43edeab7af88141ca257662863e5e9c4fd44c19c83847fe08`.
+Job 424724 used four 1080 Ti cards on gpu1802 and 424725 used four 2080 Ti
+cards on gpu2002. The worker checks installed-Weaver parity on HLT and
+Offline before issuing either receipt. Jobs 424240, 424241 and 424242
+verified DE050, CONCAT and OFFLINE respectively. Each GPU replay had zero
+changed classes on 1M validation jets. The poll showed 44.5 GiB free.
+
+`run2_hydra/campaign.py` derives the Hydra variant of `AUTHORIZED/v1`
+from the reviewed worker, both job IDs and both receipt hashes. Reload
+checks the complete binding. `scripts/run2_hydra_campaign.py` prints
+that evidence in the dry run and no longer accepts a manual miniature
+hash. No change to the 119 worker inputs, training contract or sampler.
+No new donor files. See the [source map](LEGACY_SOURCE_MAP.md).
+All 65 local tests across the six Run 2 Hydra modules passed in 149.47 s,
+including missing, duplicated and replaced evidence, the real development
+population and a simulated launch. CLI help and Bash syntax passed.
+
+Commit `a5a2597de73daba8bd1f142b3a8dd18292d6c912` covers separate
+HLT graph work. The Hydra release still needs isolated publication,
+including review of the already pinned `run3_pilot/sampling.py` change.
+Then verify the full receipts and budgets in the exact Hydra dry run,
+accounting for other projects' outstanding storage. No push or new jobs
+in this step. Submission requires explicit approval of the release.
+
+## 2027-01-01 Run 2 full campaign infrastructure
+
+The [launch and recovery runbook](RUN2_CMS_HYDRA_3M_RUNBOOK.md) and
+[v1 release contract](contracts/RUN2_CMS_HYDRA_3M_RELEASE.md) cover
+`run2_hydra/{planning,release,dispatch,campaign,results}.py`,
+`scripts/run2_hydra_campaign.py` and `sbatch/run2_hydra_campaign.sh`.
+See the [3M plan](plans/RUN2_CMS_OFFLINE_SUPERVISION_3M_HYDRA_PLAN.md)
+and [source map](LEGACY_SOURCE_MAP.md) for the reused Run 3 logic at
+`7712c601ae424c11f8009f82ff481529ca6c8e61`. No outside donor copied.
+The new manifests bind the dry run, approval, attempts, retries, Slurm
+receipts, bootstrap arrays and final report. The operator checks the
+full row order and passes the original study mapping to the worker.
+Use this entry point for production. The standalone fit path in the
+119-file snapshot builds a separate mapping and fails its identity check.
+All 119 qualified-source inputs were left unchanged.
+
+Preview has 58 fresh fits, 870 epochs and one CPU report. Three frozen
+Oscar teachers supply supervision. The recovery anchors use fresh fits.
+The first six are M0HLT, OFFLINE, R00, COMMON, T02 and Q07. A CPU job
+after each allocation advances eligible work, with at most three jobs
+per GPU family, four cards each, excluding gpu1701 and gpu1902. Failed
+attempts require explicit retry. The validation report uses 2,000 paired
+within-class resamples per selection. The final test remains sealed.
+
+Local verification passed 63 focused Run 2 Hydra tests including
+`tests/test_run2_hydra_campaign.py`, CLI preview and Bash syntax.
+After fixing priority order across JSON reloads, 14 scheduler and
+report tests passed again, including a simulated launch. In a separate
+1M-row Oscar OFFLINE validation check, 12 paired replicates matched all
+24 rejection fields exactly against the existing bootstrap. The full
+bootstrap and live scheduling have yet to run.
+
+The workstation training log showed CONCAT verified, DE050 at 807,195
+validation rows, and OFFLINE and both qualification jobs pending by
+priority with 48.22 GiB free. No new jobs, push or launch in this step.
+Next check both Hydra receipts and installed-Weaver results, finish
+bank verification and review the pinned pre-existing JetClass2 change
+in `run3_pilot/sampling.py` before publishing an isolated commit.
+Run the exact Hydra dry run with measured resources. The current testing
+rule also requires a genuine Tigris miniature for production. The operator
+records a human-reviewed receipt digest. No such run was performed here.
+Full submission requires separate explicit approval.
+
+## 2027-01-01 Run 2 worker and short qualification
+
+The [3M implementation and qualification procedure](plans/RUN2_CMS_OFFLINE_SUPERVISION_3M_HYDRA_PLAN.md#training-worker)
+and [source map](LEGACY_SOURCE_MAP.md) cover the new
+`run2_hydra/{loader,engine,worker,miniature,runtime}.py`, the
+`scripts/train_run2_hydra.py` CLI and `sbatch/run2_hydra_train.sh`.
+The two-family qualification snapshot has 119 files and pin
+`9ed0c081e5d5e8c43edeab7af88141ca257662863e5e9c4fd44c19c83847fe08`.
+The new Run 2 training, inputs, FIT and qualification manifests are v1.
+The shared epoch container retains its original schema. See the plan
+for the Run 2 ancestry, sampler, validation staging and release boundary.
+No outside donor copied. No final-test access.
+
+Local checks covered 48 distinct tests across
+`tests/test_run2_hydra{,_oscar,_banks,_transient,_worker}.py`.
+The combined suite passed 46 tests. The expanded worker suite then
+passed all 24, including two new tests for checkpoint recovery and
+source drift.
+The first packed representation incorrectly zero-filled masked particles.
+It was fixed before qualification packaging. The packaged code matched
+native batches exactly for 11 paths on real rows, including T02, the
+matched-SV view and full-set reconstruction. Three spawned readers
+matched the serial signature for 5,760 actual M0HLT TRAIN jets. Both
+installed-Weaver parity functions passed locally against the packaged
+imports. See `artifacts/run2_hydra_3m_v1/qualified_loader_check.py`.
+Development smoke runs from before the padding correction are not
+acceptance evidence. The isolated worker still needs on-site evidence.
+
+Hydra verified the worker pin and accepted qualification jobs `424724`
+(4×1080 Ti) and `424725` (4×2080 Ti). Jobs `424722` and `424723` were
+dry-run estimates only. In the original workstation log
+`artifacts/run2_hydra_3m_v1/training-start-1798852328357043300.log`,
+both real jobs were pending on priority at the poll showing 48.31 GiB free
+and DE050 validating row 634,891 of 1M. OFFLINE was pending. CONCAT
+`424241` completed with zero changed classes in 1M validation rows and
+reported `BANK_VERIFIED` with digest
+`2d83aac66a2238f0849a084ffa55c4c60ff99c1ae73f020acbadf40ee9e94f0b`.
+Use `python -I -B artifacts/run2_hydra_3m_v1/training_ops.py status`
+to check progress. Do not repeat start. Each job checks 13 fit paths.
+Neither job can launch a science wave.
+
+Next collect both successful qualification receipts, review measured
+resource evidence and the production miniature requirement, and prepare
+the exact pushed release, 58-fit dry run, scheduler and final statistical
+report. No full campaign authorized or launched in this step.
+
+## 2027-01-01 Run 2 Oscar teacher exports submitted
+
+The [3M study plan](plans/RUN2_CMS_OFFLINE_SUPERVISION_3M_HYDRA_PLAN.md#frozen-teacher-export-on-hydra)
+records paths, contracts, sizing, tolerances and recovery. The January 1
+submission covers frozen model inference only. Keep these jobs separate
+from the 58 fresh training fits. No new training or final-test access.
+
+Under `/cs/home/rlyang/hlt_u100_pairs/run2_hydra_3m_v1`, the snapshot key is
+`cc683c287ac894e4e882bf0fd21f6665e23b5f0cee28c36ad371ff255d57271d`.
+Use this suffix under `bank_code`, `bank_runs` and `banks` for code, receipts
+and output respectively. The source and binary environment checks passed.
+Available space at submission was 50.20 GiB. The intended final bank
+payload is about 4.69 GiB. This is a projection until all receipts exist.
+
+Hydra accepted DE050 `424240`, CONCAT `424241` and OFFLINE `424242`.
+The launcher's last accounting read showed both 2080 Ti jobs running on
+gpu1901 for 4m30s and OFFLINE pending. The first two workers passed their
+GPU and environment checks. No completed bank was established by this log.
+Check status with `python -I -B artifacts/run2_hydra_3m_v1/bank_ops.py status`.
+The local submission log is `bank-start-1798849216636379600.log` alongside
+that helper. Do not repeat start. All three jobs exclude gpu1701 and
+gpu1902. Each does a full validation replay before its TRAIN pass.
+
+The new modules are `src/hlt_classification/run2_hydra/{study,export,storage,transient}.py`
+with `scripts/export_run2_hydra_bank.py` and `sbatch/run2_hydra_bank.sh`.
+See the [source map](LEGACY_SOURCE_MAP.md) for dependencies. No external
+donor copied. The transient targets module is for the training side and
+is intentionally outside this data-only snapshot. Local status and probe
+helpers are in `artifacts/run2_hydra_3m_v1`.
+
+Local evidence includes 21 passing tests in `tests/test_run2_hydra.py`,
+`tests/test_run2_hydra_oscar.py` and `tests/test_run2_hydra_banks.py`, plus
+three passing `tests/test_run2_hydra_transient.py` tests with warnings treated
+as errors. The latter compared all 58 fresh routes with the original
+formulas on synthetic targets and streamed T02 on four CPU replicas with
+a 64-jet final batch. A local CUDA pilot replayed 2,048 validation
+rows per checkpoint. `banks_smoke.py` used the export snapshot on 1,884 TRAIN
+and 658 validation rows per checkpoint. It wrote and reloaded all three
+small banks with one TRAIN join and zero changed validation argmax classes.
+The first harness held Windows mappings open at temporary directory cleanup.
+The rerun released the mappings and passed. No production parity or Tigris
+miniature claim. Local `storage_check.py` measured 524,272,267 serialized
+bytes for the selected modules from all 58 freshly initialized models.
+The projected permanent footprint for three banks, selected states and all
+validation arrays is 6.55 GiB before logs, rounding and headers.
+
+Next verify all three Slurm exits, bank receipts, original checkpoint pins,
+ordered arrays and measured footprint. Integrate the storage adapters with
+the Run 2 packed training worker, restart journal and validation report.
+Run the real qualification and budget review before any full release.
+
+## 2027-01-01 Run 2 4M development dataset verified on Hydra
+
+The [Run 2 3M study plan](plans/RUN2_CMS_OFFLINE_SUPERVISION_3M_HYDRA_PLAN.md)
+records the source, membership, index and destination pins. The bundle is
+`/cs/home/rlyang/hlt_u100_pairs/run2_hydra_3m_v1/datasets/a577c9e8c6c3156dd8a96bb46608d680d615cd3ce21fc6c75779f1073d363523`.
+It uses the exact index in the three-teacher import. Only TRAIN and
+validation particle payloads were packed. The original scalar membership
+sidecars are separate. No final-test inference or training was performed.
+
+Oscar CPU job `11808383` validated the 30 ROOT inputs, rebuilt the selected
+index and packed the 532 shards in 16 source workers. It verified the full
+bundle before download. Hydra CPU job `423950` repeated the complete check,
+including source and membership hashes, TRAIN and validation identities,
+labels, row order, fields and lengths. Both passed. The 266 TRAIN shards
+contain 3,000,000 jets and the 266 validation shards contain 1,000,000 jets.
+The 19,096,158,154 payload bytes plus 201,640 manifest bytes give
+19,096,359,794 bytes of dataset contents. No second index copy is needed.
+
+Hydra measured 19,096,499,200 allocated bytes (17.785 GiB) for the dataset
+directory. The separate scalar membership and data verifier source bring
+the new footprint to 17.93 GiB. The existing 32,050,688-byte index is
+already included in the teacher transfer. Free space at readback was
+53,970,206,720 bytes (50.26 GiB). Recheck live available space before
+new allocations. The destination receipt is `checks/<bundle digest>/accepted.json`
+under the Run 2 root. The local record is `hydra-<bundle digest>.json`
+in the operating directory below.
+
+The local operating directory is `artifacts/run2_hydra_3m_v1/`. It retains
+the transfer copy in `relay/`, the data-only source snapshot
+`pack-source.json`, and the helper scripts `cpu_dispatch.py`, `oscar_4m.py`,
+`hydra_4m.py`, `hydra_4m_login.py` and `measure_4m.py`.
+Evidence includes `cpu4m-1798842229384974000.log` and
+`hydra4m-1798844075714117400.log`. The first upload helper omitted its
+receiver header and stopped before transfer. The corrected transfer completed.
+Its wrapper expected an extra contract name in the success line after the
+Hydra verifier printed the exact digest. The corrected check matches the CLI.
+`footprint-1798847836924703900.log` records the completed scheduler status,
+matching hash and final storage receipt. No GPU jobs were launched.
+
+Nine focused `tests/test_run2_hydra.py` tests passed. Local interruption and
+resume checks used four real sample shards. Independent local counts matched
+all six frozen class quotas on all 532 delivered shards. Existing
+`run2_hydra/{bundle,development,verify}.py` contracts and donor files are
+unchanged. No new scientific schema. The next data step is to export frozen
+teacher targets on the 3M TRAIN identities and recompute their moments.
+The training worker, site qualification and release are still outstanding.
+
+## 2027-01-01 Oscar teachers staged for the Run 2 3M study
+
+The user selected three Oscar supervision models and fresh 3M recovery
+anchors. This supersedes the earlier all-fresh and CONCAT-only proposals.
+See the [active plan](plans/RUN2_CMS_OFFLINE_SUPERVISION_3M_HYDRA_PLAN.md)
+and [donor records](LEGACY_SOURCE_MAP.md). New code lives in
+`src/hlt_classification/run2_hydra/oscar.py`,
+`scripts/prepare_run2_hydra_teachers.py` and `tests/test_run2_hydra_oscar.py`.
+The `RUN2_CMS_HYDRA_OSCAR_TEACHERS/v1` manifest records execution
+`RUN2_CMS_HYDRA_3M_OSCAR3/v1` against the unchanged development index.
+Use its 58 fresh fits, with 28 on 1080 Ti and 30 on 2080 Ti. All 45 students
+use OSCAR_OFFLINE, OSCAR_CONCAT and OSCAR_DE050. Fresh OFFLINE, M0HLT and
+R00 are for recovery and comparison. Do not alias the two OFFLINE states.
+
+The package digest is
+`9dee94e2f716e3332abb789274ec611a9ce313f138232bd3dcfe4c2105ed4015`.
+Hydra read back 75/75 files, 349,072,792 bytes under
+`/cs/home/rlyang/hlt_u100_pairs/run2_hydra_3m_v1/imports/<digest>`.
+The transfer receipt `artifacts/run2_hydra_3m_v1/staged_1798841636821414200.log`
+reported 69.32 GiB free. Local files in that workspace include
+`verified_oscar3/teachers.json` and `oscar_snapshot_1798841081159872900/`.
+The latter also keeps the original M0HLT and DE000 locally as references.
+The upload contains the TRAIN and validation indices, no particle shards,
+historical TRAIN banks or final-test payloads.
+
+Verified the original FIT bindings against the later T02 specification.
+Each teacher selected RAW epoch 3 from its 20-epoch run with 4,507,526
+TRAIN rows. Saved predictions for all three matched every validation key
+and label, and the 1M metrics replayed within the existing CPU roundoff
+rule. CONCAT ECE differed by one floating-point step. A local CPU forward
+check used 32 validation jets per source from two source files. Across
+64 jets per model, no argmax changed and the largest absolute logit error
+was 0.000713. This does not establish GPU parity.
+
+Focused CPU tests passed 64 with one skip. The skipped installed-Weaver
+preprocessing test passed separately with the existing Numba package at
+`artifacts/testing/run2_reference` added to the local dependency path.
+This covers 65 tests across `test_run2_hydra_oscar`, `test_run2_hydra`,
+`test_run2_campaign_{training,views,data}`, `test_run2_t02_parents` and
+`test_run2_inputs`. To enable the package regression set `R2H_WORK` to
+`artifacts/run2_hydra_3m_v1`, `R2H_SAMPLE` and `R2H_TEACHERS` to the
+`sample` and `verified_oscar3` subdirectories, and `R2H_TEACHER_DIGEST` to
+the pinned digest above. Local transfer simulation also recovered from an
+interruption and resent zero files after completion.
+
+The full 3M/1M particle bundle, Hydra source verification, TRAIN re-export
+and 3M statistics, training workers, site qualification and release remain
+outstanding. No jobs submitted.
+
+## 2027-01-01 Hydra walltime and remaining storage
+
+Corrected the [Run 2 3M plan](plans/RUN2_CMS_OFFLINE_SUPERVISION_3M_HYDRA_PLAN.md).
+The 48h ceiling was a Run 3 launcher choice in `resources.quota`.
+Hydra reported unlimited GPU partition time. Both four-card 14-day
+requests with 96 GiB and 8 CPUs passed Slurm test-only checks, with
+gpu1701 and gpu1902 excluded. Plan one job per fit with durable epoch
+checkpoints, sized from measured costs. No submission or model import.
+Reusing the larger Oscar CONCAT teacher would change the exposure
+assumption and requires a distinct recorded design.
+
+Read-only evidence at `artifacts/run2_hydra_3m_v1/hydra_usage_1798838568672771000.log`
+shows 69.12 GiB available after the scan. Directory usage includes
+21.33 GiB in JetClass-II, 6.07 GiB in the shared Python environment
+and 39.81 MiB in `run3_hydra`. No further cleanup. Documentation only,
+no donor changes or new contracts. The focused recipe test passed.
+The broad Markdown checker already flagged 137 references under local
+tools, scratch copies and older paper links before this correction.
+
+## 2027-01-01 Run 2 CMS 3M Hydra preparation and Run 3 archive
+
+The [Run 2 60-fit plan](plans/RUN2_CMS_OFFLINE_SUPERVISION_3M_HYDRA_PLAN.md)
+is a development study. Added `src/hlt_classification/run2_hydra/`,
+`scripts/prepare_run2_hydra.py`, `scripts/pack_run2_hydra.py` and
+`tests/test_run2_hydra.py`. See [source lineage](LEGACY_SOURCE_MAP.md).
+New v1 contracts under `RUN2_CMS_HYDRA_` cover DEVELOPMENT, SHARDS,
+VIEWS and PHYSICAL_TARGETS with a separate 60-fit recipe. No donor code,
+production reference split or existing campaign spec changed.
+
+The 30 scalar membership files from Oscar passed their SHA-256 checks.
+All 30 ROOT sizes matched. The two local raw files used for the sample
+were rehashed. The complete payload rehash belongs to the full packing
+pass. Local artifacts live under `artifacts/run2_hydra_3m_v1/`.
+Use `index/development.json` with content hash
+`bd12e75132edef1b0df17b910165f962a16710330ec31f6398bed747086a39b2`.
+The 3M TRAIN index preserves class proportions. The 1M validation
+identity sequence is unchanged. The test set remains sealed.
+`sample/storage.json` records four lossless packets covering 32,752
+selected rows, projecting 15.23 GiB for 4M rows. No full bundle yet.
+
+Local focused run with `R2H_WORK`, `R2H_SAMPLE`, `R3H_BUNDLE` and the
+existing Weaver package passed 62 tests. One Weaver dataset parity test
+skipped for missing numba. Input construction for all 60 definitions ran
+on 32 TRAIN rows from each local file. All student inputs matched M0HLT.
+This did not exercise GPU training. No new jobs, pushes or real cluster
+miniature. Next implement the packed batch store and resumable Run 2
+worker, complete packing and staging, qualify on the reviewed source
+and review a full dry run before any authorized science release.
+
+Run 3 report job 421202 completed for `science_199fa673f297_r1`. After
+confirming no active Run 3 jobs, the archive procedure retired 311 verified
+payloads (17,638,506,756 bytes) from Hydra. Free space ended at 65.48 GiB.
+Preserved remote reports, logs, metadata and campaign directories, including
+the directory required by the JetClass-II scheduler. Remote model reuse
+requires restoring the archived bytes first. The local receipt is
+`artifacts/run2_hydra_3m_v1/run3_backup/receipt-1798835169662601600/receipt.json`.
+Each group digest names its inventory in `run3_backup/`. Restore paths
+relative to the inventory's remote base, using `run3_backup/campaigns/`
+for model and benchmark files and `artifacts/run3_scouting_pilot_v1/bundle/`
+for the dataset. Check every listed size and SHA-256 before reuse.
+All 311 local copies passed an independent reread including 60 selected
+science checkpoints, 60 validation files and nine teacher banks. These
+local artifacts are outside Git. Preserve them.
+
 ## 2026-12-21 Hydra GPU allocation change
 
 The 03:26 Eastern Hydra check found job 371079 pending for two A6000s,

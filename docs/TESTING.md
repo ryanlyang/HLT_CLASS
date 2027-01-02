@@ -11,6 +11,12 @@
    Tigris. For the [Run 3 Scouting Hydra study](plans/RUN3_SCOUTING_OFFLINE_SUPERVISION_HYDRA_IMPLEMENTATION_PLAN.md#132-evidence-sequence-before-scientific-release),
    the 60 real Run 3 miniatures on Hydra fulfill this step. All must pass
    technical acceptance before science registration.
+   For the [Run 2 CMS 3M Hydra study](plans/RUN2_CMS_OFFLINE_SUPERVISION_3M_HYDRA_PLAN.md#short-qualification-and-launch-boundary),
+   the two real four-GPU Hydra qualifications together fulfill this step
+   in place of Tigris. Require the same worker source, one 1080 Ti job
+   and one 2080 Ti job, each with installed-Weaver parity and all 13
+   verified paths. This exception leaves release review and explicit
+   submission approval in force.
 
 Passing an earlier layer does not imply that a later layer passed.
 

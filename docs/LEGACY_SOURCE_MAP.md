@@ -1,5 +1,109 @@
 # Legacy Donor-Source Map
 
+## 2027-01-01 Run 2 release, Slurm and reporting
+
+No external donor files copied. These are local integrations on
+`e3a0d70f5ce592491f2c62e5d284c13af2cf0611` with the original Run 3
+implementation from `7712c601ae424c11f8009f82ff481529ca6c8e61`.
+Paths in the table are relative to `src/hlt_classification/`.
+
+| New file | Reused code |
+|---|---|
+| run2_hydra/planning.py | run2_hydra/{development,miniature,oscar,transient}.py and run3_hydra/{placement,registry,contracts}.py for physical parents, profiles and GPU assignments |
+| run2_hydra/release.py | run2_hydra/{runtime,worker,loader,storage,engine,miniature,study}.py, run2_inputs/membership.py and run3_hydra/{artifacts,scheduler,site}.py for evidence and source verification |
+| run2_hydra/dispatch.py | run3_hydra/{scheduler,restart,contracts}.py for live and terminal identity, locking and atomic receipts. New per-allocation wake and approval logic |
+| run2_hydra/campaign.py | run2_hydra/{runtime,worker,export,storage}.py and run3_hydra/{parallel,placement,site}.py for the production fit, driver comparison and replay boundary |
+| run2_hydra/results.py | run3_hydra/{artifacts,metrics,reporting,restart}.py, run3_pilot/{data,reporting}.py and run2_campaign/{sampling,contracts}.py for paired counts, metrics, contrasts, exposure proofs and selection |
+
+`scripts/run2_hydra_campaign.py` and `sbatch/run2_hydra_campaign.sh` use
+the same managed environment as `sbatch/run2_hydra_train.sh`. The release
+must preserve the qualified version of `run3_pilot/sampling.py`, which
+already included a local JetClass2 change. See the
+[runbook](RUN2_CMS_HYDRA_3M_RUNBOOK.md). No changes to the 119 pinned files.
+
+## 2027-01-01 Run 2 worker and shortened qualification
+
+New integration on local base `e3a0d70f5ce592491f2c62e5d284c13af2cf0611`.
+No external donor files copied. The Run 3 implementation used here is from
+`7712c601ae424c11f8009f82ff481529ca6c8e61`. The other Run 2 inputs,
+importer and campaign code are local dependencies described below.
+The qualification snapshot includes exact per-file hashes in `source.json`.
+Paths in this table are relative to `src/hlt_classification/`.
+
+| New file | Local sources and adaptations |
+|---|---|
+| run2_hydra/loader.py | run2_inputs/inputs.py, run2_campaign/data.py, run2_hydra/{bundle,study,views,physical}.py, run3_hydra/{population,graphs,sets,targets,registry,contracts}.py. Valid-token packing, native cyclic padding and TRAIN-only normalization. |
+| run2_hydra/engine.py | run2_campaign/sampling.py, run3_hydra/{training,restart,native,paired,banks,contracts,parallel,losses}.py and run3_pilot/{training,objectives,reporting}.py. Adapts the epoch loop to Run 2 draws and host-resident targets. |
+| run2_hydra/worker.py | run2_hydra/{study,oscar,transient,storage}.py, data/cache_contracts.py and run3_hydra/{artifacts,students,restart,native,registry,contracts}.py. Separate physical graph, input and FIT receipts. |
+| run2_hydra/miniature.py | run2_campaign/contracts.py, run2_hydra/{study,export,oscar,storage}.py, run3_hydra/{paired,registry,banks,contracts}.py and run3_pilot/reporting.py. Replays three frozen Oscar teachers on the subset. |
+| run2_hydra/runtime.py | run2_hydra/export.py, run2_campaign/contracts.py, run2_inputs/membership.py, run3_hydra/{site,parallel,placement,restart,contracts}.py and models/scouting_particle_transformer.py. |
+
+`scripts/train_run2_hydra.py` and `sbatch/run2_hydra_train.sh` follow
+`scripts/export_run2_hydra_bank.py` and `sbatch/run2_hydra_bank.sh`.
+The worker sources the existing `sbatch/run3_hydra_environment.sh`.
+`tests/test_run2_hydra_worker.py` also uses `tests/test_run2_inputs.py`.
+
+## 2027-01-01 Run 2 Hydra TRAIN banks and compact validation outputs
+
+New local implementation on `e3a0d70f5ce592491f2c62e5d284c13af2cf0611`.
+No external file copied. The underlying campaign design and Run 3 helpers
+trace to `7712c601ae424c11f8009f82ff481529ca6c8e61`. The Oscar source
+commits are recorded in the next entry. The actual data-only snapshot is
+`cc683c287ac894e4e882bf0fd21f6665e23b5f0cee28c36ad371ff255d57271d`.
+Paths below are under `src/hlt_classification/`.
+
+| New module | Reused local code |
+|---|---|
+| run2_hydra/study.py | data/cache_contracts.py, run2_campaign/{contracts,data}.py, run2_inputs/membership.py, run3_hydra/population.py and run2_hydra/{bundle,development,oscar,verify}.py |
+| run2_hydra/export.py | run2_campaign/{contracts,data}.py, run2_inputs/membership.py, data/cache_contracts.py, run3_hydra/{contracts,placement,site}.py and run2_hydra/{bundle,development,oscar,study,storage,views}.py |
+| run2_hydra/storage.py | data/cache_contracts.py, run2_campaign/{contracts,data}.py, run2_inputs/membership.py, run3_hydra/{banks,contracts,registry}.py and run2_hydra/{oscar,views}.py |
+| run2_hydra/transient.py | data/cache_contracts.py, run3_hydra/{banks,contracts,parallel,registry}.py and run2_hydra/oscar.py. Local training-side code outside the export snapshot. |
+
+`scripts/export_run2_hydra_bank.py` uses the above and
+`models/scouting_particle_transformer.py`. `sbatch/run2_hydra_bank.sh` sources
+`sbatch/run3_hydra_environment.sh` from the absolute snapshot. Tests in
+`tests/test_run2_hydra_{banks,transient}.py` additionally check
+`run3_pilot/objectives.py` and the original Run 3 teacher target formulas.
+
+## 2027-01-01 Run 2 Hydra Oscar teachers
+
+New local code on `e3a0d70f5ce592491f2c62e5d284c13af2cf0611`. No external
+source files copied. Paths in this paragraph are under `src/hlt_classification/`.
+`run2_hydra/oscar.py` uses `run2_campaign/{contracts,data,training}.py`,
+`run2_t02/contracts.py`, `run2_inputs/membership.py`,
+`run3_pilot/{model,reporting,contracts}.py`, `run3_hydra/{artifacts,registry}.py`,
+`data/cache_contracts.py` and `run2_hydra/development.py`. The new CLI
+`scripts/prepare_run2_hydra_teachers.py` wraps that module. The new test
+`tests/test_run2_hydra_oscar.py` also uses `run2_hydra/{bundle,views}.py`.
+The Oscar campaign specification records
+`bb942c6362d2d9f36d77a00946a43a24bc538c99`. The parent evidence in the
+T02 specification from `4e435357d161151d8706f59a8c6c4ff5c36ec9fd` binds
+the completed FIT hashes including the recovered DE050. Only RAW OFFLINE,
+CONCAT and DE050 native states, their development evidence and the new
+development index were packaged. See the
+[Run 2 plan](plans/RUN2_CMS_OFFLINE_SUPERVISION_3M_HYDRA_PLAN.md).
+
+## 2027-01-01 Run 2 CMS 3M Hydra development preparation
+
+New in-repository adaptation only. No external files copied and no runtime
+import from Fresh_check. The reference checkout is
+`e3a0d70f5ce592491f2c62e5d284c13af2cf0611`. Paths below are relative to
+`src/hlt_classification/`.
+
+| New file | Reuse and scope |
+|---|---|
+| run2_hydra/development.py | run2_inputs/membership.py, run2_campaign/{contracts,data,sampling}.py and data/cache_contracts.py for the pinned population and sampler. run3_hydra/{registry.py,registry.json,placement.py} and run3_pilot/{contracts,sampling}.py for the objective inventory and recipe. New TRAIN subset domain. |
+| run2_hydra/{bundle,verify}.py | run2_campaign/data.py for the ROOT cut, run2_inputs/{contracts,membership}.py for native fields and roles, data/cache_contracts.py for immutable publication. New unpadded shard format. |
+| run2_hydra/views.py | run2_inputs/inputs.py, run2_campaign/views.py, run2_t02/data.py and run3_hydra/{views,graphs,registry,population}.py. Ordinary PF rank joins, native HLT order, Run 2 midpoint endpoints. |
+| run2_hydra/physical.py | run2_inputs/{contracts,inputs}.py and run3_hydra/{registry,targets,views,sets}.py. Preserve raw finite values and apply a declared nonfinite significance convention. |
+
+The original Run 3 execution was
+`7712c601ae424c11f8009f82ff481529ca6c8e61`. The Run 2 midpoint and
+PF-only tree builders are reused from `4044535263d988bef313fafb7e3e8c3a7b607028`
+and `2a42c4812db9356b3bfb5c0044b1e09e67f45c19` respectively.
+The two thin preparation scripts and tests are new. Tests reuse the
+synthetic fixture in `tests/test_run2_inputs.py`.
+
 ## 2026-12-15 Run 3 Hydra 60-fit supervision
 
 No external donor file was copied or migrated. The new

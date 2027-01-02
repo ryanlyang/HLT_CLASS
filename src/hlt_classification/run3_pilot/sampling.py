@@ -49,8 +49,26 @@ def order(train, recipe, epoch):
         return np.random.default_rng([recipe["seed"], epoch]).permutation(len(y))
     # All fits use the same ordered TRAIN identities, class pools and RNG seeds.
     rng = np.random.Generator(np.random.PCG64([recipe["seed"], epoch, 2]))
-    chosen = np.concatenate([rng.choice(np.flatnonzero(y == k), n//6, replace=True)
-                             for k in range(6)])
+    holes = recipe.get("jc2_excluded_qcd_ranks_v2", [])
+    if holes:
+        # Reproduce every unaffected draw, including the global shuffle. Redraw
+        # only missing QCD draws from retained QCD using an independent stream.
+        pool = np.flatnonzero(y == 0)
+        if (holes != sorted(set(holes)) or any(type(i) is not int or
+                not 0 <= i < len(pool)+len(holes) for i in holes)):
+            raise ValueError("Invalid original QCD ranks")
+        original = np.full(len(pool)+len(holes), -1, np.int64)
+        good = np.ones(len(original), bool)
+        good[holes] = False
+        original[good] = pool
+        qcd = rng.choice(original, n//6, replace=True)
+        refill = np.random.default_rng([recipe["seed"], epoch, 2, 85])
+        qcd[qcd < 0] = refill.choice(pool, int((qcd < 0).sum()), replace=True)
+        chosen = np.concatenate([qcd]+[rng.choice(np.flatnonzero(y == k), n//6, replace=True)
+                                       for k in range(1,6)])
+    else:
+        chosen = np.concatenate([rng.choice(np.flatnonzero(y == k), n//6, replace=True)
+                                 for k in range(6)])
     rng.shuffle(chosen)
     return chosen
 
