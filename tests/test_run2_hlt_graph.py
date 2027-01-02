@@ -97,6 +97,51 @@ def test_real_root_cut_excludes_poisoned_test_rows_and_restarts_cache(tmp_path,m
     with pytest.raises(PermissionError):data._shard((s,parent,pop,ref,0,n,dict(train=np.arange(60,68))))
 
 
+def test_source_wrapper_publishes_intervals_and_dense_benchmark_from_real_root(tmp_path,monkeypatch):
+    """Cover the coordinator after real shard work, not just _shard in isolation."""
+    import uproot
+    labels=np.r_[np.repeat(np.arange(6),20),np.repeat(np.arange(6),4),np.zeros(8)].astype(np.int64)
+    n=len(labels);a=raw(n)
+    for key in a:a[key]=a[key][:,[0,1,94]]
+    groups=data.leaves(a)
+    a['hlt_part_energy']=ak.Array([([float('nan')]*3 if i>=144 else ak.to_list(a['hlt_part_energy'][i])) for i in range(n)])
+    a.update(jet_label=labels,hlt_matched=np.ones(n,bool))
+    root=tmp_path/'raw';root.mkdir();path=root/'source.root'
+    with uproot.recreate(path) as f:f.mktree('tree',a)
+    ref=dict(path=path.name,sha256=c.sha256_file(path),bytes=path.stat().st_size,rows=n,tree='tree')
+    roles=np.r_[np.zeros(120),np.ones(24),np.full(8,2)].astype(np.uint8)
+    parent,pop=parent_cache(tmp_path/'parent',ref,groups,roles,labels)
+    parent.update(raw=str(root),foundation='frozen')
+    members=dict(jet_label=labels,labels=labels,roles=roles,hlt_jet_nparticles=np.full(n,3,np.int64))
+    monkeypatch.setattr(data.old,'membership_arrays',lambda *a:members)
+    from hlt_classification.run2_campaign import oscar as base_site
+    monkeypatch.setattr(base_site,'_population',lambda _:pop)
+    # Resource RSS is fixture data; this local test cannot grant real qualification.
+    monkeypatch.setattr(data,'host_peak',lambda:100*1024**2)
+    r=c.recipe('mini');r['quotas']=dict(train=[20]*6,validation=[4]*6)
+    s=c.record('SPEC',{},root=str(tmp_path/'study'),cache=str(tmp_path/'cache'),mode='benchmark',recipe=r)
+    chosen=dict(train=np.arange(120),validation=np.arange(120,144))
+    monkeypatch.setattr(data,'selection',lambda *a:({'files':[ref]},{ref['sha256']:chosen}))
+    calls=[]
+    class SerialPool:
+        def __init__(self,**kwargs):
+            assert kwargs['max_workers']==8;calls.append('pool')
+        def __enter__(self):return self
+        def __exit__(self,*args):return False
+        def map(self,fn,work):return map(fn,work)
+    monkeypatch.setattr(data,'ProcessPoolExecutor',SerialPool)
+    job=dict(id='source',attempt=1)
+    row=data.prepare_source(s,parent,0,job,benchmark=True)
+    assert row['raw_interval_rows']==n and row['ordinary_rows']==144
+    assert row['job']==job and row['benchmark'] is True and row['shards'][0]['native_hlt_p4_parity_verified']
+    saved=Path(s['cache'])/'benchmark_sources/0.json'
+    assert c.read(saved,'TREE_SOURCE')==row
+    assert data.prepare_source(s,parent,0,job,benchmark=True)==row and calls==['pool']
+    report=oscar.benchmark_report(s,parent,dict(id='report',attempt=1))
+    assert report['sources'][0]['benchmark']==row['content_hash'] and report['sources'][0]['rows']==144
+    assert report['qualification_granted'] is False
+
+
 def test_parity_windows_can_cross_parent_shard_boundaries(tmp_path):
     groups=data.leaves(raw(4));ref={'sha256':'b'*64}
     def subset(lo,hi):return [SimpleNamespace(vectors=g.vectors[lo:hi],mask=g.mask[lo:hi]) for g in groups]
@@ -230,6 +275,21 @@ def test_exact_mini_dag_gpu_roles_tokens_and_no_old_jobs_touched(queue):
     full=dict(s,mode='full',qualification=dict(resources=dict(fit_hours={'T02':6})))
     assert tuple(oscar.dependencies(full))==('prepare_00','prepare_01','seal','T02','report')
     assert '--time=6:00:00' in oscar.commands(full)['T02']
+
+
+def test_benchmark_first_source_passes_before_other_probes_are_released(queue):
+    spec,calls=queue
+    fields={k:v for k,v in spec.items() if k not in ('content_hash','contract','schema_version','parents')}
+    s=c.record('SPEC',{},**dict(fields,mode='benchmark'))
+    assert oscar.dependencies(s)=={'prepare_00':[],'prepare_01':['prepare_00'],
+        'benchmark_report':['prepare_00','prepare_01']}
+    p=oscar.review(s,6,12)
+    ledger=oscar.review(s,6,12,execute=p['content_hash'],authorization=oscar.TECHNICAL)
+    command=c.read(Path(s['root'])/'submit_1/prepare_01.request.json','REQUEST')['command']
+    assert '--dependency=afterok:'+ledger['jobs']['prepare_00'] in command
+    assert '--kill-on-invalid-dep=yes' in command
+    assert all('--partition=batch' in cmd for cmd in calls)
+    assert not any(cmd[0] in ('scancel','scontrol') for cmd in calls)
 
 
 def test_worker_bad_gpu_stops_before_parent_or_data_reads(queue,monkeypatch):

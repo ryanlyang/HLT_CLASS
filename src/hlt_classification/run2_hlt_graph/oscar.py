@@ -85,6 +85,7 @@ def validate(spec,*,parent_check=True):
 def dependencies(spec):
     graph={f'prepare_{i:02d}':[] for i in range(spec['sources'])}
     if spec['mode']=='benchmark':
+        for task in list(graph)[1:]:graph[task]=['prepare_00']
         graph['benchmark_report']=list(graph);return graph
     graph['seal']=list(graph)
     if spec['mode']=='mini':

@@ -46,6 +46,12 @@ Only genuine same-source CPU/GPU measurements release the full campaign:
 payload/recipe mismatches fail closed. Measured resource gates are technical;
 miniature R50 values need not be scientifically resolved.
 
+After the initial coordinator failure, the benchmark first runs source00.
+The other29 probes depend on its successful completion; the report still
+waits for all30. This is an automatic technical execution check and does
+not select scientific outcomes. A source-summary-only repair uses a fresh
+commit/cache/benchmark so timing excludes reuse of completed old shards.
+
 The original Run2/T02/high-weight/fine-weight packages are unchanged.
 After all local tests, publication and the two technical phases are the
 next execution steps. No new GPU qualification or full job is claimed here.

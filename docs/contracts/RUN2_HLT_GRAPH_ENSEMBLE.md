@@ -34,3 +34,9 @@ all epochs, RAW/EMA replay and the mini CPU sweep's walltime. A resolved
 scientific recovery is not a qualification requirement. REVIEW/REQUEST/
 JOB/LEDGER/COMPLETION bind exact authorized attempts/commands/IDs; partial
 submissions need explicit reconciliation. Existing queue jobs are untouched.
+
+The benchmark DAG releases sources01..29 only after source00 completes
+successfully, then reports all30. The corrected source coordinator unpacks
+the seven task fields explicitly when counting raw interval rows; this
+changes neither tree/label/membership semantics nor the v1 artifact fields.
+The initial failed benchmark is preserved and cannot qualify a full run.

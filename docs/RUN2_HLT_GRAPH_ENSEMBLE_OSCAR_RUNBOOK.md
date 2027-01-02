@@ -14,6 +14,52 @@ EMA has a separate secondary scan with EMA anchors. The report keeps all
 DE000 comparisons. A good validation mixture would need a later frozen
 test evaluation. Deployment uses two HLT networks and HLT tree building.
 
+## Repair the first benchmark failure
+
+The initial source `0c92b4af3b0c74ef0fa7813d6dbe8da7965134b4`
+queued benchmark jobs11833270..11833315 and report11833316. All30 probes
+failed. Logs from source00 and22 show `TypeError: unsupported operand
+type(s) for -: 'int' and 'dict'` at the source-summary publication. The
+task tuple had acquired a population field, but the interval count still
+used its former positions. The logged tree shards completed before this
+coordinator error; the source timing/resource summaries were not published.
+
+The repair explicitly unpacks start/stop and adds a real synthetic ROOT
+coordinator-to-report regression. Benchmark source00 now runs before the
+remaining29. Models, views, losses, data membership and schema semantics
+are unchanged. Preserve the failed source/root/cache and all fine-weight
+jobs. Do not edit the old checkout, point the new SPEC at old shards, or
+qualify CPU performance from a cached-shard replay.
+
+Commit only the repair files locally:
+
+```powershell
+$repairPaths = @(
+    "src/hlt_classification/run2_hlt_graph/data.py"
+    "src/hlt_classification/run2_hlt_graph/oscar.py"
+    "tests/test_run2_hlt_graph.py"
+    "docs/RUN2_HLT_GRAPH_ENSEMBLE_OSCAR_RUNBOOK.md"
+    "docs/plans/RUN2_HLT_GRAPH_ENSEMBLE_OSCAR_PLAN.md"
+    "docs/contracts/RUN2_HLT_GRAPH_ENSEMBLE.md"
+)
+git add -- $repairPaths
+if ($LASTEXITCODE -ne 0) { throw 'Staging failed' }
+git diff --cached --check -- $repairPaths
+if ($LASTEXITCODE -ne 0) { throw 'Diff check failed' }
+git commit --only -m "Fix HLT graph benchmark summary and first-source gate" -- $repairPaths
+if ($LASTEXITCODE -ne 0) { throw 'Commit failed' }
+git push origin HEAD:main
+if ($LASTEXITCODE -ne 0) { throw 'Push failed' }
+git rev-parse HEAD
+```
+
+Run the **dense CPU benchmark** block below with that new40-character
+commit. It creates a new source checkout, campaign root and fresh cache;
+it does not use attempt2 of the old failed SPEC. Retain the new commit for
+the later miniature/full phases. Check current unreserved quota again:
+the old benchmark cache still occupies space. This repair submits no
+GPU training and changes no existing jobs.
+
 ## Commit the separate control
 
 After committing the fine-weight campaign, stage only the control files:
@@ -36,7 +82,8 @@ use the same pushed commit. The existing fine-weight checkout stays fixed.
 ## Run the dense CPU benchmark first
 
 Paste this in Oscar. The benchmark submits30 CPU source probes and one
-CPU report. It uses no GPU. A later miniature is a separate submission.
+CPU report. Source00 runs first; the other29 are released automatically
+after it succeeds. It uses no GPU. A later miniature is a separate submission.
 
 ```bash
 bash <<'BASH'

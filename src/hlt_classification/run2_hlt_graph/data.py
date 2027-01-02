@@ -223,7 +223,7 @@ def prepare_source(spec,parent,source,job,*,benchmark=False):
         shards=list(pool.map(_shard,work))
     return c.publish(path,'TREE_SOURCE',parents,source=source,job=job,benchmark=benchmark,
         seconds=monotonic()-start,shards=shards,
-        raw_interval_rows=sum(t[4]-t[3] for t in work),workers=min(8,len(work)),
+        raw_interval_rows=sum(stop-start for _,_,_,_,start,stop,_ in work),workers=min(8,len(work)),
         parent_peak_bytes=host_peak(),worker_peak_bytes=max(s['host_peak_bytes'] for s in shards),
         ordinary_rows=sum(r['rows'] for s in shards for r in s['roles'].values()))
 
